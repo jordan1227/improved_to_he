@@ -19,6 +19,8 @@ local SLEEP = {
 	gear_tip_below = 0.85,  -- gear coef under which the easy-difficulty "poor gear" tip is shown
 	black_tip      = 0.7,   -- black tip artifact carried
 	max_hours      = 12,    -- hard cap: the player wakes up even when still sleepy
+	sleep_tf       = 3600,  -- time factor of a normal sleep (~600 game minutes in ~10 s). Game time follows
+	                        -- the wall clock, so a frame stall skips stall * sleep_tf of game time
 	tired_wake     = 30,    -- sleepiness left at a cap/alarm wake-up that earns the "not rested" tip
 	lockout_per_h  = 0.5,   -- game hours of "can't fall asleep" per hour slept
 	lockout_min    = 20,    -- game minutes
@@ -272,7 +274,7 @@ function starter(scale)
 		scale = 6
 	end
 	-- wprintf("[~T]. #DBG: sleep_manager.starter executed from:\n~C0A %s~C07", lua_traceback("  "))
-	local factor = 2500 * scale
+	local factor = magic_sleep and 2500 * scale or SLEEP.sleep_tf
 
 	-- game.start_tutorial("time_scaling")
 	vergas_lib.s_play([[characters_voice\human_01\monolith\states\sleep\sleep_6]])
@@ -305,6 +307,19 @@ function starter(scale)
                   get_sleepiness(), db.actor.health, start_satiety)
 end
 
+-- game minutes until the watch alarm rings, nil when no alarm will ring (off, or the watch is not working);
+-- the alarm itself still fires and wakes the actor from vergas_watch
+local function alarm_minutes_left()
+	local watch = vergas_watch.g_watch
+	if not (watch and he_watch_status.is_operational()) then return nil end
+	local cfg = watch:alarm_config()
+	if not cfg.f then return nil end
+	local now = math.floor(vergas_watch.time_days()) * 1440 + vergas_watch.time_minutes()
+	local left = (cfg.d or 0) * 1440 + cfg.h * 60 + cfg.m - now
+	if left > 0 then return left end
+	return nil
+end
+
 local enough_sleep = false
 function test_enough_sleep()
 	ogse_signals.get_mgr():reschedule(20)
@@ -315,9 +330,17 @@ function test_enough_sleep()
 	local reduction = sleep_reduction(minutes)
 	dbg("#DBG: test_enough_sleep: minutes [%d], get_sleepiness [%.1f], sleep_reduction [%.1f]",minutes,get_sleepiness(),reduction)
 	local remaining = get_sleepiness() - reduction -- sleepiness still to remove
+	-- Sleep runs at a high time factor. Slow it down near the nearest wake-up (rested, the hour cap
+	-- or the watch alarm) so one frame hitch cannot skip past it.
+	local left_minutes = SLEEP.max_hours * 60 - minutes
 	if remaining > 0 and sleep_rate and sleep_rate > 0 then
-		-- Sleep runs at a huge time factor. Slow it down near the end so one frame hitch cannot skip hours.
-		local left_minutes = remaining / sleep_rate
+		left_minutes = math.min(left_minutes, remaining / sleep_rate)
+	end
+	local alarm_left = alarm_minutes_left()
+	if alarm_left then
+		left_minutes = math.min(left_minutes, alarm_left)
+	end
+	if left_minutes > 0 then
 		local safe_tf = math.max(left_minutes * 60 / SLEEP.slowdown_sec, SLEEP.slowdown_floor)
 		if level.get_time_factor() > safe_tf then
 			level.set_time_factor(safe_tf)
