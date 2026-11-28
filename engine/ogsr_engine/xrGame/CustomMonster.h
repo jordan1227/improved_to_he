@@ -339,6 +339,9 @@ public:
     bool nlc_phantom() const { return m_nlc_phantom; }
     // NLC: a monster knows `enemy` at once (phantom awareness without the zero-power hit); not for stalkers
     void nlc_add_enemy(CScriptGameObject* enemy);
+    // NLC: a stalker knows `enemy` and its current position at once, without line of sight (phantom awareness); the
+    // stalker counterpart of nlc_add_enemy, does nothing for monsters
+    void nlc_reveal_enemy(CScriptGameObject* enemy);
     // NLC: controller thralls for scripts (save/load): ids as "1,2,3", and re-taking one after a load
     LPCSTR nlc_controller_thralls();
     bool nlc_controller_take(CScriptGameObject* thrall);

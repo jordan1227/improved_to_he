@@ -5,6 +5,14 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.244 (2026-11-29)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `B205D4E3C97FE98FEB2B33C6D97F27EF3EA73E22C10F337420CAECE65A0F21A5` (archived with its PDB in `nlc_tools/builds/20261129_000242_b205d4e3`).
+- **Status:** runtime pending. Built on `nlc-3.589.243`.
+- New Lua method `CCustomMonster:nlc_reveal_enemy(enemy)`: a stalker learns `enemy` and its current position at once, without line of sight (psy phantom awareness, `sivol_psy_phantoms.script`). Same as `CMemoryManager::make_object_visible_somewhen` (squad enemy sharing): the enemy goes into visual memory as seen somewhen, the visible-now flag keeps its old value. Its preconditions are checked instead of VERIFYed: an unregistered agent-manager member logs and returns, and the record is looked up again after `add_visible_object` (which can refuse a destroyed object or `ai_ignore_actor`). Does nothing for monsters (`nlc_add_enemy` covers them).
+- **Required game data:** `gamedata/scripts/sivol/sivol_psy_phantoms.script` (2026-11-28 or later) calls it inside `pcall`; older exes keep line-of-sight awareness.
+
 ## nlc-3.589.243 (2026-11-27)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

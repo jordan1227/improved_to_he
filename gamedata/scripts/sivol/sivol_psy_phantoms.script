@@ -1,34 +1,36 @@
 -- -*- mode: lua; coding: windows-1251-dos -*-
 -- Real-AI psy-phantom pilot. Ordinary monsters are tracked and released
 -- before normal death handling so they cannot leave corpses or loot.
+-- Three independent sources, each with its own budget: low psy health (ambient, a rate accumulator), Matrix psi
+-- fields (proximity, helmet-filtered) and controllers (bind_monster). Lifetime counts from contact with the player.
 
 local MUTANT_VARIANTS = {
 	dog = {
-		section = "dog_weak", lifetime_ms = 20000,
+		section = "dog_weak", lifetime_ms = 30000,
 		psy_hit_power = 0.025, psy_hit_cooldown_ms = 650,
 	},
 	flesh = {
-		section = "flesh_weak", lifetime_ms = 18000,
+		section = "flesh_weak", lifetime_ms = 27000,
 		psy_hit_power = 0.020, psy_hit_cooldown_ms = 750,
 	},
 	boar = {
-		section = "boar_weak_psy_phantom", lifetime_ms = 20000,
+		section = "boar_weak_psy_phantom", lifetime_ms = 30000,
 		psy_hit_power = 0.027, psy_hit_cooldown_ms = 800,
 	},
 	tushkano = {
-		section = "tushkano_normal", lifetime_ms = 12000,
+		section = "tushkano_normal", lifetime_ms = 18000,
 		psy_hit_power = 0.012, psy_hit_cooldown_ms = 450,
 	},
 	pseudodog = {
-		section = "pseudodog_weak", lifetime_ms = 20000,
+		section = "pseudodog_weak", lifetime_ms = 30000,
 		psy_hit_power = 0.028, psy_hit_cooldown_ms = 800,
 	},
 	snork = {
-		section = "snork_weak", lifetime_ms = 18000,
+		section = "snork_weak", lifetime_ms = 27000,
 		psy_hit_power = 0.030, psy_hit_cooldown_ms = 850,
 	},
 	bloodsucker = {
-		section = "bloodsucker_weak_psy_phantom", lifetime_ms = 20000,
+		section = "bloodsucker_weak_psy_phantom", lifetime_ms = 30000,
 		psy_hit_power = 0.035, psy_hit_cooldown_ms = 900,
 	},
 }
@@ -43,7 +45,7 @@ local STALKER_VARIANTS = {
 			{ weapon = "wpn_bm16", ammo = "ammo_12x70_buck", ammo_boxes = 2 },
 			{ weapon = "wpn_ak74u", ammo = "ammo_5.45x39_fmj", ammo_boxes = 2 },
 		},
-		lifetime_ms = 18000, psy_hit_power = 0.015, psy_hit_cooldown_ms = 700,
+		lifetime_ms = 27000, psy_hit_power = 0.015, psy_hit_cooldown_ms = 700,
 	},
 	dolg = {
 		section = "olr_dolg_veteran", community = "dolg", rank = 550,
@@ -54,7 +56,7 @@ local STALKER_VARIANTS = {
 			{ weapon = "wpn_ak74", ammo = "ammo_5.45x39_ap", ammo_boxes = 2 },
 			{ weapon = "wpn_abakan", ammo = "ammo_5.45x39_fmj", ammo_boxes = 2 },
 		},
-		lifetime_ms = 24000, psy_hit_power = 0.020, psy_hit_cooldown_ms = 850,
+		lifetime_ms = 36000, psy_hit_power = 0.020, psy_hit_cooldown_ms = 850,
 	},
 	freedom = {
 		section = "olr_svoboda_specnaz", community = "freedom", rank = 500,
@@ -65,7 +67,7 @@ local STALKER_VARIANTS = {
 			{ weapon = "wpn_akm", ammo = "ammo_7.62x39_fmj", ammo_boxes = 2 },
 			{ weapon = "wpn_ak74", ammo = "ammo_5.45x39_fmj", ammo_boxes = 2 },
 		},
-		lifetime_ms = 22000, psy_hit_power = 0.018, psy_hit_cooldown_ms = 750,
+		lifetime_ms = 33000, psy_hit_power = 0.018, psy_hit_cooldown_ms = 750,
 	},
 	zombied = {
 		section = "rad_zombied_respawn_2", community = "zombied", rank = 350,
@@ -76,7 +78,7 @@ local STALKER_VARIANTS = {
 			{ weapon = "wpn_ak74u", ammo = "ammo_5.45x39_fmj", ammo_boxes = 2 },
 			{ weapon = "wpn_ak74", ammo = "ammo_5.45x39_fmj", ammo_boxes = 2 },
 		},
-		lifetime_ms = 22000, psy_hit_power = 0.018, psy_hit_cooldown_ms = 850,
+		lifetime_ms = 33000, psy_hit_power = 0.018, psy_hit_cooldown_ms = 850,
 	},
 }
 local STALKER_VARIANT_KEYS = { "bandit", "dolg", "freedom", "zombied" }
@@ -114,13 +116,13 @@ local AMBIENT_VARIANTS_MILD = {
 	{ kind = "npc", key = "zombied", weight = 5 },
 }
 local AMBIENT_VARIANTS_MID = {
-	{ kind = "monster", key = "dog", weight = 20 },
-	{ kind = "monster", key = "flesh", weight = 20 },
-	{ kind = "monster", key = "boar", weight = 20 },
-	{ kind = "monster", key = "pseudodog", weight = 15 },
+	{ kind = "monster", key = "dog", weight = 17 },
+	{ kind = "monster", key = "flesh", weight = 17 },
+	{ kind = "monster", key = "boar", weight = 16 },
+	{ kind = "monster", key = "pseudodog", weight = 12 },
 	{ kind = "monster", key = "tushkano", weight = 10 },
-	{ kind = "npc", key = "bandit", weight = 8 },
-	{ kind = "npc", key = "zombied", weight = 7 },
+	{ kind = "npc", key = "bandit", weight = 15 },
+	{ kind = "npc", key = "zombied", weight = 13 },
 }
 local AMBIENT_VARIANTS_SEVERE = {
 	{ kind = "monster", key = "dog", weight = 15 },
@@ -133,30 +135,66 @@ local AMBIENT_VARIANTS_SEVERE = {
 	{ kind = "npc", key = "zombied", weight = 7 },
 }
 
+-- Low-psy (ambient) hallucinations: a rate accumulator. Every update adds dt / interval(psy); a phantom comes when the
+-- sum reaches a threshold drawn between AMBIENT_THRESHOLD_MIN and _MAX (psy 0.20: one every 15-25 s). Real-time ms.
+-- No mask term: the mask already slows the psy loss, a damaged mind hallucinates at the same rate either way.
 local AMBIENT_PSY_THRESHOLD = 0.50
-local AMBIENT_CHECK_MS = 15000
-local AMBIENT_INITIAL_DELAY_MS = 60000
-local AMBIENT_MAX_CHANCE = 0.30
-local AMBIENT_COOLDOWN_MIN_MS = 60000
-local AMBIENT_COOLDOWN_SPAN_MS = 90000
-local AMBIENT_COOLDOWN_JITTER_MS = 30000
+local AMBIENT_INTERVAL_CURVE = { -- { psy health, mean interval ms }, linear between points, highest psy first
+	{ 0.50, 60000 }, { 0.35, 35000 }, { 0.20, 20000 }, { 0.10, 14000 }, { 0.00, 10000 },
+}
+local AMBIENT_THRESHOLD_MIN = 0.75
+local AMBIENT_THRESHOLD_MAX = 1.25
+local AMBIENT_MIN_GAP_MS = 5000
+local AMBIENT_SETTLE_MS = 10000 -- after a load or level change
+local AMBIENT_RETRY_MS = 3000 -- no spawn point found
+local AMBIENT_MAX_DT_MS = 1000 -- a stall never adds more than this
+local AMBIENT_SEVERE_PSY = 0.20 -- below: severe roster, dog/flesh pairs, AMBIENT_CAP_SEVERE
+local AMBIENT_CAP = 2 -- concurrent ambient events (a pack is one event)
+local AMBIENT_CAP_SEVERE = 3
+local AMBIENT_PACK_KEYS = { dog = true, flesh = true }
+local AMBIENT_PACK_SIZE = 2
+local AMBIENT_BLOCK_LOG_PSY = 0.30 -- one log line when spawns stay blocked this long below this psy
+local AMBIENT_BLOCK_LOG_MS = 120000
 -- Matrix (psi_field) aura spawns: proximity trigger, no psy_health gate. The aura itself deals
 -- no hit; phantoms keep their normal converted telepathic attacks.
-local ZONE_CHECK_MS = 15000
-local ZONE_INITIAL_DELAY_MS = 20000
-local ZONE_MAX_CHANCE = 0.35
-local ZONE_RETRY_MS = 30000
-local ZONE_COOLDOWN_MIN_MS = 45000
-local ZONE_COOLDOWN_SPAN_MS = 45000
-local ZONE_TIER_CHANCE = { weak = 0.6, average = 1.0, strong = 1.4 }
+local ZONE_CHECK_MS = 1000
+local ZONE_MAX_DT_MS = 2000
+local ZONE_INITIAL_DELAY_MS = 10000
+local ZONE_BASE_INTERVAL_MS = 25000 -- mean interval at proximity 1, average tier, bare head (19-31 s with thresholds)
+local ZONE_MIN_GAP_MS = 15000 -- per field, after a spawn
+local ZONE_RETRY_MS = 3000 -- no spawn point found
+local ZONE_TIER_CHANCE = { weak = 0.6, average = 1.0, strong = 1.4 } -- rate factors
 local ZONE_TIER_BASE = { weak = 1, average = 2, strong = 3 } -- 1 mild, 2 mid, 3 severe roster
 local ZONE_SHIFT_UP_MASK_K = 0.95 -- bare head or badly worn mask: roster one step worse
 local ZONE_SHIFT_DOWN_MASK_K = 0.60 -- science / military suits: roster one step milder
-local MIN_SPAWN_DISTANCE = 12
-local MAX_SPAWN_DISTANCE = 18
-local MAX_ACTIVE = 4
-local MAX_PER_SOURCE = 1
-local OUTSIDE_FOV_DOT = 0.20
+local MATRIX_CAP_PER_ZONE = 2
+-- Budgets: ambient, Matrix and controller phantoms are counted separately; only MAX_BODIES is shared.
+local CONTROLLER_SOURCE_CAP_NORMAL = 2
+local CONTROLLER_SOURCE_CAP_STRONG = 3
+local CONTROLLER_CAP = 6 -- all controllers together
+local MAX_BODIES = 12 -- safety cap over every phantom body, packs counted per body
+-- Lifetime runs from contact (the phantom sees the player inside the player's view, gets close, or attacks); a phantom
+-- never met goes after HARD_CAP_LIFETIME_K lifetimes from spawn, one left far behind goes at once.
+local CONTACT_CHECK_MS = 250
+local CONTACT_NEAR_DIST = 6
+local CONTACT_SIGHT_DIST = 35
+local HARD_CAP_LIFETIME_K = 2
+local FAR_RELEASE_DIST = 45
+-- Spawn search, tried in order: the normal rear arc, then closer and wider for interiors, then anywhere out of view,
+-- then (interiors) a two-step walk that can turn a corner. From pass 2 on, a point in view also counts if walls hide it.
+-- Out of view = outside the real camera frustum (vertical fov setting and screen aspect) widened by VIEW_MARGIN_DEG,
+-- for both the feet and the head.
+local SPAWN_PASSES = {
+	{ min_angle = 110, max_angle = 250, min_radius = 12, max_radius = 18, min_distance = 11 },
+	{ min_angle = 90, max_angle = 270, min_radius = 6, max_radius = 10, min_distance = 5 },
+	{ min_angle = 0, max_angle = 360, min_radius = 6, max_radius = 18, min_distance = 5 },
+	{ two_step = true, min_radius = 4, max_radius = 12, min_distance = 5, tries = 40 },
+}
+local SPAWN_TRIES_PER_PASS = 12
+local SPAWN_REJECT_LOG_MS = 10000
+local VIEW_MARGIN_DEG = 15
+local BODY_HEIGHT = 1.7
+local DEFAULT_FOV = 67.5
 local AWARENESS_REFRESH_MS = 500
 local INVENTORY_AUDIT_FAST_MS = 250
 local INVENTORY_AUDIT_SLOW_MS = 1000
@@ -175,14 +213,28 @@ local forcing_awareness_id = nil
 local ambient_enabled = true
 local ambient_diagnostics = false
 local ambient_initialized = false
-local ambient_next_check = 0
-local ambient_next_spawn_time = 0
-local ambient_last_skip_reason = nil
+local ambient_acc = 0
+local ambient_threshold = 1
+local ambient_last_update = 0
+local ambient_settle_until = 0
+local ambient_last_spawn = nil
+local ambient_retry_at = 0
+local ambient_block_reason = nil
+local ambient_block_since = 0
+local ambient_block_logged = false
 local ambient_force_next_spawn = false
+local next_event_id = 0
+local spawn_reject_count = 0
+local spawn_reject_logged_at = nil
+local reveal_state = nil -- nil: untried, true / false: engine nlc_reveal_enemy present or not (logged once)
 local zone_enabled = true
 local zone_diagnostics = false
 local zone_initialized = false
 local zone_next_check = 0
+local zone_last_update = 0
+local zone_acc = 0
+local zone_acc_id = nil
+local zone_threshold = 1
 local zone_cooldowns = {}
 local zone_force_next = false
 local zone_last_skip_reason = nil
@@ -210,20 +262,120 @@ local function entry_count(source_id)
 	return total, source_total
 end
 
+-- Distinct events (a pack is one event) of one channel, optionally only those with entry[field] == value.
+local function count_events(channel, field, value)
+	local seen = {}
+	local total = 0
+	for _, entry in pairs(active) do
+		if entry.channel == channel and (field == nil or entry[field] == value) and not seen[entry.event_id] then
+			seen[entry.event_id] = true
+			total = total + 1
+		end
+	end
+	return total
+end
+
+-- Why a new event of ctx.channel cannot start now (nil: it can).
+local function event_block_reason(ctx)
+	if entry_count(nil) >= MAX_BODIES then return "body_cap" end
+	local channel = ctx.channel
+	if channel == "controller" then
+		if count_events("controller") >= CONTROLLER_CAP then return "controller_cap" end
+		if ctx.source_id and count_events("controller", "source_id", ctx.source_id)
+			>= (ctx.source_limit or CONTROLLER_SOURCE_CAP_NORMAL) then return "source_cap" end
+	elseif channel == "matrix" then
+		if count_events("matrix", "zone_id", ctx.zone_id) >= MATRIX_CAP_PER_ZONE then return "matrix_cap" end
+	elseif channel == "ambient" then
+		if count_events("ambient") >= (ctx.cap or AMBIENT_CAP) then return "ambient_cap" end
+	end
+	return nil
+end
+
+local function new_event(ctx)
+	next_event_id = next_event_id + 1
+	ctx.event_id = next_event_id
+	return next_event_id
+end
+
 local function is_server_object_alive(obj)
 	if not obj then return false end
 	local ok, result = pcall(function() return obj:alive() end)
 	return ok and result == true
 end
 
-local function is_outside_fov(pos)
+-- Half view angles (degrees, horizontal and vertical). The engine's fov is the vertical angle (build_projection with
+-- aspect = height / width), so fov 120 on 16:9 is about 144 degrees across. The larger of the live camera fov and the
+-- fov setting is used: aiming narrows the camera, but the player can drop the sights at once.
+local function view_half_angles(dev)
+	local fov = tonumber(dev.fov) or DEFAULT_FOV
+	local ok, setting = pcall(function() return get_console():get_float("fov") end)
+	if ok and tonumber(setting) then fov = math.max(fov, setting) end
+	local width, height = tonumber(dev.width) or 0, tonumber(dev.height) or 0
+	local aspect = (width > 0 and height > 0) and height / width or 0.5625
+	local half_v = math.min(89, fov * 0.5)
+	local half_h = math.min(89, math.deg(math.atan(math.tan(math.rad(half_v)) / aspect)))
+	return half_h, half_v
+end
+
+-- Angles (degrees) of pos off the view axis, horizontally and vertically; 180 behind the camera; nil without a camera.
+local function view_angles(dev, pos)
+	local v = vector():sub(pos, dev.cam_pos)
+	local z = v:dotproduct(dev.cam_dir)
+	if z <= 0.05 then return 180, 180 end
+	local x = math.abs(v:dotproduct(dev.cam_right))
+	local y = math.abs(v:dotproduct(dev.cam_top))
+	return math.deg(math.atan(x / z)), math.deg(math.atan(y / z))
+end
+
+local function camera_ready(dev)
+	return dev and dev.cam_pos and dev.cam_dir and dev.cam_right and dev.cam_top
+end
+
+-- pos (feet) and the head above it are both outside the view frustum widened by margin_deg. No camera: false.
+local function is_outside_view(pos, margin_deg)
 	local dev = device()
-	if not dev or not dev.cam_pos or not dev.cam_dir then return false end
-	local to_pos = vector():sub(pos, dev.cam_pos)
-	if to_pos:magnitude() < 0.01 then return false end
-	to_pos:normalize()
-	local cam_dir = vector():set(dev.cam_dir):normalize()
-	return cam_dir:dotproduct(to_pos) <= OUTSIDE_FOV_DOT
+	if not camera_ready(dev) then return false end
+	local half_h, half_v = view_half_angles(dev)
+	local head = vector():set(pos.x, pos.y + BODY_HEIGHT, pos.z)
+	for _, point in ipairs({ pos, head }) do
+		local ah, av = view_angles(dev, point)
+		if ah <= half_h + margin_deg and av <= half_v + margin_deg then return false end
+	end
+	return true
+end
+
+-- A point is inside the real view (no margin). No camera: false.
+local function is_in_view(pos)
+	local dev = device()
+	if not camera_ready(dev) then return false end
+	local half_h, half_v = view_half_angles(dev)
+	local ah, av = view_angles(dev, pos)
+	return ah <= half_h and av <= half_v
+end
+
+-- Static geometry blocks the camera's line to both the lower body and the head. Glass and passable materials do not
+-- count as cover, so a phantom behind a window is not treated as hidden.
+local function is_hidden_from_camera(pos)
+	local dev = device()
+	if not dev or not dev.cam_pos then return false end
+	local cam_pos = vector():set(dev.cam_pos)
+	for _, height in ipairs({ 0.4, BODY_HEIGHT }) do
+		local target = vector():set(pos.x, pos.y + height, pos.z)
+		local dir = vector():sub(target, cam_pos)
+		local distance = dir:magnitude()
+		if distance < 0.5 then return false end
+		dir:normalize()
+		local ok, rq = pcall(level.ray_query, cam_pos, dir, distance - 0.2, rq_target.rqtStatic, nil)
+		if not ok or not rq or not rq.result then return false end
+		local mtl = rq.mtl
+		if mtl then
+			local name = tostring(mtl.m_Name or "")
+			local passable = false
+			pcall(function() passable = mtl.Flags:test(SGameMtlFlags.flPassable) end)
+			if passable or string.find(name, "glass", 1, true) then return false end
+		end
+	end
+	return true
 end
 
 local function find_offscreen_spawn(actor)
@@ -237,25 +389,42 @@ local function find_offscreen_spawn(actor)
 		forward.y = 0
 	end
 	forward:normalize()
+	local actor_pos = actor:position()
+	local actor_lvid = actor:level_vertex_id()
 
-	for _ = 1, 12 do
-		-- Select only the rear 140-degree arc. The final dot-product check uses
-		-- the rendered camera direction, so wide/zoomed FOV changes stay safe.
-		local angle = math.rad(lua_random(110, 250))
+	-- Angles are measured from the camera's forward direction (180 = straight behind).
+	local function dir_at(angle_deg)
+		local angle = math.rad(angle_deg)
 		local c = math.cos(angle)
 		local s = math.sin(angle)
-		local dir = vector():set(
-			forward.x * c + forward.z * s,
-			0.0001,
-			-forward.x * s + forward.z * c
-		)
-		local radius = lua_random(MIN_SPAWN_DISTANCE, MAX_SPAWN_DISTANCE)
-		local lvid = level.vertex_in_direction(actor:level_vertex_id(), dir, radius)
-		if lvid and lvid < NONE_SID then
-			local pos = level.vertex_position(lvid)
-			local distance = pos:distance_to(actor:position())
-			if distance >= MIN_SPAWN_DISTANCE - 1 and is_outside_fov(pos) then
-				return pos, lvid, actor:game_vertex_id()
+		return vector():set(forward.x * c + forward.z * s, 0.0001, -forward.x * s + forward.z * c)
+	end
+	local function valid_vertex(lvid)
+		return lvid and lvid < NONE_SID
+	end
+
+	for pass_index, pass in ipairs(SPAWN_PASSES) do
+		for _ = 1, pass.tries or SPAWN_TRIES_PER_PASS do
+			local lvid
+			if pass.two_step then
+				-- Two straight walks along the level graph: the second can leave a room through a door or round a
+				-- corner, which one straight line from the actor cannot.
+				local first = level.vertex_in_direction(actor_lvid, dir_at(lua_random(0, 360)),
+					lua_random(pass.min_radius, pass.max_radius))
+				if valid_vertex(first) then
+					lvid = level.vertex_in_direction(first, dir_at(lua_random(0, 360)),
+						lua_random(pass.min_radius, pass.max_radius))
+				end
+			else
+				lvid = level.vertex_in_direction(actor_lvid, dir_at(lua_random(pass.min_angle, pass.max_angle)),
+					lua_random(pass.min_radius, pass.max_radius))
+			end
+			if valid_vertex(lvid) then
+				local pos = level.vertex_position(lvid)
+				if pos:distance_to(actor_pos) >= pass.min_distance
+					and (is_outside_view(pos, VIEW_MARGIN_DEG) or (pass_index > 1 and is_hidden_from_camera(pos))) then
+					return pos, lvid, actor:game_vertex_id(), pass_index
+				end
 			end
 		end
 	end
@@ -431,6 +600,15 @@ local function force_actor_awareness(obj, entry, now)
 	obj:set_custom_panic_threshold(0)
 	obj:enable_memory_object(actor, true)
 	if entry.kind == "npc" then
+		-- engine (nlc_reveal_enemy): the stalker learns the actor's current position without line of sight, refreshed
+		-- every AWARENESS_REFRESH_MS; older engines keep the line-of-sight path below
+		if reveal_state ~= false then
+			local ok, err = pcall(function() obj:get_custom_monster():nlc_reveal_enemy(actor) end)
+			if reveal_state == nil then
+				reveal_state = ok
+				log("engine nlc_reveal_enemy available=%s%s", tostring(ok), ok and "" or (" (" .. tostring(err) .. ")"))
+			end
+		end
 		local enemy = obj:best_enemy()
 		if not enemy or enemy:id() ~= actor:id() then
 			-- Direct the human sight manager at the known hostile until the engine
@@ -477,16 +655,22 @@ local function release_all(reason)
 	for _, id in ipairs(ids) do release_id(id, reason) end
 end
 
-local function spawn_phantom(section, kind, source_id, reason, lifetime_ms, variant, source_limit)
+-- ctx: { channel = "ambient" | "matrix" | "controller" | "test", event_id, source_id?, zone_id? }. Channel budgets are
+-- checked by the caller once per event (event_block_reason); here only the shared body cap.
+local function spawn_phantom(section, kind, reason, lifetime_ms, variant, ctx)
 	if not enabled or not db.actor or not db.actor:alive() then return nil end
-	local total, source_total = entry_count(source_id)
-	local effective_source_limit = source_limit or MAX_PER_SOURCE
-	if total >= MAX_ACTIVE
-		or (source_id and source_total >= effective_source_limit) then return nil end
+	if entry_count(nil) >= MAX_BODIES then return nil end
 
-	local pos, lvid, gvid = find_offscreen_spawn(db.actor)
+	local pos, lvid, gvid, spawn_pass = find_offscreen_spawn(db.actor)
 	if not pos then
-		log("spawn rejected: no off-screen navigation vertex")
+		local now = time_global()
+		spawn_reject_count = spawn_reject_count + 1
+		if not spawn_reject_logged_at or now - spawn_reject_logged_at >= SPAWN_REJECT_LOG_MS then
+			log("spawn rejected: no off-screen navigation vertex reason=%s rejections=%d", tostring(reason),
+				spawn_reject_count)
+			spawn_reject_count = 0
+			spawn_reject_logged_at = now
+		end
 		return nil
 	end
 	local sobj = alife():create(section, pos, lvid, gvid)
@@ -497,9 +681,14 @@ local function spawn_phantom(section, kind, source_id, reason, lifetime_ms, vari
 		section = section,
 		kind = kind,
 		variant = variant,
-		source_id = source_id,
+		channel = ctx.channel,
+		event_id = ctx.event_id,
+		source_id = ctx.source_id,
+		zone_id = ctx.zone_id,
 		spawn_time = time_global(),
 		lifetime_ms = lifetime_ms,
+		contact_time = nil,
+		next_contact_check = 0,
 		configured = false,
 		next_awareness_time = 0,
 		child_ids = {},
@@ -512,15 +701,15 @@ local function spawn_phantom(section, kind, source_id, reason, lifetime_ms, vari
 		loadout_applied = false,
 		profile_items_removed = 0,
 	}
-	log("spawned id=%s reason=%s source=%s distance=%.1f outside_fov=true",
-		tostring(sobj.id), tostring(reason), tostring(source_id), pos:distance_to(db.actor:position()))
+	log("spawned id=%s reason=%s channel=%s event=%s source=%s zone=%s distance=%.1f spawn_pass=%d",
+		tostring(sobj.id), tostring(reason), tostring(ctx.channel), tostring(ctx.event_id), tostring(ctx.source_id),
+		tostring(ctx.zone_id), pos:distance_to(db.actor:position()), spawn_pass)
 	return sobj.id
 end
 
-local function spawn_single_mutant(source_id, reason, key, source_limit)
+local function spawn_single_mutant(ctx, reason, key)
 	local variant = MUTANT_VARIANTS[key]
-	local id = spawn_phantom(variant.section, "monster", source_id, reason,
-		variant.lifetime_ms, variant, source_limit)
+	local id = spawn_phantom(variant.section, "monster", reason, variant.lifetime_ms, variant, ctx)
 	if id then
 		log("spawned mutant id=%s variant=%s section=%s lifetime_ms=%d psy_power=%.3f",
 			tostring(id), key, variant.section, variant.lifetime_ms, variant.psy_hit_power)
@@ -528,29 +717,39 @@ local function spawn_single_mutant(source_id, reason, key, source_limit)
 	return id
 end
 
-local function spawn_mutant(source_id, reason, variant_key, source_limit)
+-- One event: a single mutant, a tushkano pack (2-4) or a pack of pack_size. Returns the first id and the body count.
+local function spawn_mutant(ctx, reason, variant_key, pack_size)
+	new_event(ctx)
 	local key = variant_key and MUTANT_VARIANTS[variant_key] and variant_key
 		or MUTANT_VARIANT_KEYS[lua_random(1, #MUTANT_VARIANT_KEYS)]
-	if key ~= "tushkano" then return spawn_single_mutant(source_id, reason, key, source_limit) end
+	local requested = 1
+	if key == "tushkano" then
+		requested = lua_random(2, 4)
+	elseif pack_size and pack_size > 1 then
+		requested = pack_size
+	end
+	if requested == 1 then
+		local id = spawn_single_mutant(ctx, reason, key)
+		return id, id and 1 or 0
+	end
 
-	local requested = lua_random(2, 4)
 	local ids = {}
 	for index = 1, requested do
-		local id = spawn_single_mutant(source_id, reason .. "_group_" .. index, key, requested)
+		local id = spawn_single_mutant(ctx, reason .. "_group_" .. index, key)
 		if not id then break end
 		table.insert(ids, id)
 	end
-	log("spawned mutant group variant=tushkano requested=%d spawned=%d ids=%s",
-		requested, #ids, table.concat(ids, ","))
-	return ids[1]
+	log("spawned mutant group variant=%s event=%s requested=%d spawned=%d ids=%s",
+		key, tostring(ctx.event_id), requested, #ids, table.concat(ids, ","))
+	return ids[1], #ids
 end
 
-local function spawn_stalker(source_id, reason, variant_key, source_limit)
+local function spawn_stalker(ctx, reason, variant_key)
+	new_event(ctx)
 	local key = variant_key and STALKER_VARIANTS[variant_key] and variant_key
 		or STALKER_VARIANT_KEYS[lua_random(1, #STALKER_VARIANT_KEYS)]
 	local variant = STALKER_VARIANTS[key]
-	local id = spawn_phantom(variant.section, "npc", source_id, reason,
-		variant.lifetime_ms, variant, source_limit)
+	local id = spawn_phantom(variant.section, "npc", reason, variant.lifetime_ms, variant, ctx)
 	if id then
 		local entry = active[id]
 		entry.loadout = variant.loadouts[lua_random(1, #variant.loadouts)]
@@ -564,7 +763,10 @@ end
 local function spawn_controller_choice(controller, strong)
 	local source_id = controller and controller:id() or nil
 	local roster = strong and CONTROLLER_VARIANTS_STRONG or CONTROLLER_VARIANTS_NORMAL
-	local source_limit = strong and 2 or 1
+	local source_limit = strong and CONTROLLER_SOURCE_CAP_STRONG or CONTROLLER_SOURCE_CAP_NORMAL
+	local ctx = { channel = "controller", source_id = source_id, source_limit = source_limit }
+	local blocked = event_block_reason(ctx)
+	if blocked then return nil, blocked end
 	local roll = lua_random(1, 100)
 	local cumulative = 0
 	for _, choice in ipairs(roster) do
@@ -572,9 +774,9 @@ local function spawn_controller_choice(controller, strong)
 		if roll <= cumulative then
 			local id
 			if choice.kind == "npc" then
-				id = spawn_stalker(source_id, "controller", choice.key, source_limit)
+				id = spawn_stalker(ctx, "controller", choice.key)
 			else
-				id = spawn_mutant(source_id, "controller", choice.key, source_limit)
+				id = spawn_mutant(ctx, "controller", choice.key)
 			end
 			log("controller roster tier=%s roll=%d kind=%s variant=%s spawned=%s source=%s source_limit=%d",
 				strong and "strong" or "normal", roll, choice.kind, choice.key,
@@ -600,64 +802,66 @@ end
 
 -- Compatibility for existing console calls and any external addon caller.
 function spawn_controller_dog(controller)
-	return spawn_mutant(controller and controller:id() or nil, "controller", "dog")
+	local ctx = { channel = "controller", source_id = controller and controller:id() or nil }
+	if event_block_reason(ctx) then return nil end
+	return spawn_mutant(ctx, "controller", "dog")
 end
 
 -- Console test command:
 -- fl sivol_psy_phantoms.spawn_test()
 function spawn_test()
-	return spawn_mutant(nil, "console_test", "dog")
+	return spawn_mutant({ channel = "test" }, "console_test", "dog")
 end
 
 function spawn_test_mutant(variant_key)
-	return spawn_mutant(nil, "console_test_mutant", variant_key)
+	return spawn_mutant({ channel = "test" }, "console_test_mutant", variant_key)
 end
 
 function spawn_test_flesh()
-	return spawn_mutant(nil, "console_test_flesh", "flesh")
+	return spawn_mutant({ channel = "test" }, "console_test_flesh", "flesh")
 end
 
 function spawn_test_boar()
-	return spawn_mutant(nil, "console_test_boar", "boar")
+	return spawn_mutant({ channel = "test" }, "console_test_boar", "boar")
 end
 
 function spawn_test_tushkano()
-	return spawn_mutant(nil, "console_test_tushkano", "tushkano")
+	return spawn_mutant({ channel = "test" }, "console_test_tushkano", "tushkano")
 end
 
 function spawn_test_pseudodog()
-	return spawn_mutant(nil, "console_test_pseudodog", "pseudodog")
+	return spawn_mutant({ channel = "test" }, "console_test_pseudodog", "pseudodog")
 end
 
 function spawn_test_snork()
-	return spawn_mutant(nil, "console_test_snork", "snork")
+	return spawn_mutant({ channel = "test" }, "console_test_snork", "snork")
 end
 
 function spawn_test_bloodsucker()
-	return spawn_mutant(nil, "console_test_bloodsucker", "bloodsucker")
+	return spawn_mutant({ channel = "test" }, "console_test_bloodsucker", "bloodsucker")
 end
 
 -- Console stalker pilot:
 -- fl sivol_psy_phantoms.spawn_test_stalker()
 -- fl sivol_psy_phantoms.spawn_test_stalker_dolg()
 function spawn_test_stalker(variant_key)
-	return spawn_stalker(nil, "console_test_stalker", variant_key)
+	return spawn_stalker({ channel = "test" }, "console_test_stalker", variant_key)
 end
 
 function spawn_test_stalker_bandit()
-	return spawn_stalker(nil, "console_test_stalker_bandit", "bandit")
+	return spawn_stalker({ channel = "test" }, "console_test_stalker_bandit", "bandit")
 end
 
 function spawn_test_stalker_dolg()
-	return spawn_stalker(nil, "console_test_stalker_dolg", "dolg")
+	return spawn_stalker({ channel = "test" }, "console_test_stalker_dolg", "dolg")
 end
 
 function spawn_test_stalker_freedom()
-	return spawn_stalker(nil, "console_test_stalker_freedom", "freedom")
+	return spawn_stalker({ channel = "test" }, "console_test_stalker_freedom", "freedom")
 end
 
 function spawn_test_stalker_zombied()
-	return spawn_stalker(nil, "console_test_stalker_zombied", "zombied")
+	return spawn_stalker({ channel = "test" }, "console_test_stalker_zombied", "zombied")
 end
 
 local function choose_weighted_variant(roster)
@@ -670,23 +874,17 @@ local function choose_weighted_variant(roster)
 	return roster[#roster], roll
 end
 
-local function ambient_safe_reason(actor, zone_mode)
+-- Situations where no hallucination starts at all. Menus, the PDA, the inventory and dialogue do not count: the rate
+-- keeps running there, and combat does not stop it either.
+local function gate_reason(actor, zone_mode)
+	if not enabled then return "disabled" end
 	if zone_mode then
 		if not zone_enabled then return "disabled" end
 	elseif not ambient_enabled then
 		return "disabled"
 	end
 	if not actor or not actor:alive() then return "actor_unavailable" end
-	if not zone_mode and actor.psy_health >= AMBIENT_PSY_THRESHOLD then return "psy_above_threshold" end
-	if entry_count(nil) > 0 then return "real_phantom_active" end
-	if phantom_manager and phantom_manager.phantom_count
-		and phantom_manager.phantom_count() > 0 then return "classic_phantom_active" end
-	if actor:is_talking() then return "dialogue" end
-	if level.main_input_receiver() then return "menu_or_ui" end
 	if sleep_manager and sleep_manager.sleeping then return "sleeping" end
-
-	local ok_enemy, enemy = pcall(function() return actor:best_enemy() end)
-	if ok_enemy and enemy then return "combat" end
 
 	if ogse_campfire and ogse_campfire.check_near_en_flame then
 		local ok_fire, near_fire = pcall(ogse_campfire.check_near_en_flame)
@@ -697,73 +895,123 @@ end
 
 local function ambient_roster(psy_health)
 	if psy_health >= 0.35 then return AMBIENT_VARIANTS_MILD, "mild" end
-	if psy_health >= 0.20 then return AMBIENT_VARIANTS_MID, "mid" end
+	if psy_health >= AMBIENT_SEVERE_PSY then return AMBIENT_VARIANTS_MID, "mid" end
 	return AMBIENT_VARIANTS_SEVERE, "severe"
+end
+
+-- Mean interval (ms) at this psy health; nil at or above AMBIENT_PSY_THRESHOLD.
+local function ambient_interval(psy_health)
+	if psy_health >= AMBIENT_PSY_THRESHOLD then return nil end
+	local curve = AMBIENT_INTERVAL_CURVE
+	for i = 1, #curve - 1 do
+		local hi, lo = curve[i], curve[i + 1]
+		if psy_health >= lo[1] then
+			local t = (psy_health - lo[1]) / (hi[1] - lo[1])
+			return lo[2] + (hi[2] - lo[2]) * t
+		end
+	end
+	return curve[#curve][2]
+end
+
+local function ambient_new_threshold()
+	return AMBIENT_THRESHOLD_MIN + (AMBIENT_THRESHOLD_MAX - AMBIENT_THRESHOLD_MIN) * lua_random()
+end
+
+-- Tracks why ambient spawns are held back (nil: not held). One log line when the same reason holds them for
+-- AMBIENT_BLOCK_LOG_MS below AMBIENT_BLOCK_LOG_PSY; every change is logged with diagnostics on.
+local function note_ambient_block(reason, now, psy_health)
+	if reason ~= ambient_block_reason then
+		if ambient_diagnostics and reason then
+			log("ambient held reason=%s psy=%.3f", reason, psy_health)
+		end
+		ambient_block_reason = reason
+		ambient_block_since = now
+		ambient_block_logged = false
+	end
+	if reason and not ambient_block_logged and psy_health < AMBIENT_BLOCK_LOG_PSY
+		and now - ambient_block_since >= AMBIENT_BLOCK_LOG_MS then
+		ambient_block_logged = true
+		log("ambient held for %d s reason=%s psy=%.3f active=%d ambient_events=%d", math.floor((now - ambient_block_since) / 1000),
+			reason, psy_health, entry_count(nil), count_events("ambient"))
+	end
 end
 
 local function ambient_update(now)
 	if not ambient_initialized then
 		ambient_initialized = true
-		ambient_next_check = now + AMBIENT_INITIAL_DELAY_MS
-		ambient_next_spawn_time = ambient_next_check
-		log("ambient initialized delay_ms=%d threshold=%.2f", AMBIENT_INITIAL_DELAY_MS,
-			AMBIENT_PSY_THRESHOLD)
+		ambient_last_update = now
+		ambient_settle_until = now + AMBIENT_SETTLE_MS
+		ambient_acc = 0
+		ambient_threshold = ambient_new_threshold()
+		log("ambient initialized settle_ms=%d psy_threshold=%.2f", AMBIENT_SETTLE_MS, AMBIENT_PSY_THRESHOLD)
 		return
 	end
-	if now < ambient_next_check then return end
-	ambient_next_check = now + AMBIENT_CHECK_MS
-	if now < ambient_next_spawn_time then return end
+	local dt = math.max(0, math.min(AMBIENT_MAX_DT_MS, now - ambient_last_update))
+	ambient_last_update = now
+	if now < ambient_settle_until then return end
 
 	local actor = db.actor
-	local reason = ambient_safe_reason(actor)
-	if reason then
-		if ambient_diagnostics and reason ~= ambient_last_skip_reason then
-			log("ambient skipped reason=%s", reason)
-		end
-		ambient_last_skip_reason = reason
-		return
-	end
-	ambient_last_skip_reason = nil
-
-	local psy_health = math.max(0, math.min(1, tonumber(actor.psy_health) or 1))
-	local severity = math.max(0, math.min(1,
-		(AMBIENT_PSY_THRESHOLD - psy_health) / AMBIENT_PSY_THRESHOLD))
-	local mask_k = get_mask_psy_k()
-	-- Halve the mask's protection for spawn frequency: psy_k 0.7 becomes 0.85,
-	-- exactly 15% fewer attempts rather than 30% fewer.
-	local frequency_mult = math.max(0.5, math.min(1.25, 0.5 + 0.5 * mask_k))
-	local chance = AMBIENT_MAX_CHANCE * severity * frequency_mult
+	local psy_health = actor and math.max(0, math.min(1, tonumber(actor.psy_health) or 1)) or 1
 	local forced = ambient_force_next_spawn
-	ambient_force_next_spawn = false
-	local chance_roll = lua_random()
-	if not forced and chance_roll >= chance then
-		if ambient_diagnostics then
-			log("ambient attempt result=miss psy=%.3f severity=%.3f mask_k=%.3f frequency_mult=%.3f chance=%.3f roll=%.3f",
-				psy_health, severity, mask_k, frequency_mult, chance, chance_roll)
-		end
+	local interval = ambient_interval(psy_health)
+	if not interval and not forced then
+		ambient_acc = 0
+		note_ambient_block(nil, now, psy_health)
+		return
+	end
+	if interval then ambient_acc = ambient_acc + dt / interval end
+
+	-- While held, the sum stops at the threshold instead of being lost: the phantom comes once the hold ends.
+	local gate = gate_reason(actor, false)
+	if gate then
+		ambient_acc = math.min(ambient_acc, ambient_threshold)
+		note_ambient_block(gate, now, psy_health)
+		return
+	end
+	if not forced and ambient_acc < ambient_threshold then
+		note_ambient_block(nil, now, psy_health)
+		return
+	end
+	ambient_acc = math.min(ambient_acc, ambient_threshold)
+	if now < ambient_retry_at then return end
+	if ambient_last_spawn and now - ambient_last_spawn < AMBIENT_MIN_GAP_MS then return end
+
+	local severe = psy_health < AMBIENT_SEVERE_PSY
+	local ctx = { channel = "ambient", cap = severe and AMBIENT_CAP_SEVERE or AMBIENT_CAP }
+	local cap_reason = event_block_reason(ctx)
+	if cap_reason then
+		note_ambient_block(cap_reason, now, psy_health)
 		return
 	end
 
+	ambient_force_next_spawn = false
 	local roster, tier = ambient_roster(psy_health)
 	local choice, roster_roll = choose_weighted_variant(roster)
-	local id
+	local id, bodies
 	if choice.kind == "npc" then
-		id = spawn_stalker(nil, "ambient_low_psy", choice.key)
+		id = spawn_stalker(ctx, "ambient_low_psy", choice.key)
+		bodies = id and 1 or 0
 	else
-		id = spawn_mutant(nil, "ambient_low_psy", choice.key)
+		local pack = severe and AMBIENT_PACK_KEYS[choice.key] and AMBIENT_PACK_SIZE or nil
+		id, bodies = spawn_mutant(ctx, "ambient_low_psy", choice.key, pack)
 	end
 	if id then
-		local cooldown = math.floor(AMBIENT_COOLDOWN_MIN_MS
-			+ AMBIENT_COOLDOWN_SPAN_MS * (1 - severity)
-			+ lua_random(0, AMBIENT_COOLDOWN_JITTER_MS))
-		ambient_next_spawn_time = now + cooldown
-		log("ambient spawned id=%s tier=%s kind=%s variant=%s forced=%s psy=%.3f severity=%.3f mask_k=%.3f frequency_mult=%.3f chance=%.3f chance_roll=%.3f roster_roll=%d cooldown_ms=%d",
-			tostring(id), tier, choice.kind, choice.key, tostring(forced), psy_health, severity, mask_k,
-			frequency_mult, chance, chance_roll, roster_roll, cooldown)
+		local used_threshold = ambient_threshold
+		ambient_acc = 0
+		ambient_threshold = ambient_new_threshold()
+		ambient_last_spawn = now
+		ambient_retry_at = 0
+		note_ambient_block(nil, now, psy_health)
+		log("ambient spawned id=%s tier=%s kind=%s variant=%s bodies=%d forced=%s psy=%.3f interval_ms=%d threshold=%.2f roster_roll=%d ambient_events=%d cap=%d",
+			tostring(id), tier, choice.kind, choice.key, bodies, tostring(forced), psy_health,
+			math.floor(interval or 0), used_threshold, roster_roll, count_events("ambient"), ctx.cap)
 	else
-		ambient_next_spawn_time = now + 30000
-		log("ambient spawn failed tier=%s kind=%s variant=%s psy=%.3f retry_ms=30000",
-			tier, choice.kind, choice.key, psy_health)
+		ambient_retry_at = now + AMBIENT_RETRY_MS
+		note_ambient_block("spawn_failed", now, psy_health)
+		if ambient_diagnostics then
+			log("ambient spawn failed tier=%s kind=%s variant=%s psy=%.3f retry_ms=%d",
+				tier, choice.kind, choice.key, psy_health, AMBIENT_RETRY_MS)
+		end
 	end
 end
 
@@ -781,69 +1029,87 @@ local function zone_roster(tier_name, mask_k)
 	return AMBIENT_VARIANTS_SEVERE, "severe", shift
 end
 
--- Phantoms near a Matrix (psi_field). The source id is deliberately nil: the update loop treats
--- a source whose server object is not alive() as gone, and an anomaly server object is not.
+-- Phantoms near a Matrix (psi_field): the same rate accumulator as the low-psy phantoms. The mean interval is
+-- ZONE_BASE_INTERVAL_MS / (proximity * tier factor * helmet factor), never below ZONE_MIN_GAP_MS after a spawn from
+-- the same field. The sum belongs to the field the actor is in and is lost on leaving its aura.
+-- The source id is deliberately nil: the update loop treats a source whose server object is not alive() as gone,
+-- and an anomaly server object is not.
 local function zone_update(now)
 	if not zone_initialized then
 		zone_initialized = true
 		zone_next_check = now + ZONE_INITIAL_DELAY_MS
+		zone_last_update = zone_next_check
 		return
 	end
 	if now < zone_next_check then return end
 	zone_next_check = now + ZONE_CHECK_MS
+	local dt = math.max(0, math.min(ZONE_MAX_DT_MS, now - zone_last_update))
+	zone_last_update = now
 
 	if not (sivol_anom_effects and sivol_anom_effects.get_best_psi) then return end
 	local actor = db.actor
 	if not actor or not actor:alive() then return end
 	local zone = sivol_anom_effects.get_best_psi(actor:position())
 	if not zone then
+		zone_acc, zone_acc_id = 0, nil
 		zone_last_skip_reason = nil
 		return
 	end
-	local forced = zone_force_next
-	if not forced and (zone_cooldowns[zone.id] or 0) > now then return end
+	if zone_acc_id ~= zone.id then
+		zone_acc, zone_acc_id = 0, zone.id
+		zone_threshold = ambient_new_threshold()
+	end
 
-	local reason = ambient_safe_reason(actor, true)
+	local mask_k = get_mask_psy_k()
+	-- The helmet filters the outside field here (unlike the low-psy rate): a mask removes half of its protection
+	-- from the frequency, and zone_roster shifts the roster by it.
+	local frequency_mult = math.max(0.5, math.min(1.25, 0.5 + 0.5 * mask_k))
+	local tier_k = ZONE_TIER_CHANCE[zone.tier_name] or 1.0
+	local rate_k = zone.proximity * tier_k * frequency_mult
+	local interval = rate_k > 0.001 and ZONE_BASE_INTERVAL_MS / rate_k or nil
+	if interval then zone_acc = zone_acc + dt / interval end
+	local forced = zone_force_next
+
+	local ctx = { channel = "matrix", zone_id = zone.id }
+	local reason = gate_reason(actor, true)
+	if not reason and (forced or zone_acc >= zone_threshold) then
+		if not forced and (zone_cooldowns[zone.id] or 0) > now then
+			reason = "min_gap"
+		else
+			reason = event_block_reason(ctx)
+		end
+	end
 	if reason then
+		-- held: the sum stops at the threshold, the phantom comes once the hold ends
+		zone_acc = math.min(zone_acc, zone_threshold)
 		if zone_diagnostics and reason ~= zone_last_skip_reason then
-			log("zone skipped reason=%s zone=%s tier=%s proximity=%.2f", reason,
+			log("zone held reason=%s zone=%s tier=%s proximity=%.2f", reason,
 				tostring(zone.id), zone.tier_name, zone.proximity)
 		end
 		zone_last_skip_reason = reason
 		return
 	end
 	zone_last_skip_reason = nil
-
-	local mask_k = get_mask_psy_k()
-	-- Same rate shape as ambient: a mask removes half of its protection from the frequency.
-	local frequency_mult = math.max(0.5, math.min(1.25, 0.5 + 0.5 * mask_k))
-	local tier_chance = ZONE_TIER_CHANCE[zone.tier_name] or 1.0
-	local chance = math.min(1, ZONE_MAX_CHANCE * zone.proximity * tier_chance * frequency_mult)
-	local chance_roll = lua_random()
-	if not forced and chance_roll >= chance then
-		if zone_diagnostics then
-			log("zone attempt result=miss zone=%s tier=%s proximity=%.2f mask_k=%.3f frequency_mult=%.3f chance=%.3f roll=%.3f",
-				tostring(zone.id), zone.tier_name, zone.proximity, mask_k, frequency_mult, chance, chance_roll)
-		end
-		return
-	end
+	if not forced and zone_acc < zone_threshold then return end
 	zone_force_next = false
 
 	local roster, tier, shift = zone_roster(zone.tier_name, mask_k)
 	local choice, roster_roll = choose_weighted_variant(roster)
 	local id
 	if choice.kind == "npc" then
-		id = spawn_stalker(nil, "matrix_aura", choice.key)
+		id = spawn_stalker(ctx, "matrix_aura", choice.key)
 	else
-		id = spawn_mutant(nil, "matrix_aura", choice.key)
+		id = spawn_mutant(ctx, "matrix_aura", choice.key)
 	end
 	if id then
-		local cooldown = math.floor(ZONE_COOLDOWN_MIN_MS + lua_random(0, ZONE_COOLDOWN_SPAN_MS))
-		zone_cooldowns[zone.id] = now + cooldown
-		log("zone spawned id=%s zone=%s section=%s tier=%s roster=%s shift=%d kind=%s variant=%s forced=%s proximity=%.2f mask_k=%.3f frequency_mult=%.3f chance=%.3f chance_roll=%.3f roster_roll=%d cooldown_ms=%d",
+		local used_threshold = zone_threshold
+		zone_acc = 0
+		zone_threshold = ambient_new_threshold()
+		zone_cooldowns[zone.id] = now + ZONE_MIN_GAP_MS
+		log("zone spawned id=%s zone=%s section=%s tier=%s roster=%s shift=%d kind=%s variant=%s forced=%s proximity=%.2f mask_k=%.3f frequency_mult=%.3f interval_ms=%d threshold=%.2f roster_roll=%d matrix_events=%d",
 			tostring(id), tostring(zone.id), tostring(zone.section), zone.tier_name, tier, shift,
-			choice.kind, choice.key, tostring(forced), zone.proximity, mask_k, frequency_mult, chance,
-			chance_roll, roster_roll, cooldown)
+			choice.kind, choice.key, tostring(forced), zone.proximity, mask_k, frequency_mult,
+			math.floor(interval or 0), used_threshold, roster_roll, count_events("matrix", "zone_id", zone.id))
 	else
 		zone_cooldowns[zone.id] = now + ZONE_RETRY_MS
 		log("zone spawn failed zone=%s tier=%s kind=%s variant=%s retry_ms=%d",
@@ -862,7 +1128,8 @@ function set_zone_diagnostics(value)
 end
 
 -- Console: fl sivol_psy_phantoms.trigger_zone_spawn()
--- Skips the cooldown and the chance roll; still needs the player inside a Matrix aura and a safe moment.
+-- Skips the rate and the per-field gap; still needs the player inside a Matrix aura, a free Matrix slot and no
+-- sleep/campfire.
 function trigger_zone_spawn()
 	zone_initialized = true
 	zone_force_next = true
@@ -876,11 +1143,12 @@ function zone_status()
 	local zone = actor and sivol_anom_effects and sivol_anom_effects.get_best_psi
 		and sivol_anom_effects.get_best_psi(actor:position())
 	local mask_k = get_mask_psy_k()
-	log("zone status enabled=%s diagnostics=%s mask_k=%.3f active=%d next_check_ms=%d zone=%s",
+	log("zone status enabled=%s diagnostics=%s mask_k=%.3f bodies=%d acc=%.2f threshold=%.2f zone=%s",
 		tostring(zone_enabled), tostring(zone_diagnostics), mask_k, entry_count(nil),
-		math.max(0, zone_next_check - time_global()),
-		zone and string.format("id=%s tier=%s distance=%.1f proximity=%.2f cooldown_ms=%d",
+		zone and zone_acc_id == zone.id and zone_acc or 0, zone_threshold,
+		zone and string.format("id=%s tier=%s distance=%.1f proximity=%.2f matrix_events=%d gap_ms=%d",
 			tostring(zone.id), zone.tier_name, zone.distance, zone.proximity,
+			count_events("matrix", "zone_id", zone.id),
 			math.max(0, (zone_cooldowns[zone.id] or 0) - time_global())) or "none in aura")
 end
 
@@ -894,40 +1162,54 @@ function set_ambient_diagnostics(value)
 	log("ambient diagnostics=%s", tostring(ambient_diagnostics))
 end
 
+-- Console: fl sivol_psy_phantoms.trigger_ambient_check()
+-- Ends the settle delay and the retry wait; the rate itself is unchanged.
 function trigger_ambient_check()
 	ambient_initialized = true
-	ambient_next_check = 0
-	ambient_next_spawn_time = 0
+	ambient_settle_until = 0
+	ambient_retry_at = 0
 	log("ambient check forced")
 end
 
+-- Console: fl sivol_psy_phantoms.trigger_ambient_spawn()
+-- The next eligible update spawns at any psy (still needs a free ambient slot and no sleep/campfire).
 function trigger_ambient_spawn()
 	ambient_initialized = true
 	ambient_force_next_spawn = true
-	ambient_next_check = 0
-	ambient_next_spawn_time = 0
-	log("ambient spawn forced; waiting for safe eligible update")
+	ambient_settle_until = 0
+	ambient_retry_at = 0
+	ambient_last_spawn = nil
+	log("ambient spawn forced; waiting for an eligible update")
 end
 
+-- Console: fl sivol_psy_phantoms.ambient_status()
 function ambient_status()
 	local actor = db.actor
-	local psy_health = actor and actor.psy_health or 1
-	local mask_k = get_mask_psy_k()
-	local frequency_mult = math.max(0.5, math.min(1.25, 0.5 + 0.5 * mask_k))
-	log("ambient status enabled=%s diagnostics=%s psy=%.3f mask_k=%.3f frequency_mult=%.3f active=%d next_check_ms=%d next_spawn_ms=%d",
-		tostring(ambient_enabled), tostring(ambient_diagnostics), psy_health, mask_k,
-		frequency_mult, entry_count(nil), math.max(0, ambient_next_check - time_global()),
-		math.max(0, ambient_next_spawn_time - time_global()))
+	local psy_health = actor and math.max(0, math.min(1, tonumber(actor.psy_health) or 1)) or 1
+	local interval = ambient_interval(psy_health)
+	local now = time_global()
+	log("ambient status enabled=%s diagnostics=%s psy=%.3f interval_ms=%s acc=%.2f threshold=%.2f ambient_events=%d cap=%d bodies=%d held=%s held_s=%d settle_ms=%d",
+		tostring(ambient_enabled), tostring(ambient_diagnostics), psy_health,
+		interval and tostring(math.floor(interval)) or "off", ambient_acc, ambient_threshold, count_events("ambient"),
+		psy_health < AMBIENT_SEVERE_PSY and AMBIENT_CAP_SEVERE or AMBIENT_CAP, entry_count(nil),
+		tostring(ambient_block_reason), ambient_block_reason and math.floor((now - ambient_block_since) / 1000) or 0,
+		math.max(0, ambient_settle_until - now))
 end
 
 local function reset_ambient()
 	ambient_initialized = false
-	ambient_next_check = 0
-	ambient_next_spawn_time = 0
-	ambient_last_skip_reason = nil
+	ambient_acc = 0
+	ambient_last_spawn = nil
+	ambient_retry_at = 0
+	ambient_block_reason = nil
+	ambient_block_since = 0
+	ambient_block_logged = false
 	ambient_force_next_spawn = false
 	zone_initialized = false
 	zone_next_check = 0
+	zone_last_update = 0
+	zone_acc = 0
+	zone_acc_id = nil
 	zone_cooldowns = {}
 	zone_force_next = false
 	zone_last_skip_reason = nil
@@ -971,6 +1253,46 @@ function active_count()
 	return total
 end
 
+local function mark_contact(entry, id, now, how)
+	if entry.contact_time then return end
+	entry.contact_time = now
+	log("contact id=%s how=%s after_ms=%d lifetime_ms=%d", tostring(id), how, now - entry.spawn_time,
+		entry.lifetime_ms or 0)
+end
+
+-- Contact: the phantom is within CONTACT_NEAR_DIST, or it sees the actor (engine vision memory, ray-checked by the
+-- engine) while inside the player's view. actor:see() cannot be used: phantoms are hidden from all AI vision,
+-- the actor's included. Converted attacks mark contact in on_actor_before_hit.
+local function update_contact(obj, entry, now)
+	if entry.contact_time or not obj then return end
+	if (entry.next_contact_check or 0) > now then return end
+	entry.next_contact_check = now + CONTACT_CHECK_MS
+	local actor = db.actor
+	if not actor or not actor:alive() then return end
+	local pos = obj:position()
+	local distance = pos:distance_to(actor:position())
+	if distance <= CONTACT_NEAR_DIST then
+		mark_contact(entry, obj:id(), now, "near")
+		return
+	end
+	if distance > CONTACT_SIGHT_DIST then return end
+	if not is_in_view(vector():set(pos.x, pos.y + 1.0, pos.z)) then return end
+	local ok, sees = pcall(function() return obj:see(actor) end)
+	if ok and sees then mark_contact(entry, obj:id(), now, "sight") end
+end
+
+local function expiry_reason(obj, entry, now)
+	local lifetime = entry.lifetime_ms or 30000
+	if entry.contact_time then
+		if now - entry.contact_time >= lifetime then return "timeout" end
+	elseif now - entry.spawn_time >= lifetime * HARD_CAP_LIFETIME_K then
+		return "timeout_no_contact"
+	end
+	local actor = db.actor
+	if obj and actor and obj:position():distance_to(actor:position()) > FAR_RELEASE_DIST then return "far" end
+	return nil
+end
+
 local function on_update()
 	local now = time_global()
 	local releases = {}
@@ -1007,9 +1329,11 @@ local function on_update()
 					audit_stalker_inventory(obj, entry, now, false)
 				end
 				force_actor_awareness(obj, entry, now)
+				update_contact(obj, entry, now)
 			end
-			if sobj and now - entry.spawn_time >= (entry.lifetime_ms or 20000) then
-				table.insert(releases, { id = id, reason = "timeout" })
+			local expiry = sobj and expiry_reason(level.object_by_id(id), entry, now)
+			if expiry then
+				table.insert(releases, { id = id, reason = expiry })
 			elseif sobj and entry.source_id then
 				local source = alife():object(entry.source_id)
 				if not is_server_object_alive(source) then
@@ -1030,6 +1354,7 @@ local function on_actor_before_hit(actor, hit_data)
 	-- the engine's before-hit callback.
 	hit_data.ignore_hit = true
 	local now = time_global()
+	mark_contact(entry, hit_data.who_id, now, "attack")
 	if (entry.next_psy_hit_time or 0) <= now then
 		local psy_power = entry.variant.psy_hit_power
 		entry.next_psy_hit_time = now + (entry.variant.psy_hit_cooldown_ms or 0)

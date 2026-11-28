@@ -48,6 +48,8 @@
 #include "client_spawn_manager.h"
 #include "nlc_stealth.h" // NLC: stealth ray_resample
 #include "ai/stalker/ai_stalker.h" // NLC: phantom flag
+#include "agent_manager.h" // NLC: nlc_reveal_enemy (squad mask)
+#include "agent_member_manager.h"
 #include "ai/monsters/controller/controller.h" // NLC: controller thrall script access
 #include "script_game_object.h"
 
@@ -1165,6 +1167,34 @@ void CCustomMonster::nlc_add_enemy(CScriptGameObject* enemy)
     if (!e || !self || !e->g_Alive() || !g_Alive())
         return;
     self->EnemyMemory.add_enemy(e);
+}
+
+// Same as CMemoryManager::make_object_visible_somewhen (squad enemy sharing), with its preconditions checked instead of
+// VERIFYed: the stalker must be registered in its agent manager (squad mask), and the record may be refused
+// (destroyed object, ai_ignore_actor), so it is looked up again rather than dereferenced blindly. The enemy goes into
+// visual memory at its current position, "seen somewhen": the visible-now flag keeps its old value.
+void CCustomMonster::nlc_reveal_enemy(CScriptGameObject* enemy)
+{
+    CEntityAlive* e = enemy ? smart_cast<CEntityAlive*>(&enemy->object()) : nullptr;
+    CAI_Stalker* self = smart_cast<CAI_Stalker*>(this);
+    if (!e || !self || e == this || !e->g_Alive() || !g_Alive() || e->getDestroy() || getDestroy())
+        return;
+
+    CAgentMemberManager& members = self->agent_manager().member();
+    if (!members.get_member(self->ID()))
+    {
+        Msg("! [nlc_reveal_enemy] stalker [%s] is not registered in its agent manager, enemy [%s] not revealed", cName().c_str(),
+            e->cName().c_str());
+        return;
+    }
+    const MemorySpace::squad_mask_type mask = members.mask(self);
+
+    CVisualMemoryManager& visual = memory().visual();
+    const MemorySpace::CVisibleObject* before = visual.visible_object(e);
+    const bool prev = before ? before->visible(mask) : false;
+    visual.add_visible_object(e, .001f, true);
+    if (MemorySpace::CVisibleObject* after = visual.visible_object(e))
+        after->visible(mask, prev);
 }
 
 LPCSTR CCustomMonster::nlc_controller_thralls()
