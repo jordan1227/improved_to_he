@@ -1,0 +1,75 @@
+-- sivol_petruha_art.script
+-- Petruha's artifact option for the TOZ (wpn_bm16_full) in artmod_122_dialog
+-- (dialogs_artmod.xml). Phrase 132 offers a watch, a belt or "a little rock";
+-- phrase 145 asks what it is, one of 1461..1465 describes it (precondition
+-- art_is), and phrase 147 -> 167 hands it over (give).
+--
+-- The pick is a non-radioactive level-1 artifact, dyn2 or dyn3 (50/50), at a
+-- reduced condition that depends on the difficulty fixed at game start
+-- (g_diff, set in sak.add_new_lcitem). Everything comes from one reload-stable
+-- stream (sivol_seeded_rng), so the described artifact and the given artifact
+-- always match and a reload cannot reroll them. Nothing is saved.
+--
+-- Console tests (fl):
+--   sivol_petruha_art.debug_preview()  -- log the pick without giving it
+
+local SEED_KEY = "petruha_toz_art"
+
+-- Every entry must have a matching phrase 146x in artmod_122_dialog.
+-- None of them emits radiation at dyn2/dyn3 (artefacts_dynamic.ltx).
+local POOL = {
+	"af_blood",
+	"af_electra_sparkler",
+	"af_drops",
+	"af_ameba_slime",
+	"af_rusty_thorn",
+}
+
+-- Condition range in percent by difficulty (0 novice .. 3 master).
+local CONDITION = {
+	[0] = { 75, 85 },
+	[1] = { 72, 82 },
+	[2] = { 68, 78 },
+	[3] = { 65, 75 },
+}
+
+local function difficulty()
+	local d = tonumber(get_value("g_diff") or level.get_game_difficulty())
+	if d == nil or CONDITION[d] == nil then
+		log2("[sivol_petruha_art] unknown difficulty %s, using 3", tostring(d))
+		d = 3
+	end
+	return d
+end
+
+-- Returns base section, dyn tier, condition (0..1).
+local function roll()
+	local s = sivol_seeded_rng.new(SEED_KEY)
+	local base = POOL[s:int(1, #POOL)]
+	local dyn = s:int(2, 3)
+	local range = CONDITION[difficulty()]
+	local cond = s:int(range[1], range[2]) / 100
+	return base, dyn, cond
+end
+
+-- Dialog precondition: is the rolled artifact this base section?
+function art_is(base)
+	return (roll()) == base
+end
+
+-- Dialog action: give the rolled artifact.
+function give()
+	local base, dyn, cond = roll()
+	local sect = base .. "_dyn" .. dyn .. "d"
+	if not system_ini():section_exist(sect) then
+		log2("[sivol_petruha_art] ERROR: section %s does not exist, nothing given", sect)
+		return
+	end
+	kotovod.add_bad_item(sect, cond)
+	log2("[sivol_petruha_art] gave %s condition %.2f", sect, cond)
+end
+
+function debug_preview()
+	local base, dyn, cond = roll()
+	log2("[sivol_petruha_art] pick %s_dyn%dd condition %.2f (difficulty %d)", base, dyn, cond, difficulty())
+end
