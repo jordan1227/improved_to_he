@@ -1341,17 +1341,62 @@ local function army_flasks()
 	return list
 end
 
-function fill_flask()
+-- sivol: the Greens' well on DSC fills two flasks at most (old HE rule, lost in the belt-flask rewrite)
+local DSC_LEVEL = "k01_darkscape"
+local DSC_MAX_FLASKS = 2
+
+-- Everywhere else every army flask is filled. On DSC: up to two flasks that are not full,
+-- the belt flask first, then the emptiest.
+local function flasks_to_fill( portions )
 	local flasks = army_flasks()
+	if level.name() ~= DSC_LEVEL then return flasks end
+
+	local equipped = ui_cheat_flask.get_equipped_flask()
+	local eq_id = equipped and equipped:id()
+	local list = {}
+	for _, o in pairs( flasks ) do
+		if vergas_flask.get_flask_water( o ) < portions then
+			table.insert( list, o )
+		end
+	end
+	table.sort( list, function( a, b )
+		local ea, eb = a:id() == eq_id, b:id() == eq_id
+		if ea ~= eb then return ea end
+		local wa, wb = vergas_flask.get_flask_water( a ), vergas_flask.get_flask_water( b )
+		if wa ~= wb then return wa < wb end
+		return a:id() < b:id()
+	end )
+
+	local picked = {}
+	for i = 1, math.min( #list, DSC_MAX_FLASKS ) do
+		picked[ list[ i ]:id() ] = list[ i ]
+	end
+	return picked
+end
+
+function fill_flask()
+	-- sivol: paid dialogue phrases give water_paid next to esc_give_water. One payment = one
+	-- quench; the flag is used up here so the timer-less basins cannot repeat it.
+	local paid = has_alife_info( "water_paid" )
+	if paid then db.actor:disable_info_portion( "water_paid" ) end
+
+	local portions = math.floor( vergas_lib.set_pr_from_config( "flask_army", "portions_of_water" ) )
+	if portions < 2 then portions = 5 end
+
+	local flasks = flasks_to_fill( portions )
 
 	if next( flasks ) == nil then
+		if paid then
+			-- nothing to fill: just drink at the source
+			thirst.quench()
+			vergas_lib.s_play( [[interface\item_usage\water_drink_new]], 1 )
+			sak.send_tip_local( game.translate_string("fill_flask_5"), game.translate_string("fill_flask_6"), 1, 10, "g_g", "sak", "sky_blue" )
+			return
+		end
 		sak.send_tip_local( game.translate_string("fill_flask_3"), game.translate_string("fill_flask_4"), 1, 10, "g_g", "sak", "red" )
 		vergas_lib.s_play( [[device\antirad_no]], 1 )
 		return
 	end
-
-	local portions = math.floor( vergas_lib.set_pr_from_config( "flask_army", "portions_of_water" ) )
-	if portions < 2 then portions = 5 end
 
 	level.disable_input()
 	bind_stalker.hide_weapon()
@@ -1359,14 +1404,23 @@ function fill_flask()
 		vergas_flask.set_flask_water( flask, portions )
 	end
 	vergas_lib.s_play( [[ambient\waterflow]], 1 )
-	timers.start_timer( "fill_timer", 14, "vergas_masks.end_fill_timer()" )
+	-- the paid flag rides in the saved timer action, so it survives a load mid-fill
+	timers.start_timer( "fill_timer", 14, paid and "vergas_masks.end_fill_timer(true)" or "vergas_masks.end_fill_timer()" )
 	sak.send_tip_local( game.translate_string("fill_flask_1"), game.translate_string("fill_flask_2"), 1, 10, "g_g", "sak", "sky_blue" )
+
+	if level.name() == DSC_LEVEL then
+		nlc_vars.dsc_fill_time = pack_time_to_string( game.get_game_time() )   -- read by have_dsc_water()
+	end
 end
 
-function end_fill_timer()
+function end_fill_timer( paid )
 	bind_stalker.restore_weapon()
 	vergas_lib.s_play([[device\masks\water_ok]],1)
 	level.enable_input()
+	if paid then
+		thirst.quench()
+		sak.send_tip_local( game.translate_string("fill_flask_7"), game.translate_string("fill_flask_6"), 1, 10, "g_g", "sak", "sky_blue" )
+	end
 end
 
 -- [HE-PORT-R2] ??????? ??????? NLC HE ?? vergas\vergas_masks.script
