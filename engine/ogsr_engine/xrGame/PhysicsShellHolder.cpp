@@ -473,6 +473,32 @@ bool CPhysicsShellHolder::ActorCanCapture() const
     return false;
 }
 
+// NLC: the pickup marks (not the pickup itself) see through objects whose visual, or a parent directory of it,
+// is listed in [ph_pickup_see_through] (destroyed-box debris). Cached per visual: it is asked per ray hit per frame.
+bool CPhysicsShellHolder::PickupSeeThrough() const
+{
+    if (!pSettings->section_exist("ph_pickup_see_through"))
+        return false;
+
+    static xr_map<shared_str, bool> cache;
+    const shared_str& vis = cNameVisual();
+    if (!vis.size())
+        return false;
+    if (const auto it = cache.find(vis); it != cache.end())
+        return it->second;
+
+    bool res = false;
+    std::string p{vis.c_str()};
+    if (pSettings->line_exist("ph_pickup_see_through", p.c_str()))
+        res = true;
+    else
+        while (!res && xr_string_utils::SplitFilename(p))
+            res = pSettings->line_exist("ph_pickup_see_through", p.c_str());
+
+    cache.emplace(vis, res);
+    return res;
+}
+
 bool CPhysicsShellHolder::hasFixedBones() const
 {
     for (const auto it : m_pPhysicsShell->Elements())

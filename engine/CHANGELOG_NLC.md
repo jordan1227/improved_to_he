@@ -5,6 +5,14 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.246 (2026-11-29)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `0B314F531B09D8DDF42E0E3B6EEBFB303A62949684E5AA118BF18BD0269532B3` (archived with its PDB in `nlc_tools/builds/20261129_203132_0b314f53`).
+- **Status:** runtime pending. Built on `nlc-3.589.245`.
+- Item marks (Use held) are drawn through destroyed-box debris, dimmed, while the take stays blocked: new `CPhysicsShellHolder::PickupSeeThrough()` (visual or a parent directory listed in `[ph_pickup_see_through]`, cached per visual); `CActor::CanPickItem` takes an optional `behind_debris` out-flag that only the mark check (`PickupModeUpdate`) passes, so `info_trace_callback` skips see-through objects there; the pickup and assist checks pass nothing and debris still blocks them. Marks behind debris get `SPickupMark::blocked` (alpha x0.4, no target highlight).
+- **Required game data:** `gamedata/config/system.ltx` (2026-11-29 or later): `[ph_pickup_see_through]` and `dynamicsox\part` in `[ph_capture_visuals]` (debris carry works without this exe). Older exes ignore the new section.
+
 ## nlc-3.589.245 (2026-11-29)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

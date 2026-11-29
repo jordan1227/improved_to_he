@@ -124,6 +124,7 @@ public:
 public:
     virtual bool register_schedule() const;
     bool ActorCanCapture() const;
+    bool PickupSeeThrough() const; // NLC: debris the item marks may be seen through ([ph_pickup_see_through])
     bool hasFixedBones() const;
     Fvector2 CollideSndDist() const;
 

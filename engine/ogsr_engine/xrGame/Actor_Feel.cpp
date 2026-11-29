@@ -67,15 +67,34 @@ void CActor::PickupModeOn() { m_bPickupMode = true; }
 
 void CActor::PickupModeOff() { m_bPickupMode = false; }
 
+struct SInfoTrace
+{
+    BOOL overlaped{FALSE};
+    bool see_through{false}; // marks only: debris listed in [ph_pickup_see_through] does not block
+    bool debris{false}; // debris was skipped on the way
+};
+
 ICF static BOOL info_trace_callback(collide::rq_result& result, LPVOID params)
 {
-    BOOL& bOverlaped = *(BOOL*)params;
+    SInfoTrace& trace = *(SInfoTrace*)params;
+    BOOL& bOverlaped = trace.overlaped;
     if (result.O)
     {
         if (Level().CurrentEntity() == result.O)
         {
             // ignore self-actor
             return TRUE;
+        }
+        else if (trace.see_through)
+        {
+            const auto* sh = smart_cast<CPhysicsShellHolder*>(result.O);
+            if (sh && sh->PickupSeeThrough())
+            {
+                trace.debris = true;
+                return TRUE;
+            }
+            if (!Core.Features.test(xrCore::Feature::pickup_check_overlaped))
+                return TRUE;
         }
         else
         {
@@ -98,15 +117,22 @@ ICF static BOOL info_trace_callback(collide::rq_result& result, LPVOID params)
     return FALSE;
 }
 
-BOOL CActor::CanPickItem(const CFrustum& frustum, const Fvector& from, CObject* item)
+// behind_debris != nullptr: this is the mark check, debris does not hide the item and *behind_debris tells it was in the way.
+// The pickup checks pass nullptr, so debris still blocks the take.
+BOOL CActor::CanPickItem(const CFrustum& frustum, const Fvector& from, CObject* item, bool* behind_debris)
 {
+    if (behind_debris)
+        *behind_debris = false;
+
     if (!item->getVisible())
         return FALSE;
 
     if (smart_cast<CObject*>(ObjectWeLookingAt()) == item)
         return TRUE;
 
-    BOOL bOverlaped = FALSE;
+    SInfoTrace trace;
+    trace.see_through = behind_debris != nullptr;
+    BOOL& bOverlaped = trace.overlaped;
     Fvector dir, to;
     item->Center(to);
     float range = dir.sub(to, from).magnitude();
@@ -118,9 +144,11 @@ BOOL CActor::CanPickItem(const CFrustum& frustum, const Fvector& from, CObject* 
             collide::ray_defs RD(from, dir, range, CDB::OPT_CULL, collide::rqtBoth);
             VERIFY(!fis_zero(RD.dir.square_magnitude()));
             RQR.r_clear();
-            Level().ObjectSpace.RayQuery(RQR, RD, info_trace_callback, &bOverlaped, NULL, item);
+            Level().ObjectSpace.RayQuery(RQR, RD, info_trace_callback, &trace, NULL, item);
         }
     }
+    if (behind_debris)
+        *behind_debris = trace.debris && !bOverlaped;
     return !bOverlaped;
 }
 
@@ -193,8 +221,9 @@ void CActor::PickupModeUpdate()
         if (item->cast_game_object() && Level().m_feel_deny.is_object_denied(item->cast_game_object()))
             continue;
 
-        if (CanPickItem(frustum, Device.vCameraPosition, *it))
-            PickupInfoDraw(*it);
+        bool behind_debris = false;
+        if (CanPickItem(frustum, Device.vCameraPosition, *it, &behind_debris))
+            PickupInfoDraw(*it, behind_debris);
     }
 }
 
@@ -371,7 +400,7 @@ void CActor::PickupModeUpdate_COD()
     HUD().GetUI()->UIMainIngameWnd->SetPickUpItem(pNearestItem);
 };
 
-void CActor::PickupInfoDraw(CObject* object)
+void CActor::PickupInfoDraw(CObject* object, bool blocked)
 {
     LPCSTR draw_str = NULL;
 
@@ -391,6 +420,7 @@ void CActor::PickupInfoDraw(CObject* object)
         mark.pos = center;
         mark.dist = dist;
         mark.id = object->ID();
+        mark.blocked = blocked;
     }
 
     if (!(m_PickupInfoMode & 2) || dist > m_fPickupInfoNameRadius)
@@ -457,8 +487,9 @@ void CActor::PickupInfoRender()
         const float x = (1.f + v.x) * 0.5f * UI_BASE_WIDTH - w * 0.5f;
         const float y = (1.f - v.y) * 0.5f * UI_BASE_HEIGHT - h * 0.5f;
 
-        const u32 base = (mark.id == target_id) ? m_PickupInfoTargetColor : m_PickupInfoColor;
-        const float a = float(color_get_A(base)) * (1.f + (m_fPickupInfoFadeMin - 1.f) * f);
+        const u32 base = (mark.id == target_id && !mark.blocked) ? m_PickupInfoTargetColor : m_PickupInfoColor;
+        constexpr float k_blocked_alpha = 0.4f; // debris in the way: visible, but plainly not takeable
+        const float a = float(color_get_A(base)) * (1.f + (m_fPickupInfoFadeMin - 1.f) * f) * (mark.blocked ? k_blocked_alpha : 1.f);
         const u32 color = subst_alpha(base, u32(std::clamp(iFloor(a + 0.5f), 0, 255)));
 
         m_pPickupDot->SetRect(0, 0, w, h);

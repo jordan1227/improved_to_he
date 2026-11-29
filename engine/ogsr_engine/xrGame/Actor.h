@@ -423,7 +423,7 @@ protected:
     //расстояние подсветки предметов
     float m_fPickupInfoRadius;
 
-    void PickupInfoDraw(CObject* object);
+    void PickupInfoDraw(CObject* object, bool blocked = false);
 
     void PickupModeUpdate();
     void PickupModeUpdate_COD();
@@ -434,6 +434,7 @@ protected:
         Fvector pos;
         float dist;
         u16 id;
+        bool blocked; // seen through debris: shown dimmed, cannot be taken until it is cleared
     };
     xr_vector<SPickupMark> m_PickupMarks;
     class CUIStaticItem* m_pPickupDot{};
@@ -764,7 +765,7 @@ public:
 
 private:
     collide::rq_results RQR;
-    BOOL CanPickItem(const CFrustum& frustum, const Fvector& from, CObject* item);
+    BOOL CanPickItem(const CFrustum& frustum, const Fvector& from, CObject* item, bool* behind_debris = nullptr);
     xr_vector<ISpatial*> ISpatialResult;
 
 private:
