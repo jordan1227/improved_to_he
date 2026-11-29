@@ -229,6 +229,7 @@ local envs = {} -- name -> { t, dur, attack, hold, peak } for episodes and burst
 local env_vals = {} -- name -> current value
 local next_episode_at
 local beat_phase, beat_index, beat_v, bpm = 0, 0, 0, 65
+local heart_t = 0 -- time_global of the last heart step (sivol_bleed_fx uses this clock while it runs)
 local tremor_amp, cam_h, cam_p = 0, 0, 0 -- camera offsets written so far (tremor + slam), relative to the user's aim
 local shake_v, next_spell_at = 0, nil -- current shake level 0..1 (spells included)
 local art_k, art_next_scan, art_next_roll, calm = 0, 0, 0, 1 -- artifact strength, effect multiplier
@@ -449,8 +450,11 @@ end
 local function update_heartbeat(dt, actor, stress)
 	local power = clamp(tonumber(actor.power) or 1, 0, 1)
 	local health = clamp(tonumber(actor.health) or 1, 0, 1)
-	bpm = clamp(cfg.bpm_rest + cfg.bpm_psy * stress + cfg.bpm_tired * (1 - power) + cfg.bpm_wounded * (1 - health), 40, 180)
+	-- bleeding raises the rate too (sivol_bleed_fx.bpm_add), so both effects beat on one heart
+	local bleed_bpm = sivol_bleed_fx and sivol_bleed_fx.bpm_add and sivol_bleed_fx.bpm_add() or 0
+	bpm = clamp(cfg.bpm_rest + cfg.bpm_psy * stress + cfg.bpm_tired * (1 - power) + cfg.bpm_wounded * (1 - health) + bleed_bpm, 40, 180)
 	beat_phase = beat_phase + dt * bpm / 60
+	heart_t = time_global()
 	local new_beat = math.floor(beat_phase) ~= beat_index
 	beat_index = math.floor(beat_phase)
 	local ph = beat_phase - beat_index
@@ -539,6 +543,11 @@ end
 
 ---------------------------------------------------------------------------------------------------------------------
 -- aim: ADS sway factor, camera tremor and slam, HUD hand shake
+
+-- the shared heart: phase (beats, growing), rate and when it last stepped (sivol_bleed_fx pulses on it)
+function heart()
+	return beat_phase, bpm, heart_t
+end
 
 -- wpn_params.script multiplies the ADS wobble radius by this.
 function get_aim_wobble_k()

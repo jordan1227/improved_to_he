@@ -795,6 +795,8 @@ void CActor::g_Physics(Fvector& _accel, float jump, float dt)
                 HDS.whoID = di->DamageInitiator()->ID();
                 HDS.weaponID = di->DamageInitiator()->ID();
                 HDS.Write_Packet(l_P);
+                if (HDS.hit_type == ALife::eHitTypeStrike)
+                    m_nlc_fall_hit_ms = Device.dwTimeGlobal; // NLC: this strike makes no wound (ActorCondition.cpp)
 
                 u_EventSend(l_P);
             }

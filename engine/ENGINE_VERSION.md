@@ -7,9 +7,9 @@ Build history: `engine/CHANGELOG_NLC.md`.
 
 | | |
 |---|---|
-| Engine build in `bin_x64/xrEngine.exe` | `nlc-3.589.244` |
+| Engine build in `bin_x64/xrEngine.exe` | `nlc-3.589.245` |
 | Upstream base | OGSR `main` `2021123` (2026-09-27) |
-| exe SHA-256 | `B205D4E3C97FE98FEB2B33C6D97F27EF3EA73E22C10F337420CAECE65A0F21A5` |
-| PDB | `nlc_tools/builds/20261129_000242_b205d4e3` until the GitHub Release `nlc-3.589.244` exists (never in git) |
+| exe SHA-256 | `4628E5FF713564107184CDA9039686EDAFD82C86638EB2661B841FFF119F0202` |
+| PDB | `nlc_tools/builds/20261129_001818_4628e5ff` until the GitHub Release `nlc-3.589.245` exists (never in git) |
 
 Update this file whenever a new engine exe is committed to `bin_x64/`.

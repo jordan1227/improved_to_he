@@ -482,6 +482,11 @@ public:
     void nlc_hold_slot_switch(u32 ms);
     void nlc_slot_hold_update();
 
+    // NLC (docs/BLEED_FX_DESIGN.md 12.8): time the last fall/collision hit was sent from g_Physics. CActorCondition
+    // takes it once for the matching self-initiated strike and skips its wound: falls hurt but do not bleed.
+    // Scripted strikes that name the actor as draftsman (anomaly scripts) carry no stamp and still bleed.
+    u32 m_nlc_fall_hit_ms{};
+
     //////////////////////////////////////////////////////////////////////////
     // Motions (передвижения актрера)
     //////////////////////////////////////////////////////////////////////////

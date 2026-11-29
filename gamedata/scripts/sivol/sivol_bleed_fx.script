@@ -1,0 +1,492 @@
+-- sivol_bleed_fx.script (NLC 2026-11-29)
+-- Bleeding without the HUD icon: a film of blood at the edge of sight (shaders/r3/nlc_bleed.h, called from
+-- combine_2_naa.ps). Design record: docs/BLEED_FX_DESIGN.md sections 12-16.
+--
+--   coverage  how far the film has grown along the edges: two uneven seeps rising from the bottom edge near the
+--             corners at a papercut, the whole bottom edge and then the sides as it gets worse, a thin top band at
+--             arterial bleeding. Driven by the bleed rate L (HP lost per real second, on a log scale), so it reads
+--             "how bad is the wound". Left and right differ: each new wound picks a side that reaches further
+--   depth     how far the film reaches inward (mostly L, a little D; the shader caps it). The danger D (seconds of
+--             health left at the current drain) shows as a peripheral greyout and a soft dark vignette, so it
+--             reads "how close am I to dying"
+--   heart     on every beat of the heart psy vision already runs (sivol_psy_vision.heart) the film darkens and
+--             swells a little; bleeding raises the rate (bpm_add). From the heavy tier the whole view also dims a
+--             little on the beat
+--   flare     a new bleeding hit surges the film (flare_attack s up, flare_time s down), so a hit never looks like
+--             relief (the actor's bleeding is the AVERAGE wound size, so a second small wound can lower it)
+--   relief    a bandage makes the film recede along the path it filled (fall_rate)
+--   trickle   below hab_below the film settles to its bottom seeps after hab_after s without change, pulses
+--             for 3 beats every hab_remind s, and comes back at once on a hit or a change of tier
+--   dips      at danger above dip_danger a sprint start or standing up dims the view for a moment
+--   frame     with night vision the film grows from the rim of the tubes (it slides there over about
+--             1 / frame_rate s when the device goes on or off)
+--   mask      the 2D gas-mask visor (vergas_masks.shown_visor) is drawn over the screen edge, so with it on a
+--             dark-red tint pulses inside the glass with every beat: faint at a papercut (still a faint pulse once
+--             the trickle has settled), joined by a steady tint as the bleeding gets worse
+--   fade      the last part of a recession (and the start of a trickle) shrinks and fades instead of popping
+-- Works with the skeleton/injury system off: everything reads actor:get_bleeding(), health and the heart.
+-- The HUD wound icon (dsh_hud_icons.script) stays while this is tested.
+--
+-- Where to tweak what (all in DEFAULTS, try live with set()):
+--   t_full_min / t_full_max  bleed rate scale | danger_ref / danger_crit  danger scale
+--   depth_*  film depth | swell, beat_abs, beat_dim  heart | flare_*  new wound | rise_rate / fall_rate  growth and
+--   relief | side_rate  leading side change | hab_*  trickle settling | dip_*  head rush | frame_rate  night-vision
+--   rim and mask easing | mask_*  in-visor pulse | absorb_*, density, meniscus  film colour | refraction, defocus |
+--   flow, feather  film motion and front | greyout  danger greyout and vignette
+--   fl sivol_bleed_fx.intensity(0.7)  master
+--   strength, saved in game.options (BleedFxStrength); coverage is information and does not scale with it
+--
+-- Console:
+--   fl sivol_bleed_fx.show()                  settings (changed ones marked *) and the live values
+--   fl sivol_bleed_fx.set("swell", 0.4)       change one setting (live, not saved)
+--   fl sivol_bleed_fx.reset()                 back to DEFAULTS
+--   fl sivol_bleed_fx.test_bleed(0.5)         force the bleed rate level L (optional 2nd argument: danger D)
+--   fl sivol_bleed_fx.test_danger(0.7)        force the danger D only
+--   fl sivol_bleed_fx.test_hit()              fresh-wound flare
+--   fl sivol_bleed_fx.test_bandage()          forced values recede to zero, then the real values come back
+--   fl sivol_bleed_fx.test_off()              back to the real bleeding
+--   fl sivol_bleed_fx.test_wound(0.3)         a real bullet wound of this power (optional bone, e.g. "bip01_l_forearm")
+--   fl sivol_bleed_fx.intensity(0.7)          master strength 0..1, saved
+--   fl sivol_bleed_fx.log_inputs(false)       Phase 0 log of the real bleeding (on while testing)
+
+local DEFAULTS = {
+	enabled = true,
+
+	-- bleed rate -> L: log scale of the time a full health bar would last at the current drain (real seconds)
+	bleed_min = 0.01, -- actor:get_bleeding() below this counts as not bleeding
+	t_full_max = 3000, -- L 0 (a papercut still shows at l_floor)
+	t_full_min = 25, -- L 1 (arterial)
+	l_floor = 0.05, -- smallest visible level while bleeding
+
+	-- danger -> D: seconds of health left at the current drain
+	danger_ref = 120, -- D starts below this
+	danger_crit = 15, -- D 1 here
+
+	rise_rate = 5, -- film growth toward a higher level (1/s)
+	fall_rate = 1.2, -- recession after a bandage (1/s; about 2.5 s)
+	danger_rise = 2,
+	danger_fall = 1.2,
+
+	-- film depth in screen-height units: base + per L + per D (the shader shapes each band and caps it at 0.28)
+	depth_base = 0.014,
+	depth_l = 0.07,
+	depth_d = 0.05,
+
+	-- heart
+	swell = 0.1, -- depth swell on a beat (small: the area must not jump with the heart)
+	beat_abs = 0.25, -- film darkening on a beat
+	beat_dim = 0.05, -- whole-view dim on a beat, from the heavy tier
+	bpm_bleed = 45, -- heart rate added at L or D 1 (sivol_psy_vision reads bpm_add)
+
+	-- new wound
+	flare_attack = 0.1, -- surge rise (s)
+	flare_time = 1.5, -- surge fall (s)
+	flare_cov = 0.15, -- coverage surge
+	flare_depth = 0.3, -- depth surge share
+	flare_jump = 0.08, -- an L rise this big also counts as a new wound
+	side_rate = 1.5, -- how fast the film shifts to the side a new wound picked (1/s)
+
+	-- trickle settling
+	hab_below = 0.25,
+	hab_after = 20,
+	hab_remind = 20,
+	hab_cov = 0.06, -- coverage it settles to
+	hab_rate = 0.7,
+
+	-- night-vision rim and visor easing (1/s)
+	frame_rate = 6,
+
+	-- with a 2D visor on: tint inside the glass (absorption units at the edge of the tinted ellipse)
+	mask_pulse = 0.12, -- beat pulse at L 0
+	mask_pulse_l = 0.5, -- beat pulse added at L 1
+	mask_steady = 0.45, -- steady tint from L 0.15 to 0.7
+	mask_hab_floor = 0.3, -- share of the pulse left once a trickle has settled
+	mask_flare = 0.4, -- surge on a new wound
+
+	-- head rush dips
+	dip_danger = 0.5,
+	dip_time = 1.1,
+	dip_k = 0.35, -- dim at D 1
+
+	-- film look (shader)
+	absorb_r = 0.22, absorb_g = 2.5, absorb_b = 2.9, -- Beer-Lambert absorption per channel
+	density = 1.0,
+	meniscus = 0.32,
+	refraction = 0.0045,
+	defocus = 0.011,
+	flow = 0.03, -- downward drift of the front detail and the side rivulets
+	feather = 0.006,
+	greyout = 1.0,
+	nvd_neutral = 1.0, -- night vision: share of equal absorption (1 = plain darkening)
+}
+
+local cfg = {}
+local function reset_cfg()
+	for k, v in pairs(DEFAULTS) do cfg[k] = v end
+end
+reset_cfg()
+
+local LOG_MS = 1000
+local debug_on = true -- Phase 0: real bleeding values are logged while testing (log_inputs(false) to stop)
+
+local bleeding_v = 0.0005
+local fx_k = 1
+local L_s, D_s = 0, 0 -- smoothed level and danger
+local flare, flare_rising = 0, false
+local side_t, side_s = 0.6, 0.6 -- leading side target and eased value (-1..1, + = left)
+local hab, calm_since, l_ref = 0, 0, 0
+local remind_at, remind_until = 0, 0
+local dip_t -- seconds since the dip started, nil when idle
+local own_phase, heart_bpm = 0, 65
+local last_time, last_bleed, prev_L_t = nil, 0, 0
+local pending_hit -- { until, before, amount, bone }
+local was_sprint, was_crouch = false, false
+local visor_w, nvd_w = 0, 0 -- eased: a 2D visor is shown / night vision is on
+local ov_L, ov_D, ov_clear_at -- test overrides
+local zeroed = false
+local log_next = 0
+local raw = { bleed = 0, rate = 0, t_full = 0, t_left = 0, L = 0, D = 0 }
+
+local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+
+local function exp_step(cur, target, rate, dt)
+	return cur + (target - cur) * (1 - math.exp(-rate * dt))
+end
+
+local function smoothstep(e0, e1, x)
+	local t = clamp((x - e0) / math.max(e1 - e0, 0.0001), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function vlog(fmt, ...)
+	if debug_on then log2("[bleed_fx] " .. fmt, ...) end
+end
+
+local function tier_name(l)
+	if l < 0.01 then return "none" end
+	if l < 0.25 then return "trickle" end
+	if l < 0.55 then return "steady" end
+	if l < 0.85 then return "heavy" end
+	return "arterial"
+end
+
+local function zero_shader()
+	shader_set_custom_param("m_nlc_bleed", 0, 0, 0, 0)
+	zeroed = true
+end
+
+local function clear_all()
+	zero_shader()
+	L_s, D_s, flare, hab = 0, 0, 0, 0
+	flare_rising = false
+	side_s = side_t
+	dip_t, pending_hit = nil, nil
+	last_time, prev_L_t, last_bleed = nil, 0, 0
+	calm_since, l_ref, remind_at, remind_until = 0, 0, 0, 0
+	was_sprint, was_crouch = false, false
+end
+
+-- sleeping (sleep_manager owns it; it reads the actor storage, which exists once the actor binder spawned)
+local function is_sleeping(actor)
+	return sleep_manager and sleep_manager.is_sleep_active and db.storage[actor:id()] ~= nil and sleep_manager.is_sleep_active() or false
+end
+
+local function nvd_on()
+	return nvd_params and nvd_params.get_NVD_powered and nvd_params.get_NVD_powered() or false
+end
+
+-- eased weights: a 2D visor is shown (in-visor pulse), night vision is on (tube rim)
+local function update_frame(dt)
+	local visor = vergas_masks and vergas_masks.shown_visor and vergas_masks.shown_visor() ~= nil
+	visor_w = exp_step(visor_w, visor and 1 or 0, cfg.frame_rate, dt)
+	nvd_w = exp_step(nvd_w, nvd_on() and 1 or 0, cfg.frame_rate, dt)
+	if visor_w < 0.002 then visor_w = 0 end
+	if nvd_w < 0.002 then nvd_w = 0 end
+end
+
+-- bpm added by bleeding; sivol_psy_vision adds it to its heart rate
+function bpm_add()
+	return cfg.enabled and cfg.bpm_bleed * math.max(L_s, D_s) or 0
+end
+
+-- lub-dub pulse 0..1 from the shared heart (psy vision's clock while it runs, else an own one at the same rate)
+local function heart_pulse(dt, actor)
+	local ph
+	if sivol_psy_vision and sivol_psy_vision.heart then
+		local p, b, t = sivol_psy_vision.heart()
+		if t and time_global() - t < 250 then
+			ph, heart_bpm = p, b
+		end
+	end
+	if not ph then
+		local power = clamp(tonumber(actor.power) or 1, 0, 1)
+		local health = clamp(tonumber(actor.health) or 1, 0, 1)
+		heart_bpm = clamp(65 + 30 * (1 - power) + 25 * (1 - health) + bpm_add(), 40, 180)
+		own_phase = own_phase + dt * heart_bpm / 60
+		ph = own_phase
+	end
+	ph = ph - math.floor(ph)
+	local function g(x, c) return math.exp(-((x - c) / 0.07) ^ 2) end
+	return clamp(g(ph, 0) + 0.6 * g(ph, 0.28) + g(ph, 1), 0, 1)
+end
+
+-- real bleeding -> raw L and D
+local function read_bleeding(actor)
+	local bleed = tonumber(actor:get_bleeding()) or 0
+	raw.bleed = bleed
+	if bleed < cfg.bleed_min then
+		raw.rate, raw.t_full, raw.t_left, raw.L, raw.D = 0, 0, 0, 0, 0
+		return
+	end
+	local rate = bleed * bleeding_v * level.get_time_factor() -- HP per real second (the drain runs on game time)
+	local t_full = 1 / math.max(rate, 1e-9)
+	local health = clamp(tonumber(actor.health) or 1, 0, 1)
+	local t_left = health * t_full
+	raw.rate, raw.t_full, raw.t_left = rate, t_full, t_left
+	local span = math.log(cfg.t_full_max / cfg.t_full_min)
+	raw.L = math.max(cfg.l_floor, clamp(math.log(cfg.t_full_max / t_full) / span, 0, 1))
+	local d = clamp((cfg.danger_ref - t_left) / math.max(cfg.danger_ref - cfg.danger_crit, 1), 0, 1)
+	raw.D = d * d * (3 - 2 * d)
+end
+
+local function start_flare()
+	flare_rising = true
+	side_t = math.random() * 2 - 1
+	calm_since = time_global()
+end
+
+local function update_habituation(now, dt, L_t)
+	local target = 0
+	if L_s > 0.001 and L_s < cfg.hab_below and flare < 0.01 then
+		if math.abs(L_t - l_ref) > 0.05 then
+			l_ref = L_t
+			calm_since = now
+		end
+		if now - calm_since > cfg.hab_after * 1000 then
+			if now >= remind_at then
+				remind_until = now + 3 * 60000 / math.max(heart_bpm, 40)
+				remind_at = now + cfg.hab_remind * 1000
+			end
+			target = now < remind_until and 0 or 1
+		else
+			remind_at = now + cfg.hab_remind * 1000
+		end
+	else
+		calm_since = now
+		l_ref = L_t
+	end
+	hab = exp_step(hab, target, target > hab and cfg.hab_rate or 3, dt)
+end
+
+-- sprint and crouch live on the CActor object (script_actor.cpp), not on the game_object db.actor
+local function update_dips(dt)
+	local aobj = get_actor_obj()
+	if not aobj then return 0 end
+	local sprint = aobj:is_actor_sprinting()
+	-- any crouched posture: is_actor_crouch is only "crouched and still", so moving off would count as standing up
+	local crouch = aobj:is_actor_crouch() or aobj:is_actor_crouching() or aobj:is_actor_creep() or aobj:is_actor_creeping()
+	if D_s > cfg.dip_danger and ((sprint and not was_sprint) or (was_crouch and not crouch)) then
+		dip_t = 0
+	end
+	was_sprint, was_crouch = sprint, crouch
+	if not dip_t then return 0 end
+	dip_t = dip_t + dt
+	local p = dip_t / math.max(cfg.dip_time, 0.1)
+	if p >= 1 then
+		dip_t = nil
+		return 0
+	end
+	return cfg.dip_k * D_s * smoothstep(0, 0.2, p) * (1 - smoothstep(0.35, 1, p))
+end
+
+local function on_update()
+	local actor = db.actor
+	if not (actor and actor:alive()) or not cfg.enabled then
+		if not zeroed then clear_all() end
+		return
+	end
+	local now = time_global()
+	local dt = last_time and clamp((now - last_time) * 0.001, 0, 0.25) or 0
+	last_time = now
+
+	read_bleeding(actor)
+	if ov_clear_at and now >= ov_clear_at then ov_L, ov_D, ov_clear_at = nil, nil, nil end
+
+	-- a hit that changed the bleeding is a new wound
+	if pending_hit then
+		if math.abs(raw.bleed - pending_hit.before) > 0.0001 and raw.bleed >= cfg.bleed_min then
+			vlog("hit amount=%.3f bone=%s bleed %.3f -> %.3f", pending_hit.amount, tostring(pending_hit.bone), pending_hit.before, raw.bleed)
+			start_flare()
+			pending_hit = nil
+		elseif now > pending_hit.until_t then
+			pending_hit = nil
+		end
+	end
+	last_bleed = raw.bleed
+
+	local L_t = ov_L or raw.L
+	local D_t = ov_D or (ov_L and 0) or raw.D
+	if is_sleeping(actor) then L_t, D_t = 0, 0 end
+	if L_t - prev_L_t > cfg.flare_jump and L_s > 0.001 then start_flare() end -- a jump of the target, not the lagging film
+	prev_L_t = L_t
+
+	L_s = exp_step(L_s, L_t, L_t > L_s and cfg.rise_rate or cfg.fall_rate, dt)
+	D_s = exp_step(D_s, D_t, D_t > D_s and cfg.danger_rise or cfg.danger_fall, dt)
+	if L_t == 0 and L_s < 0.002 then L_s = 0 end
+	if D_t == 0 and D_s < 0.002 then D_s = 0 end
+	if flare_rising then
+		flare = math.min(1, flare + dt / math.max(cfg.flare_attack, 0.01))
+		flare_rising = flare < 1
+	else
+		flare = math.max(0, flare - dt / math.max(cfg.flare_time, 0.1))
+	end
+	if raw.bleed < cfg.bleed_min and not ov_L then flare, flare_rising = 0, false end -- a bandage right after a hit must not leave a flash
+	side_s = exp_step(side_s, side_t, cfg.side_rate, dt)
+	update_habituation(now, dt, L_t)
+
+	local pulse = heart_pulse(dt, actor)
+	local dip = update_dips(dt)
+	update_frame(dt)
+
+	if L_s <= 0 and D_s <= 0 and dip <= 0 and flare <= 0 and not flare_rising then
+		if not zeroed then zero_shader() end
+	else
+		zeroed = false
+		local beat = pulse * (1 - hab) * (0.4 + 0.6 * math.min(1, L_s * 3))
+		local cov = L_s + cfg.flare_cov * flare
+		cov = cov + (math.min(cov, cfg.hab_cov) - cov) * hab
+		local vis = smoothstep(0, cfg.l_floor, cov) -- 1 while bleeding (L >= l_floor): the end of a recession fades
+		local depth = (cfg.depth_base + cfg.depth_l * L_s + cfg.depth_d * D_s) * fx_k * vis
+			* (1 + cfg.swell * beat) * (1 + cfg.flare_depth * flare) * (1 - 0.4 * hab)
+		local dim = (pulse * cfg.beat_dim * smoothstep(0.55, 0.85, L_s) * (1 - hab) + dip) * fx_k
+		shader_set_custom_param("m_nlc_bleed", clamp(cov, 0, 1.2), depth, D_s * fx_k, clamp(dim, 0, 0.8))
+		local density = cfg.density * fx_k * vis * (1 + cfg.beat_abs * beat)
+		shader_set_custom_param("m_nlc_bleed_2", nvd_w * cfg.nvd_neutral, density, cfg.refraction, cfg.defocus)
+		shader_set_custom_param("m_nlc_bleed_3", cfg.flow, clamp(side_s, -1, 1), cfg.feather, cfg.greyout)
+		shader_set_custom_param("m_nlc_bleed_4", cfg.absorb_r, cfg.absorb_g, cfg.absorb_b, cfg.meniscus)
+		-- with a visor: the pulse inside the glass (the screen-edge film stays, mostly under the frame)
+		local mk = 0
+		if visor_w > 0 then
+			local mpulse = pulse * (cfg.mask_pulse + cfg.mask_pulse_l * L_s) * (1 - (1 - cfg.mask_hab_floor) * hab)
+			mk = visor_w * fx_k * vis * (cfg.mask_steady * smoothstep(0.15, 0.7, L_s) + mpulse + cfg.mask_flare * flare)
+		end
+		shader_set_custom_param("m_nlc_bleed_5", clamp(mk, 0, 3), clamp(L_s + 0.3 * flare, 0, 1), nvd_w, 0)
+	end
+
+	if debug_on and now >= log_next and (raw.bleed >= cfg.bleed_min or L_s > 0 or ov_L) then
+		log_next = now + LOG_MS
+		local parts = ""
+		if body_health and body_health.enabled() then
+			parts = string.format(" parts h%.2f t%.2f la%.2f ra%.2f ll%.2f rl%.2f", body_health.bleeding("head"), body_health.bleeding("torso"),
+				body_health.bleeding("left_arm"), body_health.bleeding("right_arm"), body_health.bleeding("left_leg"), body_health.bleeding("right_leg"))
+		end
+		vlog("bleed=%.3f rate=%.5f/s t_full=%.0f t_left=%.0f health=%.3f tf=%.1f L=%.2f->%.2f D=%.2f->%.2f %s bpm=%.0f flare=%.2f hab=%.2f%s%s",
+			raw.bleed, raw.rate, raw.t_full, raw.t_left, actor.health, level.get_time_factor(), raw.L, L_s, raw.D, D_s,
+			tier_name(L_s), heart_bpm, flare, hab, ov_L and " (forced)" or "", parts)
+	end
+end
+
+local function on_actor_hit(obj, amount, local_direction, who, bone_index)
+	pending_hit = { until_t = time_global() + 500, before = last_bleed, amount = tonumber(amount) or 0, bone = bone_index }
+end
+
+local function on_first_update()
+	bleeding_v = system_ini():r_float("actor_condition", "bleeding_v")
+	fx_k = clamp(tonumber(game_options.BleedFxStrength) or 1, 0, 1)
+	clear_all()
+end
+
+local function on_stop_modules()
+	clear_all()
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_actor_hit", fun = on_actor_hit })
+	sm:subscribe({ signal = "on_stop_modules", fun = on_stop_modules })
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- console helpers
+
+function show()
+	local keys = {}
+	for k in pairs(DEFAULTS) do table.insert(keys, k) end
+	table.sort(keys)
+	for _, k in ipairs(keys) do
+		log2("[bleed_fx] %s = %s%s", k, tostring(cfg[k]), cfg[k] ~= DEFAULTS[k] and " *" or "")
+	end
+	log2("[bleed_fx] live: bleed=%.3f L=%.2f->%.2f D=%.2f->%.2f %s bpm=%.0f flare=%.2f hab=%.2f side=%.2f->%.2f visor=%.2f nvd=%.2f strength=%.2f bleeding_v=%.5f forced=%s",
+		raw.bleed, raw.L, L_s, raw.D, D_s, tier_name(L_s), heart_bpm, flare, hab, side_s, side_t, visor_w, nvd_w, fx_k, bleeding_v, tostring(ov_L))
+end
+
+function set(key, value)
+	if DEFAULTS[key] == nil then
+		log2("[bleed_fx] unknown setting '%s'", tostring(key))
+		return
+	end
+	if type(DEFAULTS[key]) == "boolean" then
+		value = value == true or value == 1 or value == "true"
+	else
+		value = tonumber(value) or DEFAULTS[key]
+	end
+	cfg[key] = value
+	log2("[bleed_fx] %s = %s", key, tostring(value))
+end
+
+function reset()
+	reset_cfg()
+	log2("[bleed_fx] settings reset")
+end
+
+function intensity(v)
+	fx_k = clamp(tonumber(v) or 1, 0, 1)
+	game_options.BleedFxStrength = fx_k
+	game_options.save_game_options()
+	log2("[bleed_fx] master strength %.2f", fx_k)
+end
+
+function test_bleed(l, d)
+	ov_L = clamp(tonumber(l) or 0.5, 0, 1)
+	ov_D = d and clamp(tonumber(d) or 0, 0, 1) or nil
+	ov_clear_at = nil
+	log2("[bleed_fx] forced L=%.2f D=%s", ov_L, tostring(ov_D))
+end
+
+function test_danger(d)
+	ov_D = clamp(tonumber(d) or 0.7, 0, 1)
+	ov_clear_at = nil
+	log2("[bleed_fx] forced D=%.2f", ov_D)
+end
+
+function test_hit()
+	start_flare()
+end
+
+function test_bandage()
+	ov_L, ov_D = 0, 0
+	ov_clear_at = time_global() + 4000
+end
+
+function test_off()
+	ov_L, ov_D, ov_clear_at = nil, nil, nil
+	log2("[bleed_fx] back to the real bleeding")
+end
+
+-- a real bullet wound (armour applies); bone name optional
+function test_wound(power, bone)
+	if not db.actor then return end
+	local h = hit()
+	h.type = hit.fire_wound
+	h.power = tonumber(power) or 0.3
+	h.impulse = 0
+	h.direction = vector():set(0, 0, 1)
+	h.draftsman = db.actor
+	h:bone(bone or "bip01_spine")
+	db.actor:hit(h)
+end
+
+function log_inputs(on)
+	debug_on = on == true or on == 1
+end

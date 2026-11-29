@@ -182,6 +182,7 @@ protected:
     //для передачи параметров из DamageManager
     float m_fHitBoneScale;
     float m_fWoundBoneScale;
+    bool m_nlc_no_wound{}; // NLC: set by a derived ConditionHit for one hit: health is lost, no wound is added
 
     float m_limping_threshold{};
 

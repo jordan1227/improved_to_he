@@ -408,8 +408,11 @@ CWound* CEntityCondition::ConditionHit(SHit* pHDS)
 
     if (bDebug)
         Msg("%s hitted in %s with %f[%f]", m_object->Name(), smart_cast<IKinematics*>(m_object->Visual())->LL_BoneName(pHDS->boneID), m_fHealthLost * 100.0f, hit_power_org);
+    // NLC: a derived class may ask for no wound on this one hit (actor falls, docs/BLEED_FX_DESIGN.md 12.8)
+    const bool nlc_no_wound = m_nlc_no_wound;
+    m_nlc_no_wound = false;
     //раны добавляются только живому
-    if (bAddWound && GetHealth() > 0)
+    if (bAddWound && !nlc_no_wound && GetHealth() > 0)
         return AddWound(hit_power * m_fWoundBoneScale, pHDS->hit_type, pHDS->boneID);
     else
         return NULL;

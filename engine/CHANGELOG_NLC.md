@@ -5,6 +5,14 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.245 (2026-11-29)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `4628E5FF713564107184CDA9039686EDAFD82C86638EB2661B841FFF119F0202` (archived with its PDB in `nlc_tools/builds/20261129_001818_4628e5ff`).
+- **Status:** runtime pending. Built on `nlc-3.589.244`.
+- Actor falls and collisions hurt but no longer bleed: `CActor::g_Physics` stamps `m_nlc_fall_hit_ms` when it sends a strike hit; `CActorCondition::ConditionHit` takes the stamp once for a self-initiated strike within 1 s and sets `CEntityCondition::m_nlc_no_wound`, so `ConditionHit` skips `AddWound`. Health, pain and part damage are unchanged. Monster strikes (pseudogiant stomp), anomaly zones and scripted strikes that name the actor as draftsman (no stamp) still bleed (`docs/BLEED_FX_DESIGN.md` 12.8, 13.3).
+- **Required game data:** none.
+
 ## nlc-3.589.244 (2026-11-29)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

@@ -30,6 +30,7 @@ uniform float4 m_flare_params;
 
 #include "nlc_psy_vision.h" // NLC: low psy health edge tunnel
 #include "nlc_flytrap.h" // NLC: Flytrap stasis anomaly lens + colour fringe
+#include "nlc_bleed.h" // NLC: bleeding film at the edge of sight
 
 Texture2D s_flares;
 #ifdef SSFX_BLOOM
@@ -73,6 +74,10 @@ float4 main(p_screen I) : SV_Target
     [branch] if (nlc_flytrap_on() > 0.001f)
         img = max(0.f, img + nlc_flytrap_fringe(nlc_tc));
 
+    // NLC bleed: the film belongs to the eye (screen position), the taps read where the image is read from
+    nlc_bleed_px nlc_bleed = nlc_bleed_eval(center);
+    img = nlc_bleed_sample(center, nlc_tc, img, nlc_bleed);
+
 #ifdef SSFX_BLOOM
     float4 bloom = s_ssfx_bloom.Sample(smp_rtlinear, center);
 #else
@@ -100,6 +105,7 @@ float4 main(p_screen I) : SV_Target
 
     // NLC: psy colour loss and blink last, so bloom and flares cannot bring colour back or light the black edges up
     img = nlc_psy_colour(img);
+    img = nlc_bleed_absorb(center, img, nlc_bleed); // NLC: after psy colour loss, so the film stays red
     img *= nlc_psy_blink_factor(center);
 
     return float4(img, 1.0);

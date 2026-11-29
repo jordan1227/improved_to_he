@@ -71,6 +71,7 @@ function element_3(shader, t_base, t_second, t_detail)
 	shader:dx10texture("s_mask_flare_1", "$user$SunShaftsMaskSmoothed")
 	shader:dx10texture("s_mask_flare_2", "$user$sun_shafts1")
 	shader:dx10texture("s_flares", "$user$flares")
+	shader:dx10texture("s_nlc_bleed_noise", "fx\\nlc_bleed_noise") -- NLC: bleeding film noise (nlc_bleed.h)
 	shader:dx10texture("s_noise", "fx\\blue_noise") --Simp: юзается в effects_flare.h!
 
 	shader:dx10sampler("smp_nofilter")

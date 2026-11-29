@@ -192,6 +192,8 @@ local SPAWN_PASSES = {
 }
 local SPAWN_TRIES_PER_PASS = 12
 local SPAWN_REJECT_LOG_MS = 10000
+local SCRIPTED_RETRY_MS = 1000 -- story spawns (request_scripted_spawn)
+local SCRIPTED_TIMEOUT_MS = 15000
 local VIEW_MARGIN_DEG = 15
 local BODY_HEIGHT = 1.7
 local DEFAULT_FOV = 67.5
@@ -235,6 +237,8 @@ local zone_last_update = 0
 local zone_acc = 0
 local zone_acc_id = nil
 local zone_threshold = 1
+local zone_progress = {} -- [zone id] = { acc, threshold } of fields the actor switched away from inside overlapping auras
+local scripted_requests = {} -- queued story spawns: { key, reason, due, expires, logged_fail }
 local zone_cooldowns = {}
 local zone_force_next = false
 local zone_last_skip_reason = nil
@@ -435,6 +439,15 @@ local function play_disappear(pos)
 	if pos then particles_object(DISAPPEAR_PARTICLE):play_at_pos(pos) end
 end
 
+-- Story callbacks (request_scripted_spawn opts.on_done) run exactly once, whatever ends the phantom or the request.
+local function run_on_done(holder, reason)
+	local fn = holder and holder.on_done
+	if not fn then return end
+	holder.on_done = nil
+	log("scripted done reason=%s", tostring(reason))
+	fn(reason)
+end
+
 local function release_id(id, reason)
 	local entry = active[id]
 	if not entry then return end
@@ -460,6 +473,7 @@ local function release_id(id, reason)
 	log("released id=%s reason=%s tracked_children=%d grenades_removed=%d collateral_blocked=%d",
 		tostring(id), tostring(reason), #(entry.child_ids or {}), entry.grenades_removed or 0,
 		entry.collateral_hits_blocked or 0)
+	run_on_done(entry, reason)
 end
 
 local function queue_release(id, reason)
@@ -602,11 +616,22 @@ local function force_actor_awareness(obj, entry, now)
 	if entry.kind == "npc" then
 		-- engine (nlc_reveal_enemy): the stalker learns the actor's current position without line of sight, refreshed
 		-- every AWARENESS_REFRESH_MS; older engines keep the line-of-sight path below
+		-- Availability is decided once from the method itself, never from one failed call (a client object that is not
+		-- ready yet must not switch the reveal off for the whole session).
 		if reveal_state ~= false then
-			local ok, err = pcall(function() obj:get_custom_monster():nlc_reveal_enemy(actor) end)
-			if reveal_state == nil then
-				reveal_state = ok
-				log("engine nlc_reveal_enemy available=%s%s", tostring(ok), ok and "" or (" (" .. tostring(err) .. ")"))
+			local ok_cm, cm = pcall(function() return obj:get_custom_monster() end)
+			if ok_cm and cm then
+				if reveal_state == nil then
+					reveal_state = cm.nlc_reveal_enemy ~= nil
+					log("engine nlc_reveal_enemy available=%s", tostring(reveal_state))
+				end
+				if reveal_state then
+					local ok, err = pcall(function() cm:nlc_reveal_enemy(actor) end)
+					if not ok and not entry.reveal_error_logged then
+						entry.reveal_error_logged = true
+						log("nlc_reveal_enemy failed id=%s err=%s", tostring(obj:id()), tostring(err))
+					end
+				end
 			end
 		end
 		local enemy = obj:best_enemy()
@@ -689,6 +714,7 @@ local function spawn_phantom(section, kind, reason, lifetime_ms, variant, ctx)
 		lifetime_ms = lifetime_ms,
 		contact_time = nil,
 		next_contact_check = 0,
+		on_done = ctx.on_done,
 		configured = false,
 		next_awareness_time = 0,
 		child_ids = {},
@@ -1052,12 +1078,18 @@ local function zone_update(now)
 	local zone = sivol_anom_effects.get_best_psi(actor:position())
 	if not zone then
 		zone_acc, zone_acc_id = 0, nil
+		zone_progress = {}
 		zone_last_skip_reason = nil
 		return
 	end
 	if zone_acc_id ~= zone.id then
-		zone_acc, zone_acc_id = 0, zone.id
-		zone_threshold = ambient_new_threshold()
+		-- overlapping fields: park the current field's progress and resume the other's, so flapping between two
+		-- auras does not keep resetting both; everything is dropped once the actor leaves every aura
+		if zone_acc_id then zone_progress[zone_acc_id] = { acc = zone_acc, threshold = zone_threshold } end
+		local saved = zone_progress[zone.id]
+		zone_acc_id = zone.id
+		zone_acc = saved and saved.acc or 0
+		zone_threshold = saved and saved.threshold or ambient_new_threshold()
 	end
 
 	local mask_k = get_mask_psy_k()
@@ -1210,6 +1242,9 @@ local function reset_ambient()
 	zone_last_update = 0
 	zone_acc = 0
 	zone_acc_id = nil
+	zone_progress = {}
+	for _, req in ipairs(scripted_requests) do run_on_done(req, "reset") end
+	scripted_requests = {}
 	zone_cooldowns = {}
 	zone_force_next = false
 	zone_last_skip_reason = nil
@@ -1251,6 +1286,60 @@ end
 function active_count()
 	local total = entry_count(nil)
 	return total
+end
+
+-- Story hook: queue one phantom of MUTANT_VARIANTS[key] or STALKER_VARIANTS[key] for a scripted moment. It spawns
+-- after delay_ms, retried every SCRIPTED_RETRY_MS until a spawn point is found or SCRIPTED_TIMEOUT_MS passes.
+-- Channel "scripted": no budget of its own, only the shared body cap.
+-- opts (optional): on_done = function(reason) runs exactly once when
+-- the phantom ends for any reason (hit, timeout, far, save, level change) or when no spawn point was found in time
+-- ("no_spawn"), so a story beat tied to it can never be lost.
+-- Console: fl sivol_psy_phantoms.request_scripted_spawn("bloodsucker", "console", 0)
+function request_scripted_spawn(key, reason, delay_ms, opts)
+	if not (MUTANT_VARIANTS[key] or STALKER_VARIANTS[key]) then
+		log("scripted spawn rejected: unknown variant=%s reason=%s", tostring(key), tostring(reason))
+		return false
+	end
+	local now = time_global()
+	local delay = math.max(0, tonumber(delay_ms) or 0)
+	table.insert(scripted_requests, {
+		key = key, reason = tostring(reason or "scripted"), due = now + delay,
+		expires = now + delay + SCRIPTED_TIMEOUT_MS,
+		on_done = opts and opts.on_done or nil,
+	})
+	log("scripted spawn queued variant=%s reason=%s delay_ms=%d", key, tostring(reason), delay)
+	return true
+end
+
+local function scripted_update(now)
+	if #scripted_requests == 0 then return end
+	local keep = {}
+	local expired = {}
+	for _, req in ipairs(scripted_requests) do
+		if now < req.due then
+			table.insert(keep, req)
+		elseif now >= req.expires then
+			log("scripted spawn expired variant=%s reason=%s", req.key, req.reason)
+			table.insert(expired, req)
+		else
+			local ctx = { channel = "scripted", on_done = req.on_done }
+			local id
+			if MUTANT_VARIANTS[req.key] then
+				id = spawn_mutant(ctx, req.reason, req.key)
+			else
+				id = spawn_stalker(ctx, req.reason, req.key)
+			end
+			if id then
+				log("scripted spawn id=%s variant=%s reason=%s", tostring(id), req.key, req.reason)
+			else
+				req.due = now + SCRIPTED_RETRY_MS
+				table.insert(keep, req)
+			end
+		end
+	end
+	scripted_requests = keep
+	-- after the list is replaced, so a callback may queue a new request
+	for _, req in ipairs(expired) do run_on_done(req, "no_spawn") end
 end
 
 local function mark_contact(entry, id, now, how)
@@ -1298,6 +1387,7 @@ local function on_update()
 	local releases = {}
 	ambient_update(now)
 	zone_update(now)
+	scripted_update(now)
 	for id, power in pairs(pending_psy_hits) do
 		pending_psy_hits[id] = nil
 		local actor = db.actor
@@ -1448,9 +1538,11 @@ end
 local function on_monster_net_destroy(obj)
 	if not obj then return end
 	local id = obj:id()
+	local entry = active[id]
 	active[id] = nil
 	pending_release[id] = nil
 	pending_psy_hits[id] = nil
+	run_on_done(entry, "net_destroy")
 end
 
 local function on_npc_net_destroy(obj)

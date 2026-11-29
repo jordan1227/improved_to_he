@@ -50,6 +50,7 @@
 #include "ai/stalker/ai_stalker.h" // NLC: phantom flag
 #include "agent_manager.h" // NLC: nlc_reveal_enemy (squad mask)
 #include "agent_member_manager.h"
+#include "memory_space_impl.h" // NLC: nlc_reveal_enemy refills a visible-object record
 #include "ai/monsters/controller/controller.h" // NLC: controller thrall script access
 #include "script_game_object.h"
 
@@ -1173,6 +1174,8 @@ void CCustomMonster::nlc_add_enemy(CScriptGameObject* enemy)
 // VERIFYed: the stalker must be registered in its agent manager (squad mask), and the record may be refused
 // (destroyed object, ai_ignore_actor), so it is looked up again rather than dereferenced blindly. The enemy goes into
 // visual memory at its current position, "seen somewhen": the visible-now flag keeps its old value.
+// Unlike make_object_visible_somewhen, an existing record is refilled (position, level vertex, time): a fictitious
+// add_visible_object only ORs the masks of an existing record, so repeated calls would keep the first position.
 void CCustomMonster::nlc_reveal_enemy(CScriptGameObject* enemy)
 {
     CEntityAlive* e = enemy ? smart_cast<CEntityAlive*>(&enemy->object()) : nullptr;
@@ -1183,8 +1186,14 @@ void CCustomMonster::nlc_reveal_enemy(CScriptGameObject* enemy)
     CAgentMemberManager& members = self->agent_manager().member();
     if (!members.get_member(self->ID()))
     {
-        Msg("! [nlc_reveal_enemy] stalker [%s] is not registered in its agent manager, enemy [%s] not revealed", cName().c_str(),
-            e->cName().c_str());
+        // scripts call this every 0.5 s per phantom: one line per 10 s at most
+        static u32 last_warn_time = 0;
+        if (!last_warn_time || Device.dwTimeGlobal - last_warn_time >= 10000)
+        {
+            last_warn_time = Device.dwTimeGlobal;
+            Msg("! [nlc_reveal_enemy] stalker [%s] is not registered in its agent manager, enemy [%s] not revealed", cName().c_str(),
+                e->cName().c_str());
+        }
         return;
     }
     const MemorySpace::squad_mask_type mask = members.mask(self);
@@ -1194,7 +1203,11 @@ void CCustomMonster::nlc_reveal_enemy(CScriptGameObject* enemy)
     const bool prev = before ? before->visible(mask) : false;
     visual.add_visible_object(e, .001f, true);
     if (MemorySpace::CVisibleObject* after = visual.visible_object(e))
+    {
+        // visibility mask 0: fill sets no visible bit; the old visible-now state is restored right after
+        after->fill(e, this, after->m_squad_mask.get() | mask, 0);
         after->visible(mask, prev);
+    }
 }
 
 LPCSTR CCustomMonster::nlc_controller_thralls()

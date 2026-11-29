@@ -479,6 +479,16 @@ CWound* CActorCondition::ConditionHit(SHit* pHDS)
     }
     m_nlc_last_hit.zone_profile = m_body->ZoneProfile();
 
+    // NLC: falls and collisions (stamped in CActor::g_Physics) hurt but make no wound, so they never bleed
+    // (docs/BLEED_FX_DESIGN.md 12.8). Monster strikes (pseudogiant stomp) and anomalies name another initiator, and
+    // scripted strikes carry no stamp, so they still bleed. The stamp is taken once.
+    if (pHDS->hit_type == ALife::eHitTypeStrike && m_object->m_nlc_fall_hit_ms && Device.dwTimeGlobal - m_object->m_nlc_fall_hit_ms < 1000 &&
+        (!pHDS->who || pHDS->whoID == m_object->ID()))
+    {
+        m_object->m_nlc_fall_hit_ms = 0;
+        m_nlc_no_wound = true;
+    }
+
     // NLC: health lost by a hit goes to the body part, the total is their average
     const float delta_before = m_fDeltaHealth;
     CWound* wound = inherited::ConditionHit(pHDS);
