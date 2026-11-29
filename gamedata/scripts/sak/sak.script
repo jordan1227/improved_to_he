@@ -2451,7 +2451,14 @@ function check_used_item(obj)
 	elseif lvl=="k01_darkscape" then
 		if sect=="bar_lucky_pda" and act:has_info("volk_prisoner_start") and not has_alife_info("volk_prisoner_pda") then
 			info="volk_prisoner_pda"
-			sak.send_tip_local(game.translate_string("volk_prisoner_pda"),game.translate_string("thinking_out_loud"),5,15,"g_g","sak","yellow")
+			-- sivol: a bloodsucker psy illusion behind the player after the growl; the "thinking out loud" tip waits until
+			-- it is gone (shot, timed out, left behind, or no spawn point within 15 s), the info above is given at once
+			local function volk_pda_tip()
+				sak.send_tip_local(game.translate_string("volk_prisoner_pda"),game.translate_string("thinking_out_loud"),2,15,"g_g","sak","yellow")
+			end
+			if not (sivol_psy_phantoms and sivol_psy_phantoms.request_scripted_spawn("bloodsucker", "volk_prisoner_pda", 1500, { on_done = volk_pda_tip })) then
+				volk_pda_tip()
+			end
 			vergas_lib.s_play("monsters\\bloodsucker\\sucker_growl_1",1) -- рёв кровососа		
 		end
 	elseif lvl=="generators" and sect=="item_kamaz_accum" and act:has_info("petrenko_tesla_job_info") and get_value("phys_akk",false) ~= false then
