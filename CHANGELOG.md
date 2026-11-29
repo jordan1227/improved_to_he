@@ -1,6 +1,404 @@
-<!-- nlc-changelog-head: 1a62e99ec2f1c20bb6c847862ff604b0a240727f -->
+<!-- nlc-changelog-head: fa5cd801738c2c29abac415e1bb8d07bc14f7667 -->
 
 # NLC Improved changelog
+
+<!-- nlc-changelog-commit: fa5cd801738c2c29abac415e1bb8d07bc14f7667 -->
+## 29.11.26 22:53 МСК - Delay off-level cleanup and tune corpse decay
+
+Commit: [fa5cd80](https://github.com/jordan1227/improved_to_he/commit/fa5cd801738c2c29abac415e1bb8d07bc14f7667)
+
+### Description
+
+Remember failed rot rolls, increase the rot chance, and pace coughs and post-processing effects. Track off-level loose items and corpses before cleanup, while allowing overdue rotting bodies to be released.
+
+### Game files changed
+
+- M gamedata/scripts/nlc_corpse_decay.script
+- M gamedata/scripts/sak/sak_off_corpses.script
+
+<!-- nlc-changelog-commit: 042ab6adcd9c6d2719bdaa5db4ea1e5d13c360f1 -->
+## 29.11.26 22:52 МСК - Show dimmed pickup marks behind debris
+
+Commit: [042ab6a](https://github.com/jordan1227/improved_to_he/commit/042ab6adcd9c6d2719bdaa5db4ea1e5d13c360f1)
+
+### Description
+
+Allow pickup marks to see through configured debris visuals and render them dimmed, while keeping the actual pickup blocked. Update system configuration and bump the engine build to nlc-3.589.246.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/system.ltx
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/Actor.h
+- M engine/ogsr_engine/xrGame/Actor_Feel.cpp
+- M engine/ogsr_engine/xrGame/PhysicsShellHolder.cpp
+- M engine/ogsr_engine/xrGame/PhysicsShellHolder.h
+
+<!-- nlc-changelog-commit: f6055d1778fe83a3f98e6cddbf1270e96c0f2b11 -->
+## 29.11.26 22:31 МСК - Tune hospital burer and preserve its gun setup
+
+Commit: [f6055d1](https://github.com/jordan1227/improved_to_he/commit/f6055d1778fe83a3f98e6cddbf1270e96c0f2b11)
+
+### Description
+
+Reduce the hospital burer's damage resistance while keeping Yantar burer stats independent of hospital tuning. Track the hospital gun setup as v3, restore guns released by the old cleaner on eligible saves, and keep spawned guns protected while the burer is alive.
+
+### Game files changed
+
+- M gamedata/config/creatures/m_burer.ltx
+- M gamedata/scripts/nlc_burer_hospital.script
+
+<!-- nlc-changelog-commit: 8d9087f62634f7d21ff5466d440f90067c4fa2b7 -->
+## 29.11.26 22:29 МСК - Fix Pahom flesh trade prices
+
+Commit: [8d9087f](https://github.com/jordan1227/improved_to_he/commit/8d9087f62634f7d21ff5466d440f90067c4fa2b7)
+
+### Description
+
+Set Pahom to buy mutant flesh hide and flesh leather at full value.
+
+### Game files changed
+
+- M gamedata/config/misc/shop_pahom/pahom_buy.ltx
+
+<!-- nlc-changelog-commit: 4a0d1cc88f72f80c489d17d52bcff535624fbcbc -->
+## 29.11.26 22:11 МСК - Add bleeding vision effect and fall handling
+
+Commit: [4a0d1cc](https://github.com/jordan1227/improved_to_he/commit/4a0d1cc88f72f80c489d17d52bcff535624fbcbc)
+
+### Description
+
+Add a configurable bleeding-film post-process with generated noise, shared heartbeat, visor and night-vision integration. Prevent actor falls and collisions from adding wounds, while retaining their damage. Also improve phantom spawning and awareness handling, and bump the engine build to nlc-3.589.245.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/system.ltx
+- M gamedata/scripts/kotovod/game_options.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- A gamedata/scripts/sivol/sivol_bleed_fx.script
+- M gamedata/scripts/sivol/sivol_psy_phantoms.script
+- M gamedata/scripts/sivol/sivol_psy_vision.script
+- M gamedata/scripts/vergas/vergas_masks.script
+- M gamedata/shaders/r3/combine.s
+- M gamedata/shaders/r3/combine_2_naa.ps
+- A gamedata/shaders/r3/nlc_bleed.h
+- A gamedata/textures/fx/nlc_bleed_noise.dds
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- A engine/nlc_tools/make_bleed_noise.py
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/Actor.cpp
+- M engine/ogsr_engine/xrGame/Actor.h
+- M engine/ogsr_engine/xrGame/ActorCondition.cpp
+- M engine/ogsr_engine/xrGame/CustomMonster.cpp
+- M engine/ogsr_engine/xrGame/EntityCondition.cpp
+- M engine/ogsr_engine/xrGame/EntityCondition.h
+
+<!-- nlc-changelog-commit: c0a153813d46b48a735d941ea746d67fd2337dff -->
+## 29.11.26 19:28 МСК - Align stash theft with A-Life presets
+
+Commit: [c0a1538](https://github.com/jordan1227/improved_to_he/commit/c0a153813d46b48a735d941ea746d67fd2337dff)
+
+### Description
+
+Restrict level-exit item loss to the classic preset, protect paid lockers, and use the shared protection check for offline corpse looting. Update the English and Russian preset descriptions to explain stash behavior.
+
+### Game files changed
+
+- M gamedata/config/misc/olr_alife.ltx
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/scripts/amk/amk_offline_alife.script
+- M gamedata/scripts/sak/sak_off_corpses.script
+
+<!-- nlc-changelog-commit: a0d57f8b621781d762f5c412d278949e80a7006c -->
+## 29.11.26 18:56 МСК - Add bloodsucker scare to Volk PDA pickup
+
+Commit: [a0d57f8](https://github.com/jordan1227/improved_to_he/commit/a0d57f8b621781d762f5c412d278949e80a7006c)
+
+### Description
+
+Request a scripted bloodsucker apparition when the PDA is picked up and show the updated reaction afterward, with an immediate-tip fallback. Update the English and Russian text.
+
+### Game files changed
+
+- M gamedata/config/text/eng/script_strings.xml
+- M gamedata/config/text/rus/script_strings.xml
+- M gamedata/scripts/sak/sak.script
+
+<!-- nlc-changelog-commit: 4ab3a582d54d2ec32e46fb891f380788f067eb15 -->
+## 29.11.26 02:07 МСК - Revamp psy phantom spawning and awareness
+
+Commit: [4ab3a58](https://github.com/jordan1227/improved_to_he/commit/4ab3a582d54d2ec32e46fb891f380788f067eb15)
+
+### Description
+
+Add stalker enemy revelation without line of sight. Rework ambient and Matrix spawn budgets, timing, and spawn-point search; extend phantom lifetimes and track contact before expiry.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/scripts/sivol/sivol_psy_phantoms.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/CustomMonster.cpp
+- M engine/ogsr_engine/xrGame/CustomMonster.h
+- M engine/ogsr_engine/xrGame/derived_client_classes.cpp
+
+<!-- nlc-changelog-commit: e460b2dd47accab4cc120b0f7a6dd4539627d04e -->
+## 28.11.26 23:41 МСК - манифест
+
+Commit: [e460b2d](https://github.com/jordan1227/improved_to_he/commit/e460b2dd47accab4cc120b0f7a6dd4539627d04e)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 51a33713a0ad90da5838420f27913f99a8d6734b -->
+## 28.11.26 23:41 МСК - Clarify Nazar's hunter stash locations
+
+Commit: [51a3371](https://github.com/jordan1227/improved_to_he/commit/51a33713a0ad90da5838420f27913f99a8d6734b)
+
+### Description
+
+Give each stash marker its own location label and update the Russian and English quest text and map description to better distinguish the three search areas.
+
+### Game files changed
+
+- M gamedata/config/text/eng/sak_strings_treasure.xml
+- M gamedata/config/text/eng/stable_dialogs_nlc30.xml
+- M gamedata/config/text/eng/string_table_items.xml
+- M gamedata/config/text/rus/sak_strings_treasure.xml
+- M gamedata/config/text/rus/stable_dialogs_nlc30.xml
+- M gamedata/config/text/rus/string_table_items.xml
+- M gamedata/config/ui/map_spots.xml
+- M gamedata/scripts/sak/sak_dialog.script
+
+<!-- nlc-changelog-commit: fd197438001f4b7fc8621a8932d1d2f7ec123c25 -->
+## 28.11.26 23:27 МСК - Набор воды восстанавливает жажду. Ограниечение воды Игнату из старой харды Restore paid-water thirst and flask behavior
+
+Commit: [fd19743](https://github.com/jordan1227/improved_to_he/commit/fd197438001f4b7fc8621a8932d1d2f7ec123c25)
+
+### Description
+
+Mark paid water dialogue choices, consume the payment flag when filling flasks, and quench thirst after drinking. Restore Darkscape’s two-flask limit with equipped-flask priority and add localized drink messages.
+
+### Game files changed
+
+- M gamedata/config/gameplay/info_sak_way.xml
+- M gamedata/config/gameplay/sak_dalogs_bar_yan.xml
+- M gamedata/config/gameplay/sak_dalogs_esc_gar.xml
+- M gamedata/config/gameplay/sak_dalogs_lim_atp.xml
+- M gamedata/config/gameplay/sak_dalogs_mil_rad.xml
+- M gamedata/config/text/eng/script_strings.xml
+- M gamedata/config/text/rus/script_strings.xml
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/thirst.script
+- M gamedata/scripts/vergas/vergas_masks.script
+
+<!-- nlc-changelog-commit: 15092d6a73ba1921fd6e177244988dffe3f0d27e -->
+## 28.11.26 22:58 МСК - Expand damaged artifact trade ranges
+
+Commit: [15092d6](https://github.com/jordan1227/improved_to_he/commit/15092d6a73ba1921fd6e177244988dffe3f0d27e)
+
+### Description
+
+Allow Sidor to buy dyn1d artifacts and add Sakharov pricing for selected damaged unique artifacts from dyn1d through dyn5d, excluding dyn6d.
+
+### Game files changed
+
+- M gamedata/config/misc/shop_sakharov/trade_sakharov.ltx
+- M gamedata/config/misc/shop_sidor/trade_sidor.ltx
+
+<!-- nlc-changelog-commit: 9faf38caaa5dd4f22641b159f3b2f52203b77a12 -->
+## 28.11.26 22:54 МСК - Add Petruha's artifact barter option
+
+Commit: [9faf38c](https://github.com/jordan1227/improved_to_he/commit/9faf38caaa5dd4f22641b159f3b2f52203b77a12)
+
+### Description
+
+Add a seeded, reload-stable artifact offer to Petruha's shotgun dialogue, with difficulty-based condition and matching descriptions. Add English and Russian dialogue text and the Thorn artifact name.
+
+### Game files changed
+
+- M gamedata/config/gameplay/dialogs_artmod.xml
+- M gamedata/config/text/eng/stable_dialogs_nlc30.xml
+- M gamedata/config/text/eng/string_table_enc_zone.xml
+- M gamedata/config/text/rus/stable_dialogs_nlc30.xml
+- A gamedata/scripts/sivol/sivol_petruha_art.script
+
+<!-- nlc-changelog-commit: c2dd8096326e5563e01b7d45bb531ef2f08c1493 -->
+## 28.11.26 21:45 МСК - Манифест
+
+Commit: [c2dd809](https://github.com/jordan1227/improved_to_he/commit/c2dd8096326e5563e01b7d45bb531ef2f08c1493)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 1b94d8261e717eb32ad1d39fb860b05333e68626 -->
+## 28.11.26 21:44 МСК - Throttle sleep time near wake conditions
+
+Commit: [1b94d82](https://github.com/jordan1227/improved_to_he/commit/1b94d8261e717eb32ad1d39fb860b05333e68626)
+
+### Description
+
+Use a defined time factor for normal sleep while preserving magic sleep scaling. Reduce the factor near rested, maximum-sleep, and watch-alarm wake conditions to avoid overshooting them during frame stalls.
+
+### Game files changed
+
+- M gamedata/scripts/sleep_manager.script
+
+<!-- nlc-changelog-commit: f1af22509131c86803e3ee45d8029e1320784654 -->
+## 27.11.26 22:20 МСК - манифест
+
+Commit: [f1af225](https://github.com/jordan1227/improved_to_he/commit/f1af22509131c86803e3ee45d8029e1320784654)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: eb179b5729081a730d3f553826e882994b75891a -->
+## 27.11.26 22:19 МСК - Merge branch 'main' of https://github.com/jordan1227/improved_to_he
+
+Commit: [eb179b5](https://github.com/jordan1227/improved_to_he/commit/eb179b5729081a730d3f553826e882994b75891a)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/scripts/amk/amk_hideouts.script
+- M bin_x64/xrEngine.exe
+- M gamedata/config/text/eng/ui_st_inventory.xml
+- M gamedata/config/text/rus/ui_st_inventory.xml
+- M gamedata/config/weapons/w_mp133_full.ltx
+- M gamedata/config/weapons/w_mp133_short.ltx
+- M gamedata/config/weapons/w_mp153_short.ltx
+- M gamedata/config/weapons/w_pb.ltx
+- M gamedata/config/weapons/w_remington870.ltx
+- M gamedata/config/weapons/w_spas12.ltx
+- M gamedata/scripts/params/params.script
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/sivol/sivol_match_ignition.script
+- M gamedata/scripts/sivol/sivol_weapon_aim_speed.script
+- M gamedata/scripts/ui/ui_inv_descr.script
+
+### Other repository files changed
+
+- M manifest.txt
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/HudItem.cpp
+- M engine/ogsr_engine/xrGame/HudItem.h
+- M engine/ogsr_engine/xrGame/HudSound.cpp
+- M engine/ogsr_engine/xrGame/HudSound.h
+- M engine/ogsr_engine/xrGame/WeaponMagazined.cpp
+- M engine/ogsr_engine/xrGame/WeaponShotgun.cpp
+- M engine/ogsr_engine/xrGame/derived_client_classes.cpp
+- M engine/ogsr_engine/xrGame/player_hud.cpp
+
+<!-- nlc-changelog-commit: 6dc84fc53db59bde7cfc9f2f824c55b61e9333df -->
+## 27.11.26 22:19 МСК - Expand weapon handling and inventory stats
+
+Commit: [6dc84fc](https://github.com/jordan1227/improved_to_he/commit/6dc84fc53db59bde7cfc9f2f824c55b61e9333df)
+
+### Description
+
+Add mass-based weapon draw speed, restore suppressor modifiers, and fix empty shotgun reload capacity. Overhaul inventory weapon stats and descriptions, add localized text, and centralize mixture effects.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/text/eng/ui_st_inventory.xml
+- M gamedata/config/text/rus/ui_st_inventory.xml
+- M gamedata/config/weapons/w_mp133_full.ltx
+- M gamedata/config/weapons/w_mp133_short.ltx
+- M gamedata/config/weapons/w_mp153_short.ltx
+- M gamedata/config/weapons/w_pb.ltx
+- M gamedata/config/weapons/w_remington870.ltx
+- M gamedata/config/weapons/w_spas12.ltx
+- M gamedata/scripts/params/params.script
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/sivol/sivol_match_ignition.script
+- M gamedata/scripts/sivol/sivol_weapon_aim_speed.script
+- M gamedata/scripts/ui/ui_inv_descr.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/HudItem.cpp
+- M engine/ogsr_engine/xrGame/HudItem.h
+- M engine/ogsr_engine/xrGame/HudSound.cpp
+- M engine/ogsr_engine/xrGame/HudSound.h
+- M engine/ogsr_engine/xrGame/WeaponMagazined.cpp
+- M engine/ogsr_engine/xrGame/WeaponShotgun.cpp
+- M engine/ogsr_engine/xrGame/derived_client_classes.cpp
+- M engine/ogsr_engine/xrGame/player_hud.cpp
+
+<!-- nlc-changelog-commit: c9958174f9e727d85be59c7a388b7d6b57624905 -->
+## 27.11.26 04:02 МСК - манифест
+
+Commit: [c995817](https://github.com/jordan1227/improved_to_he/commit/c9958174f9e727d85be59c7a388b7d6b57624905)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M CHANGELOG.md
+- M manifest.txt
 
 <!-- nlc-changelog-commit: 1a62e99ec2f1c20bb6c847862ff604b0a240727f -->
 ## 27.11.26 03:59 МСК - Дождь, облака, ветер и солнце в пасмурную погоду
