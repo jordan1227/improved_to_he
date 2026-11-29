@@ -1,11 +1,15 @@
 local ROT_SECTION = "rotting"
+local ROLL_SECTION = "rotting_roll" -- present = the rot roll failed for this body (no rot, ever)
+local ROT_OVERDUE = 24 * 60 * 60 -- after replace_time: a rotting body left on another level may be cleaned
 local SKELETON_SECTION = "nlc_corpse_skeleton"
 local LEGACY_FAKE_SECTION = "zombie_trup_fc"
 local FLY_SOUND = "anomaly\\rot_flies"
 local ROT_DELAY = 24 * 60 * 60
 local REPLACE_DELAY = 48 * 60 * 60
 local SKELETON_LIFETIME = 72 * 60 * 60
-local ROT_CHANCE = 5
+local ROT_CHANCE = 30 -- % of stalker corpses that rot (was 5; 2026-11-29, sak_off_corpses now keeps corpses 3 days)
+local COUGH_COOLDOWN = 60000 -- ms of real time between two coughs at most (was every 2-3 s plus the sound)
+local PP_RAMP_INTERVAL = 2500 -- ms between the smell effector steps (+0.05 each, 0.1 -> 1)
 local SOUND_DISTANCE = 5
 local UPDATE_INTERVAL = 1000
 local PP_EFFECTOR_ID = 5436
@@ -37,6 +41,8 @@ local replace_queue = {}
 local legacy_queue = {}
 local next_actor_update = 0
 local actor_effect = nil
+local next_cough = 0 -- real time; survives leaving the smell, so stepping in and out does not restart it
+local prev_cough_id = 0
 
 function attach(sm)
 	sm:subscribe({ signal = "on_npc_spawn", fun = this.on_npc_spawn })
@@ -138,7 +144,15 @@ local function start_rotting(obj, force)
 	end
 	local entry = read_state(sobj)
 	if not entry then
+		-- the roll is made once per body and remembered: on_npc_update runs every tick for dead bodies too, so an
+		-- unremembered failure was rolled again each frame and nearly every body rotted
+		local data = read_data(sobj)
+		if not force and data[ROLL_SECTION] then
+			return nil
+		end
 		if not force and math.random(100) > ROT_CHANCE then
+			data[ROLL_SECTION] = { rot = "0" }
+			sobj.s_storage = amk.gen_custom_data(data)
 			return nil
 		end
 		local now = now_seconds()
@@ -225,32 +239,29 @@ local function update_actor_effect(realtime)
 	end
 	if not actor_effect then
 		actor_effect = {
-			next_sound = realtime + math.random(2000, 3000),
-			prev_sound_id = 0,
+			next_ramp = realtime + PP_RAMP_INTERVAL,
 			factor = 0.1
 		}
 		level.add_pp_effector("sk_corpse.ppe", PP_EFFECTOR_ID, true)
 		level.set_pp_effector_factor(PP_EFFECTOR_ID, actor_effect.factor)
+		next_cough = math.max(next_cough, realtime + math.random(2000, 3000))
 	end
-	if realtime < actor_effect.next_sound then
-		return
-	end
-	local length = 0
-	if not protected_from_cough() then
-		local sound_id
-		repeat
-			sound_id = math.random(1, COUGH_SOUND_COUNT)
-		until sound_id ~= actor_effect.prev_sound_id
-		actor_effect.sound = sound_object("rotting\\rotting_" .. sound_id)
-		actor_effect.sound:play(db.actor, 0, sound_object.s2d)
-		actor_effect.prev_sound_id = sound_id
-		length = actor_effect.sound:length()
-	end
-	actor_effect.next_sound = realtime + length + math.random(2000, 3000)
-	if actor_effect.factor < 1 then
+	if actor_effect.factor < 1 and realtime >= actor_effect.next_ramp then
+		actor_effect.next_ramp = realtime + PP_RAMP_INTERVAL
 		actor_effect.factor = math.min(1, actor_effect.factor + 0.05)
 		level.set_pp_effector_factor(PP_EFFECTOR_ID, actor_effect.factor)
 	end
+	if realtime < next_cough or protected_from_cough() then
+		return
+	end
+	local sound_id
+	repeat
+		sound_id = math.random(1, COUGH_SOUND_COUNT)
+	until sound_id ~= prev_cough_id
+	actor_effect.sound = sound_object("rotting\\rotting_" .. sound_id)
+	actor_effect.sound:play(db.actor, 0, sound_object.s2d)
+	prev_cough_id = sound_id
+	next_cough = realtime + actor_effect.sound:length() + COUGH_COOLDOWN
 end
 
 local function already_dead(obj)
@@ -496,6 +507,13 @@ end
 
 function is_rotting_server_object(sobj)
 	return read_state(sobj) ~= nil
+end
+
+-- sak_off_corpses: a rotting body would have been a skeleton for a day by now (3 days after death); the skeleton swap
+-- only happens online, so a body left offline on another level otherwise stays forever
+function rotting_overdue(sobj)
+	local entry = read_state(sobj)
+	return entry ~= nil and now_seconds() >= entry.replace_time + ROT_OVERDUE
 end
 
 function force_start(obj, rot_delay, replace_delay)
