@@ -62,7 +62,8 @@ local protected = {
     2280, 2291, 2292, 2293, 2294, 2295, 2296, 2297, 2298, 2299,
     2230, 2231, 2232, 2233, 2234, 2235, 2236, 2237, 2238, 2239,
     2240, 2241, 741,  742,  9140, 9141, 9142, 9132, 9143, 9144,
-    5862, 31,   9115, 9514, 9557
+    5862, 31,   9115, 9514, 9557,
+    9150, 5872 -- [HE-PORT] yan_sak_box_0001, pesh_inventory_box_0004 (paid lockers)
 }
 
 local smart_filters = { "esc_bridge", "esc_blokpost" }
@@ -504,13 +505,11 @@ function collect_info( victim, map )
                         and victim.position:distance_to( www.position ) < r_weapon -- [HE-PORT]
                         and sobj_is_far( www, to_actor )
                     then
+                        -- [HE-PORT] loose guns only: box contents are the box path's, which respects protected boxes
+                        -- (docs/ALIFE_NEXT_DESIGN.md 8.46); corpses are looted by the kill and corpse actions
                         if
                                www.parent_id == nil
                             or www.parent_id == BAD_OBJ_ID
-                            or (
-                                g_sim:object( www.parent_id )
-                                and g_sim:object( www.parent_id ):section_name() == "inventory_box"
-                                )
                         then
                             table.insert( vdata.weapons.seen, { id = www.id, name = www:name() } )
                         end
@@ -1367,6 +1366,114 @@ function on_monster_corpses_found( victim, vdata )
     end
 end
 
+-- [HE-PORT] theft log, docs/ALIFE_NEXT_DESIGN.md 8.47: a [stash_theft] line for every offline theft from a box (both
+-- presets, grenade traps included), every loose gun an offline stalker picks up (expanded), and every level-exit wipe
+-- (classic). "*" after an item: the player put it there. Switch: fl amk_offline_alife.set_theft_log(false)
+theft_log = true
+
+function set_theft_log( on )
+    theft_log = on ~= false
+    log2( "[stash_theft] log %s", theft_log and "on" or "off" )
+end
+
+local function tlog( fmt, ... )
+    if not theft_log then return end
+    log2( "[stash_theft] %s [%s] " .. fmt, olr_cfg.stamp(), tostring( olr_cfg.preset_name() ), ... )
+end
+
+-- long item lists go on their own lines, 20 a line
+local function tlog_list( title, list )
+    if not theft_log or #list == 0 then return end
+    local parts = math.ceil( #list / 20 )
+    for p = 1, parts do
+        local chunk = {}
+        for i = ( p - 1 ) * 20 + 1, math.min( p * 20, #list ) do table.insert( chunk, list[ i ] ) end
+        log2( "[stash_theft]   %s (%d/%d): %s", title, p, parts, table.concat( chunk, " " ) )
+    end
+end
+
+local function tlog_level( obj )
+    local gv = obj and obj.m_game_vertex_id
+    if not ( gv and game_graph():valid_vertex_id( gv ) ) then return "?" end
+    return g_sim:level_name( game_graph():vertex( gv ):level_id() )
+end
+
+local function tlog_pos( obj )
+    local p = obj and obj.position
+    if not p then return "?" end
+    return string.format( "%.0f,%.0f,%.0f", p.x, p.y, p.z )
+end
+
+local function tlog_player( obj )
+    if not db.actor then return "no player" end
+    local lv = level.name()
+    if obj and obj.position and tlog_level( obj ) == lv then
+        return string.format( "player on %s, %.0f m away", lv, obj.position:distance_to( db.actor:position() ) )
+    end
+    return "player on " .. tostring( lv )
+end
+
+local function tlog_npc( npc )
+    local smart = "-"
+    local sm_id = npc.smart_terrain_id and npc:smart_terrain_id()
+    local sm = sm_id and sm_id ~= BAD_OBJ_ID and g_sim:object( sm_id )
+    if sm then smart = sm:name() end
+    return string.format( "%s id=%d (%s, rank %d, smart %s, hp %.2f) at %s %s", npc:name(), npc.id,
+        tostring( npc:community() ), math.floor( npc:rank() or 0 ), smart, npc:health() or 0, tlog_level( npc ), tlog_pos( npc ) )
+end
+
+local function tlog_item( it, placed )
+    local mark = placed and placed[ tostring( it.id ) ] and "*" or ""
+    return string.format( "%s#%d(%d)%s", it:section_name(), it.id, math.floor( get_item_cost( it ) or 0 ), mark )
+end
+
+-- what a box holds before an offline stalker goes through it, and whose it looks like
+local function tlog_snap( box )
+    if not ( theft_log and box ) then return nil end
+    local placed = get_value( "he_leave_steal_items", {} )
+    local s = { list = {}, n_placed = 0 }
+    local metka = false
+    for _, rec in pairs( items[ box.id ] or {} ) do
+        local it = rec and g_sim:object( rec.id )
+        if it and it.parent_id == box.id and it:name() == rec.name then
+            table.insert( s.list, { id = it.id, txt = tlog_item( it, placed ) } )
+            if placed[ tostring( it.id ) ] then s.n_placed = s.n_placed + 1 end
+            if it:section_name() == "amk_metka" then metka = true end
+        end
+    end
+    local sec = box:section_name()
+    local flags = {}
+    if is_paid_stash_box( box ) then table.insert( flags, "PAID" ) end
+    if box_is_protected( box ) then table.insert( flags, "PROTECTED" ) end
+    if sec == "rucksack" or sec == "m_inventory_box" or sec == "rukzak_inventory_box" then table.insert( flags, "rucksack" ) end
+    if metka then table.insert( flags, "gps marker" ) end
+    if s.n_placed > 0 then table.insert( flags, s.n_placed .. " placed by player" ) end
+    if #flags == 0 then table.insert( flags, "no player marks" ) end
+    s.box = string.format( "%s id=%d (%s, sid %s; %s) at %s %s", box:name(), box.id, sec, tostring( box.m_story_id ),
+        table.concat( flags, ", " ), tlog_level( box ), tlog_pos( box ) )
+    return s
+end
+
+-- after he went through it: what left the box (taken, or lost to a failed grenade trap)
+local function tlog_box_done( victim, box, s, trapped )
+    if not s then return end
+    local gone = {}
+    for _, e in ipairs( s.list ) do
+        local it = g_sim:object( e.id )
+        if not ( it and it.parent_id == box.id ) then table.insert( gone, e.txt ) end
+    end
+    if #gone == 0 and not trapped then return end
+    local dist = victim.position:distance_to( box.position )
+    if trapped then
+        tlog( "BOX TRAP: %s set off a grenade trap in %s, %.0f m from him: wounded, %d of %d things gone; %s",
+            tlog_npc( victim ), s.box, dist, #gone, #s.list, tlog_player( box ) )
+    else
+        tlog( "BOX: %s took %d of %d things from %s, %.0f m from him; %s", tlog_npc( victim ), #gone, #s.list, s.box, dist,
+            tlog_player( box ) )
+    end
+    tlog_list( "gone", gone )
+end
+
 function on_weapons_found( victim, vdata )
     if victim == nil or vdata == nil then return end
     local obj, v_obj, object
@@ -1377,7 +1484,14 @@ function on_weapons_found( victim, vdata )
             object = g_sim:object( v_obj.id )
             if object and object:name() == v_obj.name then
                 news_main.on_offline_weapon_found( victim, object ) -- [HE-PORT]
+                local tl = theft_log and string.format( "%s at %s %s, %.0f m from him; %s", tlog_item( object ), -- [HE-PORT] 8.47
+                    tlog_level( object ), tlog_pos( object ), victim.position:distance_to( object.position ), tlog_player( object ) )
+                local id0 = object.id
                 obj = pick_item( victim, object )
+                if tl then
+                    local how = obj and "picked up" or ( g_sim:object( id0 ) and "left (he has one)" or "took and wears" )
+                    tlog( "GUN: %s %s the loose gun %s", tlog_npc( victim ), how, tl )
+                end
             end
         end
     end
@@ -1450,6 +1564,7 @@ function on_inv_boxes_found( victim, vdata )
             object = g_sim:object( v_obj.id )
             if object and object:name() == v_obj.name then
                 if items[ v_obj.id ] and #items[ v_obj.id ] > 0 then
+                    local tsnap = tlog_snap( object ) -- [HE-PORT] 8.47 theft log
                     local a = 1
                     local checktrap = true
                     while a <= #items[ v_obj.id ] do
@@ -1466,6 +1581,7 @@ function on_inv_boxes_found( victim, vdata )
                                     -- if checktrap then
                                         if check_box_trapped( victim, v_obj ) then
                                             -- npc_hide_habar_boxs( victim, vdata.hide_boxes )
+                                            tlog_box_done( victim, object, tsnap, true ) -- [HE-PORT] 8.47
                                             return
                                         end
                                         --checktrap = false
@@ -1484,6 +1600,7 @@ function on_inv_boxes_found( victim, vdata )
                         a = a + 1
                     end
                     if anyfound then set_box_trapped( v_obj.id, 0 ) end
+                    tlog_box_done( victim, object, tsnap, false ) -- [HE-PORT] 8.47
                 end
             end
         end
@@ -2850,8 +2967,11 @@ end
 function steal_level_on_leave( level_name )
     if not level_name or level_name == "" then return 0 end
     if not db.actor then return 0 end
+    -- [HE-PORT] classic preset only (key leave_steal), docs/ALIFE_NEXT_DESIGN.md 8.46
+    if not olr_cfg.on( "leave_steal" ) then return 0 end
 
     local items_hit = 0
+    local wiped, rlist = {}, {} -- [HE-PORT] 8.47 theft log
     local t = placed_items()
     for key, box_id in pairs( t ) do
         local it  = g_sim:object( tonumber( key ) )
@@ -2864,6 +2984,9 @@ function steal_level_on_leave( level_name )
             and not box_skip_leave_steal( box )
         then
             t[ key ] = nil
+            if theft_log then -- [HE-PORT] 8.47
+                table.insert( wiped, string.format( "%s#%d in %s id=%d", it:section_name(), it.id, box:name(), box.id ) )
+            end
             do_drop_object( it )
             items_hit = items_hit + 1
         end
@@ -2894,14 +3017,34 @@ function steal_level_on_leave( level_name )
     end
 
     for box_id, box in pairs( rucks ) do
+        if theft_log then -- [HE-PORT] 8.47
+            local secs = {}
+            for _, it in ipairs( kids_by_box[ box_id ] or {} ) do
+                if not ( IsStalker( it ) or IsMonster( it ) ) then table.insert( secs, it:section_name() .. "#" .. it.id ) end
+            end
+            if _G.he_magic_box and he_magic_box.is_virtual( box_id ) then
+                table.insert( secs, "virtual storage: " .. table.getn( he_magic_box.load( box_id ) ) .. " things" )
+            end
+            table.insert( rlist, string.format( "%s id=%d at %s: %s", box:name(), box_id, tlog_pos( box ),
+                #secs > 0 and table.concat( secs, " " ) or "empty" ) )
+        end
         items_hit = items_hit + empty_box_for_steal( box, kids_by_box[ box_id ] )
+    end
+    if #wiped > 0 or #rlist > 0 then
+        tlog( "LEAVE WIPE on %s: %d things the player left in boxes, %d rucksacks emptied; %s", level_name, #wiped, #rlist,
+            tlog_player( nil ) )
+        tlog_list( "boxes", wiped )
+        tlog_list( "rucksacks", rlist )
     end
 
     return items_hit
+
 end
 
 function box_is_protected( v )
     if v then
+        -- [HE-PORT] every paid locker, by name (two were missing from the story id list), docs/ALIFE_NEXT_DESIGN.md 8.46
+        if is_paid_stash_box( v ) then return true end
         for k, o in pairs( protected ) do
             if type( o ) == "number" and v.m_story_id then
                 if o == v.m_story_id then return true end
