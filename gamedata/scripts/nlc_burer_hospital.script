@@ -1,7 +1,8 @@
 -- NLC burer redesign (docs/BURER_REDESIGN.md 5.16-5.18): rusty guns around the hospital burer (burer_hos) for its
 -- puppet gun. Spawned once per save from the first update of the game (offline, on the hospital level) while burer_hos
 -- is alive: two AK-74U, one AK-74 and one PM shuffled over four spots, 30-40 % condition, full magazines (the burer fires
--- them). The player who picks one up gets it (almost) empty: 0-3 rounds.
+-- them). The player who picks one up gets it (almost) empty: 0-3 rounds. While the burer is alive the guns are kept by
+-- the sak_off_corpses weapon cleaner (keeps_gun); v3 spawns them again once on saves where that cleaner released them.
 
 local SPOTS = {
 	{ -89.133, 31.947, 648.160, 2844, 3032 },
@@ -14,8 +15,9 @@ local BURER_SECTION = "burer_hos"
 local BURER_NAME = "hos_burer_hos" -- its all.spawn name (not in the simulator at the start of a game: spawned later)
 local RESIDENTS_KEY = "nlc_hos_residents_logged"
 local BURER_LEVEL = "hospital"
-local DONE_KEY = "nlc_hos_burer_guns2" -- v2: .61/.62 set the old key when the burer was not spawned yet
-local OPEN_KEY = "nlc_hos_open" -- offline A-life may enter the hospital (set on the player's first arrival)
+local DONE_KEY = "nlc_hos_burer_guns3" -- v3: the weapon cleaner released the v2 guns (any load > 80 m away)
+local OLD_DONE_KEY = "nlc_hos_burer_guns2" -- v2: .61/.62 set the v1 key when the burer was not spawned yet
+local OPEN_KEY = "nlc_hos_open" -- legacy (.62 first-visit gate), removed on load
 local DEAD_KEY = "nlc_hos_burer_dead"
 local IDS_KEY = "nlc_hos_burer_gun_ids"
 
@@ -44,7 +46,8 @@ local function object_level( sim, se_obj )
 	return sim:level_name( game_graph():vertex( gvid ):level_id() )
 end
 
--- the hospital is closed to newcomers (olr_faction_policy.accepts, smart_terrain_accepts_obj) until the first visit
+-- the hospital is closed to newcomers (olr_faction_policy.accepts, smart_terrain_accepts_obj) until burer_hos is dead
+-- (burer_hos_dead / burer_hos_off on an actor kill, else DEAD_KEY once a load finds it dead)
 function is_closed()
 	if get_value( DEAD_KEY, false ) == true then return false end
 	return not ( has_alife_info( "burer_hos_dead" ) or has_alife_info( "burer_hos_off" ) )
@@ -113,11 +116,12 @@ local function on_first_update()
 	remove_value( OPEN_KEY )
 	log_residents( sim )
 	local done = get_value( DONE_KEY, false ) == true
+	local old_done = get_value( OLD_DONE_KEY, false ) == true
 	local closed = is_closed()
 	if done and not closed then return end
 	-- the burer is spawned some time after the start of a game: checked again on every level load until it exists
 	local burer = hospital_burer( sim )
-	if closed and ( ( burer and not burer:alive() ) or ( not burer and done ) ) then
+	if closed and ( ( burer and not burer:alive() ) or ( not burer and ( done or old_done ) ) ) then
 		set_value( DEAD_KEY, true )
 		log_line( "hospital opened to offline A-life (burer dead)" )
 	end
@@ -132,7 +136,34 @@ local function on_first_update()
 		return
 	end
 	log_line( "hospital guns: burer %s(%d) alive on %s", BURER_NAME, burer.id, tostring( object_level( sim, burer ) ) )
+	if old_done then
+		-- a v2 save: spawn again only if all four guns are still listed (none taken) and none of them exists any more
+		local listed, present = 0, 0
+		for id, sect in pairs( read_ids() ) do
+			listed = listed + 1
+			local se_obj = sim:object( id )
+			if se_obj and se_obj:section_name() == sect then present = present + 1 end
+		end
+		if listed < #GUNS or present > 0 then
+			log_line( "hospital guns: v2 save, %d listed, %d present: kept as they are", listed, present )
+			set_value( DONE_KEY, true )
+			return
+		end
+		log_line( "hospital guns: v2 save, all %d released by the old weapon cleaner: spawning again", listed )
+	end
 	if spawn_guns( sim ) > 0 then set_value( DONE_KEY, true ) end
+end
+
+-- sak_off_corpses: true keeps this loose gun (one of ours, not taken, the burer still alive)
+local GUN_SET = {}
+for _, section in ipairs( GUNS ) do GUN_SET[ section ] = true end
+
+function keeps_gun( id, section )
+	if not id or ( section and not GUN_SET[ section ] ) or not is_closed() then return false end
+	local sect = read_ids()[ id ]
+	if not sect then return false end
+	local se_obj = alife():object( id )
+	return se_obj ~= nil and se_obj:section_name() == sect
 end
 
 -- the player takes one: (almost) empty, the burer's rounds are not loot
