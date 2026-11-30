@@ -11,6 +11,8 @@
 -- fl olr_reactive.scorcher_finish()                 and is lost now
 -- fl olr_reactive.carrion()                          the carrion sites: weight, age, and whether each would be used now
 -- fl olr_reactive.force_carrion("l02_garbage")       scavengers go to the heaviest site on that level now, day or night
+-- fl olr_reactive.carrion_history()                  saved feeds (where, when, who came, bodies), per-level totals and refusals,
+--                                                    gnawed bodies in the world now; carrion_history(20) for the last 20 feeds
 
 local INI_PATH = "misc\\olr_alife.ltx"
 local KEY = "nlc.olr_reactive"
@@ -226,6 +228,41 @@ local function carrion_state()
 	return olr_store.get(CARRION_KEY) or { sites = {}, gnawed = {} }
 end
 
+-- tester history (fl olr_reactive.carrion_history()): the last CARRION_LOG_MAX feeds and per-level totals since the
+-- first one, kept in the save. Refusals count each tick a site was checked and turned down, not distinct sites.
+local CARRION_LOG_KEY = "nlc.olr_carrion_log"
+local CARRION_LOG_MAX = 100
+
+local function carrion_log()
+	local l = olr_store.get(CARRION_LOG_KEY)
+	if not l then
+		l = { feeds = {}, lv = {}, since = timers.Get_Game_Seconds() }
+		olr_store.put(CARRION_LOG_KEY, l)
+	end
+	return l
+end
+
+local function carrion_lv(lvl)
+	local l = carrion_log()
+	local t = l.lv[lvl]
+	if not t then
+		t = { feeds = 0, moved = 0, gn_st = 0, gn_mon = 0, refused = {} }
+		l.lv[lvl] = t
+	end
+	return t, l
+end
+
+local function carrion_refused(lvl, why)
+	local t = carrion_lv(lvl)
+	t.refused[why] = ( t.refused[why] or 0 ) + 1
+end
+
+-- "day 7 03:40" from game seconds (day 1 is the day the game starts, as olr_respawn_rules.game_day)
+local function day_time(t)
+	local s = math.floor(t)
+	return string.format("day %d %02d:%02d", math.floor(s / 86400) + 1, math.floor(s % 86400 / 3600), math.floor(s % 3600 / 60))
+end
+
 local function carrion_weight(se)
 	if IsStalker(se) then return 2 end
 	local sec = se:section_name()
@@ -301,7 +338,7 @@ end
 function is_gnawed(id)
 	if not ( db.actor and olr_cfg.on("carrion") ) then return false end
 	local se = alife():object(id)
-	if not se or se:alive() then return false end
+	if not se or not ( IsStalker(se) or IsMonster(se) ) or se:alive() then return false end
 	if IsStalker(se) then
 		local s = se.s_storage
 		return s ~= nil and string.find(s, "[" .. GNAWED_SECTION .. "]", 1, true) ~= nil
@@ -398,11 +435,13 @@ local function feed_site(cs, site, when, forced)
 	-- they stay to feed for carrion_stay_h whatever the hour (a night move would otherwise go home at the first daylight tick)
 	local back_at = now() + c.carrion_stay_h * 3600
 	local moved = 0
+	local came = {}
 	for _, rec in ipairs(pool) do
 		if moved >= want then break end
 		olr_night.note_out(rec.se, "carrion", back_at)
 		alife():teleport_object(rec.se.id, pos, site.lv, site.gv)
 		moved = moved + 1
+		table.insert(came, string.format("%s %.0fm", rec.se:section_name(), rec.d))
 		rlog("carrion: %s id=%d comes %.0f m to the bodies on %s", rec.se:section_name(), rec.se.id, rec.d, site.lvl)
 	end
 	carrion_moves = carrion_moves + moved
@@ -410,18 +449,33 @@ local function feed_site(cs, site, when, forced)
 		site.w, ( now() - site.t ) / 3600, #pool, c.carrion_radius, want, moved)
 	if moved == 0 then
 		carrion_why.nobody_near = ( carrion_why.nobody_near or 0 ) + 1
+		carrion_refused(site.lvl, "nobody_near")
 		return 0
 	end
 	site.fed = now()
 	olr_digest.note("carrion", site.lvl, { pos = pos }) -- [HE-PORT]
-	if c.carrion_spoils > 0 then
-		for _, id in ipairs(site.ids) do
-			local se = alife():object(id)
-			if se and not se:alive() then
+	local n_st, n_mon = 0, 0
+	for _, id in ipairs(site.ids) do
+		local se = alife():object(id)
+		-- a stored id can be reused: by a non-creature (no alive()) or by another body elsewhere, so only a dead
+		-- creature still lying at this site counts
+		if se and ( IsStalker(se) or IsMonster(se) ) and not se:alive()
+			and olr_smart_index.object_level(se) == site.lvl and se.position:distance_to(pos) <= 30
+		then
+			if IsStalker(se) then n_st = n_st + 1 else n_mon = n_mon + 1 end
+			if c.carrion_spoils > 0 then
 				if IsStalker(se) then stamp_gnawed(se) else cs.gnawed[tostring(id)] = now() end
 			end
 		end
 	end
+	local spoiled = c.carrion_spoils > 0
+	local lt, clog = carrion_lv(site.lvl)
+	lt.feeds, lt.moved = lt.feeds + 1, lt.moved + moved
+	if spoiled then lt.gn_st, lt.gn_mon = lt.gn_st + n_st, lt.gn_mon + n_mon end
+	table.insert(clog.feeds, { t = now(), lvl = site.lvl, x = math.floor(site.x), z = math.floor(site.z),
+		where = news_main.where_text(site.lvl, pos) or "", when = when, forced = forced and true or false, w = site.w,
+		age_h = math.floor(( now() - site.t ) / 360) / 10, st = n_st, mon = n_mon, gnawed = spoiled, came = table.concat(came, ", ") })
+	while #clog.feeds > CARRION_LOG_MAX do table.remove(clog.feeds, 1) end
 	if heard_here(site.lvl) and math.random(100) <= c.carrion_news_chance then
 		say_line("olr_carrion_", nil, 0, { where = news_main.where_text(site.lvl, pos) })
 	end
@@ -436,7 +490,10 @@ local function feed_level(cs, lvl, when, forced)
 		if site.lvl == lvl then
 			local why = site_refusal(site, when, camps)
 			if why then
-				if not site.fed then carrion_why[why] = ( carrion_why[why] or 0 ) + 1 end
+				if not site.fed then
+					carrion_why[why] = ( carrion_why[why] or 0 ) + 1
+					carrion_refused(lvl, why)
+				end
 			elseif not best or site.w > best.w then
 				best = site
 			end
@@ -827,6 +884,58 @@ function carrion()
 			site.fed and string.format(", fed %.1f h ago", ( n - site.fed ) / 3600) or "", site_refusal(site, is_night() and "night" or "day", camps[site.lvl]) or "usable")
 	end
 	for key in pairs(cs.gnawed) do rlog("  gnawed body id=%s", key) end
+end
+
+-- fl olr_reactive.carrion_history()     every saved feed (newest last), per-level totals and refusals since the log
+--                                       began, and the gnawed bodies lying in the world now
+-- fl olr_reactive.carrion_history(20)   only the last 20 feeds
+function carrion_history(last)
+	local l = carrion_log()
+	local n = now()
+	local feeds = l.feeds
+	local from = last and math.max(1, #feeds - tonumber(last) + 1) or 1
+	rlog("carrion history: log since %s (%.1f days), now %s; carrion on=%s spoils=%.2f; %d feeds kept (max %d)", day_time(l.since),
+		( n - l.since ) / 86400, day_time(n), tostring(olr_cfg.on("carrion")), config().carrion_spoils, #feeds, CARRION_LOG_MAX)
+	for i = from, #feeds do
+		local f = feeds[i]
+		rlog("  %s %s %.0f,%.0f %s (%s%s): weight %d, %.1f h old, bodies %d stalker %d mutant%s; came: %s", day_time(f.t), f.lvl, f.x, f.z,
+			f.where ~= "" and f.where or "-", f.when, f.forced and ", forced" or "", f.w, f.age_h, f.st, f.mon,
+			f.gnawed and ", gnawed" or ", not spoiled", f.came ~= "" and f.came or "-")
+	end
+	local tot = { feeds = 0, moved = 0, gn_st = 0, gn_mon = 0 }
+	for lvl, t in pairs(l.lv) do
+		local why = {}
+		for k, v in pairs(t.refused) do table.insert(why, k .. "=" .. v) end
+		table.sort(why)
+		rlog("  level %s: %d feeds, %d scavengers came, gnawed %d stalker %d mutant; refused %s", lvl, t.feeds, t.moved, t.gn_st, t.gn_mon,
+			#why > 0 and table.concat(why, " ") or "never")
+		for k in pairs(tot) do tot[k] = tot[k] + t[k] end
+	end
+	rlog("  total: %d feeds, %d scavengers came, gnawed %d stalker %d mutant", tot.feeds, tot.moved, tot.gn_st, tot.gn_mon)
+	-- what lies in the world now: stalkers carry the mark on the body, mutants are in the id table (72 h)
+	local sim = alife()
+	local st_by = {}
+	local st_n = 0
+	for id = 1, 65534 do
+		local se = sim:object(id)
+		if se and IsStalker(se) and not se:alive() then
+			local s = se.s_storage
+			if s and string.find(s, "[" .. GNAWED_SECTION .. "]", 1, true) then
+				local lvl = olr_smart_index.object_level(se) or "?"
+				st_by[lvl] = ( st_by[lvl] or 0 ) + 1
+				st_n = st_n + 1
+			end
+		end
+	end
+	local cs = carrion_state()
+	local mon_n = 0
+	for key in pairs(cs.gnawed) do
+		if is_gnawed(tonumber(key)) then mon_n = mon_n + 1 end
+	end
+	local by = {}
+	for lvl, c in pairs(st_by) do table.insert(by, lvl .. "=" .. c) end
+	table.sort(by)
+	rlog("  in the world now: %d gnawed stalker bodies (%s), %d gnawed mutant bodies", st_n, #by > 0 and table.concat(by, " ") or "none", mon_n)
 end
 
 function force_carrion(lvl)
