@@ -1,6 +1,157 @@
-<!-- nlc-changelog-head: 09b65a593b0bd546aa068beaceeac64fe275aa9d -->
+<!-- nlc-changelog-head: 2fdfe2239ffc952bb2e2329aaae435759247a27a -->
 
 # NLC Improved changelog
+
+<!-- nlc-changelog-commit: 2fdfe2239ffc952bb2e2329aaae435759247a27a -->
+## 01.12.26 02:27 МСК - Expand monster siege AI and psy effects
+
+Commit: [2fdfe22](https://github.com/jordan1227/improved_to_he/commit/2fdfe2239ffc952bb2e2329aaae435759247a27a)
+
+### Description
+
+Add improved siege tactics, including cover peeks, fleeing, jump-ups, pack-loss responses, and suppression. Add coordinated dog chorus and pseudodog psy attacks with difficulty scaling and per-sound echo, and update the engine build to nlc-3.589.252.
+
+## Осада 2: укрытия, выглядывание, потери стаи, пси-хор собак (движок nlc-3.589.250-3.589.252, 30.11.26)
+
+Мутанты, осаждающие игрока на возвышенности, стали умнее: прячутся за настоящими укрытиями, выглядывают из-за края, отступают после потерь, а слепые собаки воют хором и бьют по психике. Пересмотрен баланс пси-атак собак и псевдособак, также пересмотрены звуковые эффекты этих атак.
+
+1. **Укрытия**
+   - Мутант считает себя спрятанным, только если его не видно по нескольким лучам к телу. Сплошное укрытие лучше куста: за кустом прячется, только если больше негде, и не сидит там второй раз.
+   - Некоторые виды (собаки, кабаны и др.) могут залечь, чтобы скрыться.
+   - Место, где мутанта заметили или ранили, "сгорает" на 30 секунд - туда он не вернётся.
+2. **Выглядывание из-за края**
+   - Мутант выходит к краю укрытия, пока не увидит вас, и сразу уходит обратно, если его заметили, по нему прицелились (реакция 0.3-0.6 с) или прошло 1.5-3 с.
+   - Край, на который вы держите прицел, в следующий раз не используется.
+3. **Потери стаи**
+   - Стая считает погибших от вашей руки за последние 2 минуты (в радиусе 40 м, включая тех, кто был в другом отряде). Порог бегства: собаки и кабаны - 40 % стаи (не меньше 3 и 2), плоти - 25 %. На срыве слышен звук паники.
+   - Фантомы пси-собаки не считаются.
+4. **Низкий уступ и прыжки**
+   - Если вы стоите невысоко, мутанты (кошки, снорки и др.) просто атакуют или запрыгивают к вам. Снорки и зомби тоже осаждают (зомби толпятся внизу и стонут).
+5. **Пси-хор слепых собак**
+   - Три и больше осаждающих собак в 40 м раз в 20-30 с воют хором: двое воют (звук ниже обычного), в голове слышен искажённый вой, через секунду пси-удар.
+   - Сила: число собак, уровень (Кордон слабее всего, Радар и Генераторы сильнее всего), маска (противогаз, научный костюм), сложность (на лёгкой 80 %) и расстояние до ближайшей собаки (100 % до 6 м, 80 % от 15 м).
+   - Чем сильнее удар, тем сильнее эхо воя.
+   - Эффект на экране после удара хора появляется резко и плавно гаснет примерно за секунду.
+   - Хор может выбить оружие: 18 % на сложности 3 и 12 % на лёгкой, дальше уровень, маска, расстояние, сонливость, экзоскелет, пистолет в руках.
+   - Обычная пси-атака собак после хора ждёт 3 с (на лёгкой 5 с).
+6. **Псевдособаки**
+   - Обычный пси-удар теперь работает и на лёгкой сложности (слабее и реже - значения лёгкого баланса).
+   - Шанс выбить оружие: 29 % на сложности 3 (как раньше), 15 % на лёгкой; у слабых псевдособак - нет.
+   - Удар сквозь укрытие во время осады (раз в 25-40 с) тоже может выбить оружие, вдвое реже.
+   - Звук пси-удара слышен от самой псевдособаки, с эхом (сильнее у сильных), плюс тихая искажённая копия в голове.
+   - Обычный пси-удар и удар сквозь укрытие не накладываются: между ними не меньше 6 с (для всех псевдособак вместе).
+7. **Перерыв после потери оружия**
+   - После того как пси выбило оружие, следующий раз возможен не раньше чем через 12 с от собак и отдельно 12 с от псевдособак (сложность 3) или через общие 18 с (лёгкая).
+   - Перерыв длиннее в маске (до x1.5 в научном костюме), в экзоскелете (x1.4), если вы выспались (x1.15); короче, если очень хочется спать (x0.85).
+
+## Что проверять
+
+- Собаки, кабаны, плоти: прячутся ли за камнями, а не за кустами; выглядывают ли и убегают ли, если навести прицел.
+- Стая бежит после нескольких убитых (в том числе если собаки из разных отрядов).
+- Хор: 3+ собаки вокруг вас на возвышенности, вой с эхом, пси-удар, иногда выпадает оружие; в маске слабее.
+- Псевдособаки на лёгкой сложности: пси-удар есть, оружие выпадает реже.
+- Оружие не выпадает два раза подряд за несколько секунд.
+
+Подробный лог пси-атак (сила, шанс, перерыв) в консоли:
+
+fl bind_monster.set_diagnostics(true)
+
+Строки в логе: "dog chorus ...", "pseudodog id=... pulse ...", "siege flush", "psy drop ...", "psy drop skipped: ... cooldown". Со старым движком (до nlc-3.589.252) всё работает, но без эха.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/creatures/game_relations.ltx
+- M gamedata/config/creatures/m_boar.ltx
+- M gamedata/config/creatures/m_cat.ltx
+- M gamedata/config/creatures/m_dog.ltx
+- M gamedata/config/creatures/m_flesh.ltx
+- M gamedata/config/creatures/m_pseudodog.ltx
+- M gamedata/config/creatures/m_rat.ltx
+- M gamedata/config/creatures/m_snork.ltx
+- M gamedata/config/creatures/m_tushkano.ltx
+- M gamedata/config/creatures/m_zombie.ltx
+- M gamedata/scripts/binders/bind_monster.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/ai_monster_squad.h
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster.h
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_evade.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_siege.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/dog/dog.h
+- M engine/ogsr_engine/xrGame/ai/monsters/dog/dog_state_manager.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/group_states/group_state_attack.h
+- M engine/ogsr_engine/xrGame/ai/monsters/group_states/group_state_attack_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/pseudodog/psy_dog.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/snork/snork.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_inline.h
+- M engine/ogsr_engine/xrGame/nlc_stealth.cpp
+- M engine/ogsr_engine/xrGame/script_game_object.h
+- M engine/ogsr_engine/xrGame/script_game_object3.cpp
+- M engine/ogsr_engine/xrGame/script_game_object_script2.cpp
+- M engine/ogsr_engine/xrGame/script_sound.h
+- M engine/ogsr_engine/xrGame/script_sound_script.cpp
+- M engine/ogsr_engine/xrSound/Sound.h
+- M engine/ogsr_engine/xrSound/SoundRender_TargetA.cpp
+
+<!-- nlc-changelog-commit: 336bbee9b1a5d46ad68a5c2786c26392e073b572 -->
+## 30.11.26 22:55 МСК - манифест
+
+Commit: [336bbee](https://github.com/jordan1227/improved_to_he/commit/336bbee9b1a5d46ad68a5c2786c26392e073b572)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 780132c71593fead527aed0e49872d7fb4ee51f7 -->
+## 30.11.26 22:54 МСК - Log carrion history and guard reused object IDs
+
+Commit: [780132c](https://github.com/jordan1227/improved_to_he/commit/780132c71593fead527aed0e49872d7fb4ee51f7)
+
+### Description
+
+Persist recent carrion feeds, per-level totals, refusals, and gnawed-body counts for diagnostics. Validate reused object IDs before treating them as stalkers or carrion bodies.
+
+### Game files changed
+
+- M gamedata/scripts/olr/olr_patrols.script
+- M gamedata/scripts/olr/olr_reactive.script
+- M gamedata/scripts/olr/olr_rest.script
+- M gamedata/scripts/olr/olr_trader_runs.script
+
+<!-- nlc-changelog-commit: 57e5c78ef9587340d8ddab0bc6a6213a6e9f1c9c -->
+## 30.11.26 16:18 МСК - манифест
+
+Commit: [57e5c78](https://github.com/jordan1227/improved_to_he/commit/57e5c78ef9587340d8ddab0bc6a6213a6e9f1c9c)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M CHANGELOG.md
+- M manifest.txt
 
 <!-- nlc-changelog-commit: 09b65a593b0bd546aa068beaceeac64fe275aa9d -->
 ## 30.11.26 16:17 МСК - Fix stagger, limp, and wallmark handling
