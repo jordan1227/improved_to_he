@@ -647,277 +647,350 @@ function voron_arts_end()
 end
 
 ------------------------------------------------------------
--- [HE-PORT]
+-- sivol: Wolf's one-shot mutant cull (docs/WOLF_CULL_QUEST_DESIGN.md).
+-- The targets are a snapshot of creature ids taken at accept, read from the
+-- server-side smart terrains, so lairs far from Wolf (offline) count. A lair short
+-- of its minimum gets weak creatures spawned in. While the job runs the targets are
+-- locked against OLR and offline A-life through he_quest_target_lock.
 ------------------------------------------------------------
-local gg_seek_job = {
-	"Насчёт подзаработать, к тебе обращаться?", "Найдётся работёнка для честного сталкера?",
-	"Может, сделать что-нибудь нужно?", "Есть работёнка для меня?",
-	"Как насчёт работы?", "Могу сделать что-нибудь. Есть работа?",
-	"Я пока свободен, может, работа имеется?", "Какие есть предложения для сталкера?",
-	"Я слышал, есть работа?", "Собственно, по поводу работы. Найдётся для сталкера что-нибудь?"
+local CULL_KEY   = "esc_wolf_cull"
+local CULL_START = "esc_wolf_eliminate_mutants_start"
+local CULL_DONE  = "esc_wolf_eliminate_mutants_done"
+local CULL_FAIL  = "esc_wolf_task_failed"
+local CULL_INFOS = { "esc_wolf_1_mutants", "esc_wolf_2_mutants" }
+local CULL_TIMER = "esc_wolf_eliminate_lager"
+local CULL_HOURS = 12
+local CULL_SPOT  = "eliminate_lager_location"
+
+local cull_pairs = {
+	{ "esc_bridge_boar",  "esc_small_home2" },
+	{ "esc2_dogs_zamost", "esc_small_home1" },
+	{ "esc_flesh_1",      "esc_flesh_2"     },
+	{ "esc_dogs_swarm",   "esc_small_home6" },
 }
 
-local gg_job_yes = {
-	"Вроде не сложно, попробую.", "Что ж, это дело, пойдёт.",
-	"Хорошо, попробую.", "Я, пожалуй, возьмусь за это дело.",
-	"Что ж... Согласен.", "Делов-то... Ща по-быстрому сообразим.",
-	"По рукам, берусь.", "Ладно, замётано.",
-	"В таких случаях говорят окей.", "Я готов."
+local cull_kind = {
+	esc_bridge_boar = "boar", esc_small_home2 = "boar", esc_small_home1 = "boar",
+	esc2_dogs_zamost = "dog", esc_dogs_swarm = "dog",
+	esc_flesh_1 = "flesh", esc_flesh_2 = "flesh", esc_small_home6 = "flesh",
 }
 
-local gg_job_refuse = {
-	"Это точно не для меня.", "Это пусть пацаны зелёные делают.",
-	"Делать мне больше нечего.", "Не, такой ерундой заниматься не буду.",
-	"Вот ещё, ноги топтать только.", "Вот ещё, я ж не сайгак по Зоне носиться.",
-	"Дел за гланды... Не до этого сейчас.", "Ох... Суета всех сует, всё равно суета... Не пойду я.",
-	"Глупости это всё, мне не нужно.", "Я такими делами не занимаюсь."
-}
+local cull_min     = { boar = 2, dog = 3, flesh = 2 }
+local cull_section = { boar = "boar_weak", dog = "dog_weak", flesh = "flesh_weak" }
 
-local gg_not_job = {
-	"Сейчас пусто. Жду гонца одного... через денёк-другой загляни, может и найдётся чего.",
-	"Мы сами справляемся!", "Сейчас нет заданий.", "Да вроде ничего не нужно.",
-	"Не до этого сейчас!", "Да как-то сами справляемся.",
-	"Не, нет пока никаких дел.", "Сейчас пока никому ничего не нужно. Может быть, позже.",
-	"На данный момент ничего нет.", "Сейчас не нужно нам ничего."
-}
-
-local gg_give_reward = {
-	"Не урони только! Спасибо!", "Ну, спасибо от всех нас! Вот, чем богаты...",
-	"Ага! Ну вот, в благодарность!", "Ну и правильно. Подходи ещё...",
-	"Сделал-таки, молодец... ну и у меня без обмана!", "Прекрасная работа!",
-	"А! Ну спасибо! Вот от меня:", "А, это! Ну, отлично - вот, от меня!",
-	"Не урони только! Спасибо!", "Отлично... Теперь я спокоен! Радует, что хоть кто-то слово держит..."
-}
-
--- [HE-PORT]
-local new_tasks_eliminate = {
-	[ "esc_wolf" ] = {
-		monsters = {
-			{ "esc_bridge_boar",  "esc_small_home2" },
-			{ "esc2_dogs_zamost", "esc_small_home1" },
-			{ "esc_flesh_1",      "esc_flesh_2"     },
-			{ "esc_dogs_swarm",   "esc_small_home6" }
-		},
-		infos = { "esc_wolf_1_mutants", "esc_wolf_2_mutants" },
-		comm = "stalker", time = 12, whom = "esc_wolf_name"
-	}
-}
-
--- [HE-PORT]
-local function eliminate_tbl( parent )
-	local task = new_tasks_eliminate[ parent ]
-	if not task then return end
-	if parent == "esc_wolf" then
-		local rnd = get_value( "r_task_reward", 1 )
-		if rnd >= 5 then rnd = 4 end
-		return task.monsters[ rnd ]
-	end
-	return task.monsters
+local function cull_log( fmt, ... )
+	log2( "[esc_wolf_cull] " .. fmt, ... )
 end
 
--- [HE-PORT]
-function gg_has_infos( tbl )
-	local num, count = nil, 0
-	for k, v in pairs( tbl ) do
-		num = k
-		if has_alife_info( v ) then count = count + 1 end
-	end
-	return count == num
+-- one roll per campaign: the offer names the same two lairs on every talk
+local function cull_pair_index()
+	local forced = get_value( CULL_KEY .. "_force_pair" )
+	if forced and cull_pairs[ forced ] then return forced end
+	return sivol_seeded_rng.new( CULL_KEY ):int( 1, #cull_pairs )
 end
 
--- [HE-PORT]
-function format_mutants_text( tbl )
-	local lname = level.name()
-	local text  = ""
-	for k, v in pairs( tbl ) do
-		local obj = g_sim:object( v )
+local function cull_active()
+	return has_alife_info( CULL_START ) and not has_alife_info( CULL_DONE ) and not has_alife_info( CULL_FAIL )
+end
+
+-- ids are reused after release: the stored section and name must match too
+local function cull_is_alive( id, rec )
+	local se = id and alife():object( id )
+	return se ~= nil and se:section_name() == rec.sec and se:name() == rec.name and se:alive()
+end
+
+local function cull_alive_count( rec )
+	local n = 0
+	for id, v in pairs( rec.ids ) do
+		if cull_is_alive( tonumber( id ), v ) then n = n + 1 end
+	end
+	return n
+end
+
+local function cull_spawn( smart, sec )
+	local pos = smart.position
+	local p = vector():set( pos.x + math.random( -4, 4 ), pos.y, pos.z + math.random( -4, 4 ) )
+	local obj = alife():create( sec, p, smart.m_level_vertex_id, smart.m_game_vertex_id )
+	if not obj then
+		cull_log( "could not create %s at %s", sec, smart:name() )
+		return nil
+	end
+	if not xrs_utils.set_smart_terrain( obj, smart:name() ) then
+		cull_log( "%s (%d) spawned but not bound to %s; it stays near the lair", obj:name(), obj.id, smart:name() )
+	end
+	return obj
+end
+
+local function cull_snapshot_lair( name )
+	local smart = alife():object( name )
+	if not smart then
+		cull_log( "lair %s not found, counted as cleared", name )
+		return { smart = name, ids = {} }
+	end
+	local rec = { smart = name, smart_id = smart.id, ids = {} }
+	if smart.initialize_if_needed then smart:initialize_if_needed() end
+	local count = 0
+	for id in pairs( smart.npc_info or {} ) do
+		local se = alife():object( id )
+		if se and IsMonster( se ) and se:alive() then
+			rec.ids[ tostring( id ) ] = { sec = se:section_name(), name = se:name() }
+			count = count + 1
+		end
+	end
+	local kind = cull_kind[ name ]
+	local spawned = 0
+	for i = 1, ( cull_min[ kind ] or 2 ) - count do
+		local obj = cull_spawn( smart, cull_section[ kind ] or "dog_weak" )
 		if obj then
-			local where = news_main.get_point_description( lname, vector():set( obj.position ) )
-			text = text .. k .. " группа " .. where .. ";\\n"
+			rec.ids[ tostring( obj.id ) ] = { sec = obj:section_name(), name = obj:name() }
+			spawned = spawned + 1
+		end
+	end
+	cull_log( "lair %s (%s): %d present, %d spawned", name, tostring( kind ), count, spawned )
+	return rec
+end
+
+local function cull_take_snapshot()
+	local pair = cull_pair_index()
+	local d = { pair = pair, lairs = {} }
+	for i, name in ipairs( cull_pairs[ pair ] ) do
+		d.lairs[ i ] = cull_snapshot_lair( name )
+	end
+	set_value( CULL_KEY, d )
+	return d
+end
+
+-- a running job with no snapshot (should not happen): take one rather than pass the job
+local function cull_ensure()
+	local d = get_value( CULL_KEY )
+	if d or not cull_active() then return d end
+	cull_log( "job running without a snapshot, taking one now" )
+	return cull_take_snapshot()
+end
+
+local function cull_spot_text( n )
+	local m10, m100 = n % 10, n % 100
+	local key = "esc_wolf_cull_spot_5"
+	if m10 == 1 and m100 ~= 11 then
+		key = "esc_wolf_cull_spot_1"
+	elseif m10 >= 2 and m10 <= 4 and ( m100 < 12 or m100 > 14 ) then
+		key = "esc_wolf_cull_spot_2"
+	end
+	return ( string.gsub( game.translate_string( key ), "{n}", tostring( n ) ) )
+end
+
+local function cull_spot( rec, add )
+	if not rec.smart_id then return end
+	amk.remove_spot_from_map( rec.smart_id, CULL_SPOT )
+	if add then
+		amk.add_spot_on_map( rec.smart_id, CULL_SPOT, cull_spot_text( cull_alive_count( rec ) ) )
+	end
+end
+
+local function cull_clear()
+	local d = get_value( CULL_KEY )
+	if d then
+		for _, rec in ipairs( d.lairs ) do cull_spot( rec, false ) end
+	end
+	remove_value( CULL_KEY )
+end
+
+local function cull_all_cleared()
+	if has_alife_info( CULL_INFOS[ 1 ] ) and has_alife_info( CULL_INFOS[ 2 ] ) then return true end
+	local d = cull_ensure()
+	if not d then return false end
+	for _, rec in ipairs( d.lairs ) do
+		if cull_alive_count( rec ) > 0 then return false end
+	end
+	return true
+end
+
+local function cull_lairs_text()
+	local lname = level.name()
+	local text = game.translate_string( "esc_wolf_cull_list_header" ) .. "\\n"
+	for k, name in ipairs( cull_pairs[ cull_pair_index() ] ) do
+		local obj = alife():object( name )
+		if obj then
+			text = text .. k .. ". " .. news_main.get_point_description( lname, vector():set( obj.position ) ) .. ";\\n"
 		end
 	end
 	return text
 end
 
--- [HE-PORT]
-function eliminate_lager_timer_end( parent )
-	if has_alife_info( parent .. "_eliminate_mutants_done" ) then return end
-	local task = new_tasks_eliminate[ parent ]
-	if not task then return end
+-- he_quest_target_lock: OLR and offline A-life leave the targets alone while the job runs
+function esc_wolf_cull_is_locked_id( id )
+	if not id or not cull_active() then return false end
+	local d = get_value( CULL_KEY )
+	if not d then return false end
+	local k = tostring( id )
+	for _, rec in ipairs( d.lairs ) do
+		if rec.ids[ k ] then return true end
+	end
+	return false
+end
 
-	db.actor:give_info_portion( parent .. "_task_failed" )
-	for _, v in pairs( task.infos ) do
+function esc_wolf_cull_is_locked_name( name )
+	if not name or not cull_active() then return false end
+	local d = get_value( CULL_KEY )
+	if not d then return false end
+	for _, rec in ipairs( d.lairs ) do
+		for _, v in pairs( rec.ids ) do
+			if v.name == name then return true end
+		end
+	end
+	return false
+end
+
+-- dialog actions and preconditions
+function esc_wolf_cull_talk_about()
+	local tex, rect = get_texture_info( "ui_iconsTotal_eliminate_lager" )
+	db.actor:give_talk_message( cull_lairs_text(), tex, rect, "iconed_trade_info" )
+end
+
+function esc_wolf_cull_on_accept()
+	local d = cull_take_snapshot()
+	for _, rec in ipairs( d.lairs ) do cull_spot( rec, true ) end
+	timers.start_timer( CULL_TIMER, 0, CULL_HOURS, 0, "new_quests.eliminate_lager_timer_end( \"esc_wolf\" )" )
+	sak.create_items( "ammo_9x18_fmj", 2 )
+	sak.create_items( "bandage", 2 )
+	sak.create_items( "medkit", 1 )
+	cull_log( "accepted, pair %d", d.pair )
+end
+
+function esc_wolf_cull_is_done()
+	return cull_all_cleared()
+end
+
+function esc_wolf_cull_not_done()
+	return not cull_all_cleared()
+end
+
+function esc_wolf_cull_on_reward()
+	relation_registry.change_community_goodwill( "stalker", db.actor:id(), 25 )
+	db.actor:change_character_reputation( 25 )
+	xr_statistic.add_pts( "quests", game.translate_string( "task_new_eliminate" ), 1, 25 )
+	db.actor:disable_info_portion( CULL_START )
+	db.actor:give_info_portion( CULL_DONE )
+	for _, v in ipairs( CULL_INFOS ) do db.actor:disable_info_portion( v ) end
+	kotovod.add_rnd_art_to_actor( 1, 3 )
+	timers.stop_timer( CULL_TIMER )
+	cull_clear()
+	cull_log( "rewarded" )
+end
+
+-- timer callback; runs wherever the actor is, touches no client objects
+function eliminate_lager_timer_end( parent )
+	if parent ~= "esc_wolf" or has_alife_info( CULL_DONE ) then return end
+	db.actor:give_info_portion( CULL_FAIL )
+	for _, v in ipairs( CULL_INFOS ) do db.actor:disable_info_portion( v ) end
+	cull_clear()
+	sak.send_tip( game.translate_string( "esc_wolf_cull_timeout" ), game.translate_string( "esc_wolf_name" ), 0, 30, "stalker", "sak", "red" )
+	cull_log( "timer ran out, job failed" )
+end
+
+-- esc_monsters_task objectives 2 and 3 (game_tasks.xml function_complete)
+local function cull_group( i )
+	if has_alife_info( CULL_INFOS[ i ] ) then return true end
+	if not cull_active() then return false end
+	local d = cull_ensure()
+	local rec = d and d.lairs[ i ]
+	if not rec or cull_alive_count( rec ) > 0 then return false end
+	db.actor:give_info_portion( CULL_INFOS[ i ] )
+	cull_spot( rec, false )
+	cull_log( "lair %s cleared", rec.smart )
+	return true
+end
+
+function esc_1_group() return cull_group( 1 ) end
+function esc_2_group() return cull_group( 2 ) end
+
+function esc_wolf_eliminate_lager_start( dlg )
+	local phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_ask", "0", "", -10000 )
+	local ps
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_offer", "1", "0", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddDontHasInfo( CULL_START )
+	ps:AddAction( "new_quests.esc_wolf_cull_talk_about" )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_yes", "110", "1", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddAction( "new_quests.esc_wolf_cull_on_accept" )
+	ps:AddGiveInfo( CULL_START )
+
+	task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_accept", "111", "110", -10000 )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_no", "120", "1", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddGiveInfo( CULL_DONE )
+
+	task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_no_reply", "121", "120", -10000 )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_busy", "2", "0", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddHasInfo( CULL_START )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_busy_ack", "21", "2", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddAction( "dialogs.break_dialog" )
+end
+
+function esc_wolf_eliminate_lager_done( dlg )
+	local phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_done_ask", "0", "", -10000 )
+	local ps
+
+	task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_done_q", "1", "0", -10000 )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_done", "110", "1", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddPrecondition( "new_quests.esc_wolf_cull_is_done" )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_reward", "111", "110", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddAction( "new_quests.esc_wolf_cull_on_reward" )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_thanks", "112", "111", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddAction( "dialogs.break_dialog" )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_progress", "120", "1", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddPrecondition( "new_quests.esc_wolf_cull_not_done" )
+	ps:AddAction( "dialogs.break_dialog" )
+end
+
+-- console helpers: fl new_quests.esc_wolf_cull_debug() and friends
+function esc_wolf_cull_debug()
+	cull_log( "pair %d (forced %s), start %s, done %s, failed %s, active %s", cull_pair_index(),
+		tostring( get_value( CULL_KEY .. "_force_pair" ) ), tostring( has_alife_info( CULL_START ) ),
+		tostring( has_alife_info( CULL_DONE ) ), tostring( has_alife_info( CULL_FAIL ) ), tostring( cull_active() ) )
+	local d = get_value( CULL_KEY )
+	if not d then
+		cull_log( "no snapshot" )
+		return
+	end
+	for i, rec in ipairs( d.lairs ) do
+		local total = 0
+		for _ in pairs( rec.ids ) do total = total + 1 end
+		cull_log( "lair %d %s: %d alive of %d, info %s", i, rec.smart, cull_alive_count( rec ), total,
+			tostring( has_alife_info( CULL_INFOS[ i ] ) ) )
+		for id, v in pairs( rec.ids ) do
+			cull_log( "  %s %s %s alive=%s locked=%s", id, v.sec, v.name, tostring( cull_is_alive( tonumber( id ), v ) ),
+				tostring( he_quest_target_lock.is_locked_id( tonumber( id ) ) ) )
+		end
+	end
+end
+
+function esc_wolf_cull_force_pair( n )
+	set_or_remove_value( CULL_KEY .. "_force_pair", n )
+	cull_log( "pair forced to %s, offer now names pair %d", tostring( n ), cull_pair_index() )
+end
+
+function esc_wolf_cull_reset()
+	cull_clear()
+	timers.stop_timer( CULL_TIMER )
+	for _, v in ipairs( { CULL_START, CULL_DONE, CULL_FAIL, CULL_INFOS[ 1 ], CULL_INFOS[ 2 ] } ) do
 		db.actor:disable_info_portion( v )
 	end
-	eliminate_monsters( "remove_spot", parent )
-	sak.send_tip(
-		"Меченный, время вышло, задача провалена!",
-		game.translate_string( task.whom ), 0, 30, task.comm, "sak", "red"
-	)
+	cull_log( "reset: job can be offered again" )
 end
-
--- [HE-PORT]
-function eliminate_monsters( flag, parent )
-	local task = new_tasks_eliminate[ parent ]
-	if not task then return end
-	local tbl = eliminate_tbl( parent )
-	if not tbl then return end
-
-	if flag == "talk_about" then
-		local task_texture, task_rect = get_texture_info( "ui_iconsTotal_eliminate_lager" )
-		db.actor:give_talk_message( format_mutants_text( tbl ), task_texture, task_rect, "iconed_trade_info" )
-	end
-
-	if flag == "have_mutants" then
-		return gulag_mutants_have( tbl )
-	end
-
-	if flag == "have_not" then
-		return gulag_mutants_have_not( tbl )
-	end
-
-	if flag == "add_spot" then
-		timers.start_timer( parent .. "_eliminate_lager", 0, task.time, 0,
-			"new_quests.eliminate_lager_timer_end( \"".. parent .."\" )" )
-		monster_spot_on_map( tbl, "add" )
-		if parent == "esc_wolf" then
-			sak.create_items( "ammo_9x18_fmj", 2 )
-			sak.create_items( "bandage", 2 )
-			sak.create_items( "medkit", 1 )
-		end
-	end
-
-	if flag == "remove_spot" then
-		monster_spot_on_map( tbl, "remove" )
-	end
-
-	if flag == "have_done" then
-		return ( gulag_mutants_done( tbl ) or gg_has_infos( task.infos ) )
-	end
-
-	if flag == "not_done" then
-		return not ( gulag_mutants_done( tbl ) or gg_has_infos( task.infos ) )
-	end
-
-	if flag == "reward" then
-		relation_registry.change_community_goodwill( task.comm, db.actor:id(), 25 )
-		db.actor:change_character_reputation( 25 )
-		xr_statistic.add_pts( "quests", game.translate_string( "task_new_eliminate" ), 1, 25 )
-		db.actor:disable_info_portion( parent .. "_eliminate_mutants_start" )
-		db.actor:give_info_portion( parent .. "_eliminate_mutants_done" )
-		for _, v in pairs( task.infos ) do
-			db.actor:disable_info_portion( v )
-		end
-		if parent == "esc_wolf" then
-			kotovod.add_rnd_art_to_actor( 1, 3 )
-		end
-		timers.stop_timer( parent .. "_eliminate_lager" )
-	end
-end
-
--- [HE-PORT]
-function new_task_eliminate_lager_start( dlg, parent )
-	local task = new_tasks_eliminate[ parent ]
-	if not task then return end
-	local random = lua_random( 1, 10 )
-	local phr = task_manager.Dlg_AddPhrase( dlg, gg_seek_job[ random ], "0", "", -10000 )
-	local phrase_script = phr:GetPhraseScript()
-
-	phr = task_manager.Dlg_AddPhrase( dlg,
-		"Здравствуй, Меченный! Перейдем сразу к делу, есть одно заданьице. \\nНеобходимо уничтожить мутантов за " ..
-		task.time .. " часов, тут недалеко:", "1", "0", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddAction( "new_quests.eliminate_monsters( 'talk_about', \"".. parent .."\" )" )
-	phrase_script:AddDontHasInfo( parent .. "_eliminate_mutants_start" )
-	phrase_script:AddPrecondition( "new_quests.eliminate_monsters( 'have_mutants', \"".. parent .."\" )" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, gg_job_yes[ random ], "110", "1", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddAction( "new_quests.eliminate_monsters( 'add_spot', \"".. parent .."\" )" )
-	phrase_script:AddGiveInfo( parent .. "_eliminate_mutants_start" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, "Хорошо, будем ждать вестей...", "111", "110", -10000 )
-	phrase_script = phr:GetPhraseScript()
-
-	phr = task_manager.Dlg_AddPhrase( dlg, gg_job_refuse[ random ], "120", "1", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddGiveInfo( parent .. "_eliminate_mutants_done" )
-	phrase_script:AddAction( "dialogs.break_dialog" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, "Как знаешь, тогда я кого-нибудь другого подыщу.", "121", "120", -10000 )
-	phrase_script = phr:GetPhraseScript()
-
-	phr = task_manager.Dlg_AddPhrase( dlg,
-		"Так я ведь недавно давал задание. Необходимо его сперва выполнить, потом о другом поговорим.",
-		"2", "0", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddHasInfo( parent .. "_eliminate_mutants_start" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, "Хорошо, понял.", "21", "2", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddAction( "dialogs.break_dialog" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, gg_not_job[ random ], "3", "0", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddPrecondition( "new_quests.eliminate_monsters( 'have_not', \"".. parent .."\" )" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, "Загляну в другой раз, авось чего появится...", "4", "3", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddAction( "dialogs.break_dialog" )
-end
-
--- [HE-PORT]
-function new_task_eliminate_lager_done( dlg, parent )
-	if not new_tasks_eliminate[ parent ] then return end
-	local random = lua_random( 1, 10 )
-	local phr = task_manager.Dlg_AddPhrase( dlg, "Потолкуем насчёт задания?", "0", "", -10000 )
-	local phrase_script = phr:GetPhraseScript()
-
-	phr = task_manager.Dlg_AddPhrase( dlg, "Мутанты ликвидированы?", "1", "0", -10000 )
-	phrase_script = phr:GetPhraseScript()
-
-	phr = task_manager.Dlg_AddPhrase( dlg, "Всё сделано, мутанты мертвы.", "110", "1", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddPrecondition( "new_quests.eliminate_monsters( 'have_done', \"".. parent .."\" )" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, gg_give_reward[ random ], "111", "110", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddAction( "new_quests.eliminate_monsters( 'reward', \"".. parent .."\" )" )
-	phrase_script:AddAction( "new_quests.eliminate_monsters( 'remove_spot', \"".. parent .."\" )" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, "Что же... Спасибо и на этом.", "112", "111", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddAction( "dialogs.break_dialog" )
-
-	phr = task_manager.Dlg_AddPhrase( dlg, "В процессе...", "120", "1", -10000 )
-	phrase_script = phr:GetPhraseScript()
-	phrase_script:AddAction( "dialogs.break_dialog" )
-	phrase_script:AddPrecondition( "new_quests.eliminate_monsters( 'not_done', \"".. parent .."\" )" )
-end
-
--- [HE-PORT]
-function esc_wolf_eliminate_lager_start( dlg ) new_task_eliminate_lager_start( dlg, "esc_wolf" ) end
--- [HE-PORT]
-function esc_wolf_eliminate_lager_done( dlg )  new_task_eliminate_lager_done( dlg, "esc_wolf" )  end
-
--- [HE-PORT]
-function mutants_esc_info_done( num )
-	if level.name() ~= "l01_escape" then return end
-	local esc_tbl = eliminate_tbl( "esc_wolf" )
-	if not esc_tbl then return end
-	if gulag_npces_active( { esc_tbl[ num ] } ) == 0 then
-		if num == 1 then
-			db.actor:give_info_portion( "esc_wolf_1_mutants" )
-			monster_spot_on_map( esc_tbl[ 1 ], "remove" )
-		end
-		if num == 2 then
-			db.actor:give_info_portion( "esc_wolf_2_mutants" )
-			monster_spot_on_map( esc_tbl[ 2 ], "remove" )
-		end
-	end
-end
-
--- [HE-PORT]
-function esc_1_group() mutants_esc_info_done( 1 ) end
--- [HE-PORT]
-function esc_2_group() mutants_esc_info_done( 2 ) end
