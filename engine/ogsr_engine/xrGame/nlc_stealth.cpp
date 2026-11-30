@@ -1319,7 +1319,10 @@ void near_miss_process(const Fvector& start, const Fvector& dir, float length)
             {
                 monster->nlc_siege_on_near_miss(origin); // NLC: a besieger's spot is exposed (no-op outside a siege)
                 if (monster->EnemyMan.get_enemy()->ID() == a->ID())
+                {
                     monster->nlc_zz_on_fire(); // NLC: a zigzagging charge switches side (no-op without a running leg)
+                    monster->nlc_supp_on_near_miss(); // NLC siege pass 2: suppression
+                }
             }
         }
         else if (smart_cast<CAI_Stalker*>(creature))

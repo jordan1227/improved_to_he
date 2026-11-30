@@ -998,6 +998,293 @@ end
 	-- end
 -- end
 
+-- NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md 13): psy pressure on a perched player. Besieging monsters hide,
+-- so the old auras (they need sight) went quiet. A besieging pseudodog sends a telepathic pulse without line of sight,
+-- after its threaten sound; three or more besieging blind dogs howl together and the chorus hits the psyche, scaled
+-- like the old dog aura by sak.dog_psy (sound only where it is 0). Needs the nlc-3.589.250 exe (nlc_siege_state).
+local siege_psy = {
+	flush_range = 30, flush_interval_min = 25000, flush_interval_max = 40000, flush_gap = 10000, flush_tell = 1200, flush_k = 0.5,
+	chorus_range = 40, chorus_min = 3, chorus_interval_min = 20000, chorus_interval_max = 30000, chorus_power = 0.03,
+}
+local siege_flush_next = 0      -- gap across all pseudodogs
+local siege_chorus_dogs = {}    -- dog id -> last time it reported itself besieging the actor
+local siege_chorus_next = 0
+-- NLC siege pass 3 (docs/DESIGN_monster_siege_pass2.md 20): the chorus howls (mono, 3D at the dog), one file per howler;
+-- the short ambient_dog_5 is only the pitched "inside the head" layer (as a third 3D howler too it played twice)
+local siege_chorus_howls = { [[ambient\rnd_outdoor\bdog_howling_1]], [[ambient\rnd_outdoor\bdog_howling_2]] }
+local siege_chorus_inner = [[ambient\rnd_outdoor\ambient_dog_5]]
+local siege_chorus_snd = {}     -- ring of playing sound objects (a collected sound_object stops its sound)
+local siege_chorus_slot = 0
+local siege_dog_aura_grace_until = 0 -- the old dog aura skips its hit this long after a chorus hit
+
+-- NLC siege pass 4 (docs/DESIGN_monster_siege_pass2.md 22): the difficulty read at fire time (0 = easy, 3 = the balance
+-- reference)
+local function siege_difficulty()
+	return tonumber( level.get_game_difficulty() ) or game_difficulty or 3
+end
+
+-- the closest chorus dog's distance: 1.0 at 6 m or closer, 0.8 at 15 m and beyond
+local function siege_chorus_dist_k( d )
+	if d <= 6 then return 1 end
+	if d >= 15 then return 0.8 end
+	return 1 - 0.2 * ( d - 6 ) / 9
+end
+
+-- the pseudodog pulse's drop chance (flat, before the usual modifiers): 29% at difficulty 3 (as before), 15% on 0
+local function pseudodog_drop_base( diff )
+	if diff == 0 then return 0.15 end
+	return 0.2 + 0.03 * diff
+end
+
+-- NLC siege pass 4: one psy strike at a time from pseudodogs: the stock pulse and the siege flush keep 6 s apart (a
+-- flush reserves its tell time too, so a pulse cannot land on top of it)
+local pseudodog_psy_last = 0
+local pseudodog_psy_gap = 6000
+
+-- per-sound echo on the outdoor echo slot (nlc-3.589.252 exe; an older exe plays the sound without it)
+local function siege_snd_echo( snd, k )
+	if snd.nlc_echo then snd:nlc_echo( k ) end
+end
+
+local function siege_chorus_keep( snd )
+	siege_chorus_slot = siege_chorus_slot % 10 + 1
+	siege_chorus_snd[siege_chorus_slot] = snd
+end
+
+-- howlers spread around the actor by bearing (the nearest are often perch strikers right under the player)
+local function siege_chorus_pick_howlers( ids, actor, count )
+	local list = {}
+	local apos = actor:position()
+	for _, k in ipairs( ids ) do
+		local dog = level.object_by_id( k )
+		if dog and dog:alive() then
+			local p = dog:position()
+			table.insert( list, { id = k, a = math.atan2( p.z - apos.z, p.x - apos.x ) } )
+		end
+	end
+	local picked = {}
+	if table.getn( list ) == 0 then return picked end
+	local first = list[ math.random( table.getn( list ) ) ]
+	first.used = true
+	table.insert( picked, first )
+	while table.getn( picked ) < count do
+		local best, best_d = nil, -1
+		for _, c in ipairs( list ) do
+			if not c.used then
+				local d = math.pi * 2
+				for _, q in ipairs( picked ) do
+					local diff = math.abs( c.a - q.a ) % ( math.pi * 2 )
+					if diff > math.pi then diff = math.pi * 2 - diff end
+					if diff < d then d = diff end
+				end
+				if d > best_d then best, best_d = c, d end
+			end
+		end
+		if not best then break end
+		best.used = true
+		table.insert( picked, best )
+	end
+	return picked
+end
+
+-- a new sound object per howl (a cached one per path would rewind when two dogs howl the same file)
+local function siege_chorus_howl( dog, path, pitched, echo_k )
+	local snd = sound_object( path )
+	if echo_k then siege_snd_echo( snd, echo_k ) end -- NLC siege pass 4: a stronger chorus carries a stronger echo
+	snd:play_at_pos( dog, dog:position(), 0 )
+	if pitched then snd.frequency = 0.80 + 0.10 * lua_random() end -- pitched down: the psy chorus (detuned per dog)
+	siege_chorus_keep( snd )
+end
+
+-- NLC siege pass 4: the pseudodog psy sound (pulse and flush), treated like the chorus: a detuned 3D copy at the
+-- pseudodog with an echo by variant (weak 0.5, normal 0.8, strong 1.1) x the hit's strength (power / 0.05, 0.4..1.4),
+-- plus the 2D layer pitched down; new objects per play (the cached one cut overlapping plays)
+local pseudodog_psy_snd = [[monsters\pseudodog\psy_affect_0]]
+local function siege_pseudodog_psy_sound( dog, a, power )
+	local sec = dog:section()
+	local vk = 0.8
+	if string.find( sec, "_weak", 1, true ) then vk = 0.5 elseif string.find( sec, "_strong", 1, true ) then vk = 1.1 end
+	local snd = sound_object( pseudodog_psy_snd )
+	siege_snd_echo( snd, vk * math.min( math.max( power / 0.05, 0.4 ), 1.4 ) )
+	snd:play_at_pos( dog, dog:position(), 0 )
+	snd.frequency = 0.88 + 0.08 * lua_random()
+	siege_chorus_keep( snd )
+	local inner = sound_object( pseudodog_psy_snd )
+	inner:play( a, 0, sound_object.s2d )
+	inner.frequency = 0.72 -- the "inside the head" layer: lower and quiet, like the chorus (close to the 3D pitch it read as a second strike)
+	inner.volume = 0.4
+	siege_chorus_keep( inner )
+end
+
+local function siege_besieging( obj, actor )
+	if not obj.nlc_siege_state then return false end -- older exe
+	local st = obj:nlc_siege_state()
+	return st >= 1 and st <= 3 and obj:nlc_siege_enemy() == actor:id()
+end
+
+local function siege_threaten_sound( obj )
+	if obj.nlc_monster_sound and sound and sound.threaten then
+		obj:nlc_monster_sound( sound.threaten )
+	end
+end
+
+local function siege_psy_pseudodog( self, sfobj, actor, dist )
+	if dist > siege_psy.flush_range or not siege_besieging( sfobj, actor ) then return end
+	local now = time_global()
+	if now < ( self.siege_flush_next or 0 ) or now < siege_flush_next then return end
+	if now < pseudodog_psy_last + pseudodog_psy_gap then return end -- NLC siege pass 4: a pulse just landed
+	self.siege_flush_next = now + math.random( siege_psy.flush_interval_min, siege_psy.flush_interval_max )
+	siege_flush_next = now + siege_psy.flush_gap
+	pseudodog_psy_last = now + siege_psy.flush_tell -- NLC siege pass 4: no pulse during the tell or right after the flush
+	siege_threaten_sound( sfobj )
+	local id = sfobj:id()
+	dsh.timeout( siege_psy.flush_tell, function()
+		local dog = level.object_by_id( id )
+		local a = db.actor
+		if not dog or not dog:alive() or not a or not a:alive() then return end
+		local mk = get_cached_mask_k()
+		local balance_conf = get_monster_balance()
+		local h = hit()
+		h.draftsman = dog
+		h.type = hit.telepatic
+		h:bone( "bip01_spine" )
+		h.direction = vector():set( 0, 0, 0 )
+		h.power = ( ( balance_conf.psevdodog_hit_power or bconf.psevdodog_hit_power ) + 0.03 * sak.dog_psy ) * siege_psy.flush_k * mk
+		h.impulse = 0.0
+		a:hit( h )
+		if sivol_psy_vision and sivol_psy_vision.burst then
+			sivol_psy_vision.burst( 0.5 * mk, "psy_antenna.ppe", 395, { slam = 0.5 * mk, from = dog:position() } )
+		end
+		siege_pseudodog_psy_sound( dog, a, h.power ) -- NLC siege pass 4
+		-- NLC siege pass 4: the flush can shake the weapon loose too, at half the pulse's chance (non-weak only)
+		local dropped = false
+		if not string.find( dog:section(), "_weak", 1, true ) then
+			dropped = panic_item_drop( 0.5 * pseudodog_drop_base( siege_difficulty() ), "pseudodog", true )
+		end
+		diagnostic_log( "pseudodog_flush_" .. id, 0, "pseudodog id=%d siege flush power=%.4f mask_k=%.3f dropped=%s", id, h.power, mk, tostring( dropped ) )
+	end )
+end
+
+local function siege_psy_dog( sfobj, actor, dist )
+	local now = time_global()
+	local id = sfobj:id()
+	if dist <= siege_psy.chorus_range and siege_besieging( sfobj, actor ) then
+		siege_chorus_dogs[id] = now
+	else
+		siege_chorus_dogs[id] = nil
+		return
+	end
+	if now < siege_chorus_next then return end
+	local ids = {}
+	for k, t in pairs( siege_chorus_dogs ) do
+		if now - t < 1500 then
+			table.insert( ids, k )
+		else
+			siege_chorus_dogs[k] = nil
+		end
+	end
+	local n = table.getn( ids )
+	if n < siege_psy.chorus_min then return end
+	siege_chorus_next = now + math.random( siege_psy.chorus_interval_min, siege_psy.chorus_interval_max )
+	-- NLC siege pass 3: 2 dogs spread around the player howl; where the chorus carries psy (sak.dog_psy > 0) the howls
+	-- are pitched down and a quiet pitched copy plays "inside the head"; elsewhere plain howls. The rest groan as before.
+	local pitched = ( sak.dog_psy or 0 ) > 0
+	local howlers = siege_chorus_pick_howlers( ids, actor, table.getn( siege_chorus_howls ) ) -- 2, never the same file twice
+	-- NLC siege pass 4 (docs/DESIGN_monster_siege_pass2.md 22): the power is set as the howl starts (its echo follows it):
+	-- x difficulty (0.8 on 0 .. 1.0 at 3) x the closest chorus dog's distance (1.0 at 6 m .. 0.8 at 15 m); s = power / 0.1
+	-- scales the howls' echo and the psy burst
+	local diff = siege_difficulty()
+	local apos = actor:position()
+	local near = 1000 -- the closest dog of the chorus (the nearest perch striker is often not a howler)
+	for _, k in ipairs( ids ) do
+		local dog = level.object_by_id( k )
+		if dog and dog:alive() then near = math.min( near, dog:position():distance_to( apos ) ) end
+	end
+	local dist_k = siege_chorus_dist_k( near )
+	local psy = sak.dog_psy or 0
+	local mk = get_cached_mask_k()
+	local power = 0
+	if psy > 0 then
+		power = siege_psy.chorus_power * math.pow( n, 0.7 ) * ( 0.5 + psy ) * mk * ( 0.8 + 0.2 * diff / 3 ) * dist_k
+	end
+	local s = power / 0.1
+	local echo_k = math.min( math.max( 0.3 + 0.7 * s, 0.3 ), 1.5 )
+	local howling = {}
+	for i, c in ipairs( howlers ) do
+		howling[c.id] = true
+		local path = siege_chorus_howls[ ( i - 1 ) % table.getn( siege_chorus_howls ) + 1 ]
+		dsh.timeout( i == 1 and 0 or math.random( 150, 600 ), function()
+			local dog = level.object_by_id( c.id )
+			if dog and dog:alive() then siege_chorus_howl( dog, path, pitched, echo_k ) end
+		end )
+	end
+	if pitched then
+		dsh.timeout( 120, function()
+			local a = db.actor
+			if not a or not a:alive() then return end
+			local snd = sound_object( siege_chorus_inner )
+			snd:play( a, 0, sound_object.s2d )
+			snd.frequency = 0.72
+			snd.volume = 0.35
+			siege_chorus_keep( snd )
+		end )
+	end
+	for _, k in ipairs( ids ) do
+		if not howling[k] then
+			dsh.timeout( math.random( 0, 800 ), function()
+				local dog = level.object_by_id( k )
+				if dog and dog:alive() then siege_threaten_sound( dog ) end
+			end )
+		end
+	end
+	local from_id = howlers[1] and howlers[1].id
+	dsh.timeout( 1000, function()
+		local a = db.actor
+		if not a or not a:alive() then return end
+		if power <= 0 then
+			diagnostic_log( "dog_chorus", 0, "dog chorus n=%d sound only (dog_psy=%.2f)", n, psy )
+			return
+		end
+		local h = hit()
+		h.type = hit.telepatic
+		h.power = power
+		h.impulse = 0.0
+		h:bone( "bip01_spine" )
+		h.draftsman = a
+		h.direction = vector():set( 0, 0, 0 )
+		a:hit( h )
+		-- NLC siege pass 3/4: the old dog aura waits after the chorus: 5 s on difficulty 0, 3 s otherwise (no hit cancel)
+		siege_dog_aura_grace_until = time_global() + ( diff == 0 and 5000 or 3000 )
+		-- NLC siege pass 3: radiation.ppe kept here only as an extra tell of the chorus; a stand-in, needs a better effect
+		-- NLC siege pass 4: looped and stopped after 0.5 s: the engine's stop fades it out over 1 s (the file ends abruptly)
+		level.add_pp_effector( "radiation.ppe", 2012, true )
+		dsh.timeout( 500, function() if db.actor then level.remove_pp_effector( 2012 ) end end )
+		-- NLC siege pass 3: the psy dip (sivol_psy_vision owns the psy visuals and audio), skipped while a dog is jumping
+		-- up at the player (state 3: the jump must stay readable)
+		local striking = false
+		for _, k in ipairs( ids ) do
+			local dog = level.object_by_id( k )
+			if dog and dog:alive() and dog:nlc_siege_state() == 3 then
+				striking = true
+				break
+			end
+		end
+		if not striking and sivol_psy_vision and sivol_psy_vision.burst then
+			local src = from_id and level.object_by_id( from_id )
+			-- NLC siege pass 4: scales with s (0.4 at s 0.6, the midgame reference; mask_k is already in s)
+			sivol_psy_vision.burst( 0.4 * math.min( math.max( s / 0.6, 0.5 ), 1.75 ), nil, nil, src and { from = src:position() } or nil )
+		end
+		if sivol_weapon and sivol_weapon.start_psy_divert then
+			sivol_weapon.start_psy_divert( ( 0.5 - lua_random() ) * 0.15 * mk, ( 0.5 - lua_random() ) * 0.1 * mk, 150 )
+		end
+		-- NLC siege pass 4: the chorus can shake the weapon loose: (12% + 2% x difficulty) x level psy x mask x distance,
+		-- then the usual modifiers (sleep, dog_shield, pistol 0.7, exo 0.7) and the dog family's drop cooldown
+		local dropped = panic_item_drop( ( 0.12 + 0.02 * diff ) * ( 1 + 0.5 * ( psy - 0.21 ) ) * mk * dist_k, "dog", true )
+		diagnostic_log( "dog_chorus", 0, "dog chorus n=%d power=%.4f mask_k=%.3f dog_psy=%.2f diff=%s near=%.1f dist_k=%.2f echo=%.2f dropped=%s",
+			n, h.power, mk, psy, tostring( diff ), near, dist_k, echo_k, tostring( dropped ) )
+	end )
+end
+
 function generic_object_binder:update( delta )
 	object_binder.update( self, delta )
 	local classid	= self.object:clsid()
@@ -1146,6 +1433,15 @@ function generic_object_binder:update( delta )
 		return
 	end
 	
+	-- NLC siege pass 2: psy pressure on a perched player (siege_psy above)
+	if not scripted_psy_phantom and sfobj:alive() and sfobj.health > 0.05 then
+		if classid == CLID_PSEUDODOG then
+			siege_psy_pseudodog( self, sfobj, actor, dist_to_actor )
+		elseif classid == CLID_DOG then
+			siege_psy_dog( sfobj, actor, dist_to_actor )
+		end
+	end
+
 	if classid == CLID_DOG and not scripted_psy_phantom and sfobj:alive() and sfobj.health>0.05 then
 		local npc = sfobj:get_enemy()
 		if npc and npc:id() == actor:id() then
@@ -1194,8 +1490,8 @@ function generic_object_binder:update( delta )
 				diagnostic_log( "pseudodog_ads_" .. sfobj:id(), 500, "pseudodog id=%d ADS divert mask_k=%.3f dh=%.3f dp=%.3f", sfobj:id(), mask_k, dh, dp )
 				return
 			end
-			if game_options.BalanceValue == true then return end
-			if DogTimer < time_global() then
+			-- NLC siege pass 4: the pulse runs on difficulty 0 too (balance_light.ltx: power 0.03, timer 8 s)
+			if DogTimer < time_global() and time_global() >= pseudodog_psy_last + pseudodog_psy_gap then -- NLC siege pass 4: not on top of a flush
                 local v1, v2 = sfobj:direction(), actor:direction()
 				if
 					( v1.x * v2.x ) + ( v1.z * v2.z ) < -0.6
@@ -1223,11 +1519,14 @@ function generic_object_binder:update( delta )
 					h.power =  ( ( balance_conf.psevdodog_hit_power or bconf.psevdodog_hit_power ) + 0.03 * sak.dog_psy ) * mask_k
 					h.impulse = 0.0
 					actor:hit( h )
-					xr_sound.get_safe_sound_object( "monsters\\pseudodog\\psy_affect_0", sound_object.s2d ):play_at_pos( actor, actor:position() )
+					pseudodog_psy_last = time_global()
+					siege_pseudodog_psy_sound( sfobj, actor, h.power ) -- NLC siege pass 4: 3D copy with echo + the pitched 2D layer
+					local dropped = false
 					if not string.find( sfobj:section(), "_weak", 1, true ) then
-						panic_item_drop( 0.2 )
+						-- NLC siege pass 4: 29% at difficulty 3 (as before), 15% on 0, with the pseudodog family's cooldown
+						dropped = panic_item_drop( pseudodog_drop_base( siege_difficulty() ), "pseudodog", true )
 					end
-					diagnostic_log( "pseudodog_pulse_" .. sfobj:id(), 500, "pseudodog id=%d pulse power=%.4f mask_k=%.3f dist=%.1f", sfobj:id(), h.power, mask_k, dist_to_actor )
+					diagnostic_log( "pseudodog_pulse_" .. sfobj:id(), 500, "pseudodog id=%d pulse power=%.4f mask_k=%.3f dropped=%s dist=%.1f", sfobj:id(), h.power, mask_k, tostring( dropped ), dist_to_actor )
 					DogTimer = time_global() + ( balance_conf.psevdodog_eff_timer or bconf.psevdodog_eff_timer ) * ( 0.8 + 0.4 * lua_random() ) + 700
 				end
 			elseif DogNum and DogTimer < time_global() + ( balance_conf.psevdodog_eff_timer or bconf.psevdodog_eff_timer ) then
@@ -1571,8 +1870,8 @@ function generic_object_binder:update( delta )
 		local npc = sfobj:get_enemy()
 		if npc and npc:id() == actor:id() and sfobj:see( npc ) then
 			local dog_dist_attack = balance_conf.dog_dist_attack or bconf.dog_dist_attack
-			if lua_random() < sak.dog_psy and dist_to_actor < dog_dist_attack then
-				level.add_pp_effector( "radiation.ppe", 2012, false )
+			if lua_random() < sak.dog_psy and dist_to_actor < dog_dist_attack and time_global() >= siege_dog_aura_grace_until then -- NLC siege pass 3/4: grace after a chorus
+				-- level.add_pp_effector( "radiation.ppe", 2012, false ) -- NLC siege pass 3: removed, the psy visuals show the hit
 				local h = hit()
 				h.type = hit.telepatic
 				h.power = ( 0.02 + 0.014 * sak.dog_psy ) * mask_k
@@ -1591,7 +1890,7 @@ function generic_object_binder:update( delta )
 					coord_params.camera_angles( cam_h + dh, cam_p + dp )
 				end
 
-				local dropped = panic_item_drop( 0.05 )
+				local dropped = panic_item_drop( 0.05, "dog" ) -- NLC siege pass 4: the dog family's drop cooldown
 				diagnostic_log( "dog_psy_" .. sfobj:id(), 500, "dog id=%d psy power=%.4f mask_k=%.3f dropped=%s dist=%.1f", sfobj:id(), h.power, mask_k, tostring( dropped ), dist_to_actor )
 				if dropped then
 					local dh1 = ( 0.5 - lua_random() ) * 0.35 * mask_k
@@ -2138,9 +2437,21 @@ function handle_glass_new_on_belt()
 	end
 end
 
+-- NLC siege pass 4 (docs/DESIGN_monster_siege_pass2.md 22): a cooldown after a psy drop. Difficulty 0: one shared 18 s;
+-- otherwise 12 s per family ("dog": aura, chorus; "pseudodog": pulse, flush). Length x exo 1.4 x (2 - mask_k) x sleep
+-- (rested 1.15, very sleepy 0.85).
+local psy_drop_cd_until = {}
+
 -- [HE-PORT]
-function panic_item_drop( coeff )
+-- NLC siege pass 4: family = the cooldown family (nil: none); flat = coeff is the whole base chance (no + 0.03 x difficulty)
+function panic_item_drop( coeff, family, flat )
     local actor  = db.actor
+    local diff = tonumber( level.get_game_difficulty() ) or game_difficulty
+    local cd_key = family and ( diff == 0 and "shared" or family )
+    if cd_key and time_global() < ( psy_drop_cd_until[cd_key] or 0 ) then
+		diagnostic_log( "panic_drop_cd", 1000, "psy drop skipped: %s cooldown, %d ms left", cd_key, psy_drop_cd_until[cd_key] - time_global() )
+        return false
+    end
     local sleep_k = 0
     local sleep_curr = sleep_manager.get_sleepiness()
     if     sleep_curr > 190 then sleep_k = 0.05
@@ -2153,9 +2464,10 @@ function panic_item_drop( coeff )
     if active_slot == 1 or active_slot == 4 then
         slot_k = 0.7
     end
-    local drop = ( coeff + sleep_k + ( 0.03 * game_difficulty ) ) * dog_shield * slot_k
+    local drop = ( coeff + sleep_k + ( flat and 0 or 0.03 * diff ) ) * dog_shield * slot_k
     local armor = actor:item_in_slot( 6 )
-    if armor and string.find( armor:section(), "exo", 1, true ) then
+    local exo = armor and string.find( armor:section(), "exo", 1, true )
+    if exo then
         drop = drop * 0.7
     end
     -- Future Monolith-outfit hook (deliberately inactive):
@@ -2164,7 +2476,15 @@ function panic_item_drop( coeff )
         local active_item = actor:active_item()
         if active_item and active_item:section() ~= "bolt" and active_item:get_slot() ~= 7 then
             actor:drop_item( active_item )
-			diagnostic_log( "panic_drop", 250, "psy drop item=%s chance=%.3f dog_shield=%.3f", active_item:section(), drop, dog_shield )
+            local cd = 0
+            if cd_key then
+                cd = ( diff == 0 and 18000 or 12000 ) * ( 2 - clamp( get_cached_mask_k(), 0, 1 ) )
+                if exo then cd = cd * 1.4 end
+                if sleep_curr > 190 then cd = cd * 0.85 elseif sleep_curr <= 70 then cd = cd * 1.15 end
+                cd = math.floor( cd )
+                psy_drop_cd_until[cd_key] = time_global() + cd
+            end
+			diagnostic_log( "panic_drop", 250, "psy drop item=%s chance=%.3f dog_shield=%.3f cooldown=%s %d ms", active_item:section(), drop, dog_shield, tostring( cd_key ), cd )
             return true
         end
     end

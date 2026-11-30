@@ -889,6 +889,27 @@ void CScriptGameObject::info_clear()
 #endif
 }
 
+// NLC siege pass 2: siege state for scripts (bind_monster psy flush / chorus); 0 for anything but a monster
+u32 CScriptGameObject::nlc_siege_state()
+{
+    const CBaseMonster* monster = smart_cast<const CBaseMonster*>(&object());
+    return monster ? monster->nlc_siege_script_state() : 0;
+}
+
+u32 CScriptGameObject::nlc_siege_enemy()
+{
+    const CBaseMonster* monster = smart_cast<const CBaseMonster*>(&object());
+    return monster ? monster->nlc_siege_enemy_id() : u32(u16(-1));
+}
+
+void CScriptGameObject::nlc_monster_sound(u32 type)
+{
+    CBaseMonster* monster = smart_cast<CBaseMonster*>(&object());
+    if (!monster || !monster->g_Alive() || type >= MonsterSound::eMonsterSoundCustom)
+        return;
+    monster->set_state_sound(type, true);
+}
+
 void CScriptGameObject::jump(const Fvector& position, float factor)
 {
     CBaseMonster* monster = smart_cast<CBaseMonster*>(&object());

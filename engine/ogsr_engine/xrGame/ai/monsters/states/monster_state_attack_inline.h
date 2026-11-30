@@ -14,6 +14,7 @@
 
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
+#include "../controlled_entity.h" // NLC siege pass 2: panic policy skips thralls
 
 #include "../../../actor.h"
 
@@ -82,6 +83,7 @@ void CStateMonsterAttackAbstract::initialize()
     m_time_next_run_away = 0;
     m_time_start_check_behinder = 0;
     m_time_start_behinder = 0;
+    m_nlc_run_until = 0;
 }
 
 #define FIND_ENEMY_DELAY 12000
@@ -91,8 +93,21 @@ void CStateMonsterAttackAbstract::execute()
 {
     bool can_attack_on_move = object->can_attack_on_move();
 
+    // NLC siege pass 2: a requested run-away (flee dead end, statue check, panic policy): the stock hide-from-point
+    if (m_nlc_run_until && prev_substate == eStateAttack_RunAway && get_state(eStateAttack_RunAway)->check_completion())
+        m_nlc_run_until = 0; // one hide-from-point per request
+    // (supp_policy panic: a suppressed monster runs while the meter stays over the threshold). A new run starts only
+    // after another substate ran: re-selecting a completed RunAway does not initialize it again (it would stand)
+    if (!m_nlc_run_until && prev_substate != eStateAttack_RunAway &&
+        (object->nlc_take_run_away() ||
+            (!object->nlc_siege_wanted() && !(object->m_controlled && object->m_controlled->is_under_control()) && object->nlc_supp_policy() == CBaseMonster::eSuppPanic && object->nlc_supp_over())))
+        m_nlc_run_until = Device.dwTimeGlobal + 5000;
+    const bool nlc_run = Device.dwTimeGlobal < m_nlc_run_until;
+
     if (object->nlc_siege_wanted()) // NLC: elevated enemy
         select_state(eStateAttack_Siege);
+    else if (nlc_run) // NLC siege pass 2
+        select_state(eStateAttack_RunAway);
     else if (object->nlc_tactic_wanted()) // NLC: species tactic (bloodsucker)
         select_state(eStateAttack_NlcTactic);
     else if (check_home_point())

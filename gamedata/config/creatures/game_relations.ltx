@@ -267,7 +267,7 @@ elev_ambush_time    = 45000         ; then the watch phase
 elev_watch_dist     = 20, 35        ; ring in the watch phase
 elev_watch_count    = 1             ; watchers per squad (peek for a sighting)
 elev_peek_interval  = 15000, 25000
-elev_peek_time      = 2500
+elev_peek_time      = 1500          ; NLC siege pass 3: the longest edge peek (it ends earlier on a sighting, or 0.3-0.6 s after being aimed at)
 elev_peek_detect_k  = 1.5           ; vision rate factor while a watcher peeks (stealth hunt factor)
 elev_hold_time      = 6000, 12000   ; voluntary reselect of the waiting point
 elev_growl_interval = 8000, 15000   ; 0, 0 = silent
@@ -281,7 +281,19 @@ elev_retreat_time   = 7000
 elev_max_time       = 600000        ; fail-safe: the lock is not renewed after this
 elev_gait           = run           ; run, walk, steal (sneak)
 elev_rest           = stand         ; watch-phase pose: stand, sit, lie
-; elev_flee_losses: pack losses (own squad, during the siege) before the siege is abandoned; default hunt_flee_losses
+elev_reach_latch    = 2000          ; NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md 3): the low-perch attack survives a flicker of the reason this long
+elev_reach_block_ms = 30000         ; a failed low perch is not attacked again while the enemy stays within 4 m of it
+elev_burn_radius    = 5             ; (4) an exposed or shot spot blocks new spots this close ...
+elev_burn_ms        = 30000         ; ... this long
+elev_vis_min        = 0.3           ; (5) a line through materials whose transparency product stays above this sees the monster
+elev_lie_h_k        = 0.45          ; (5) lying height share for elev_lie_hide species
+elev_join_dist      = 60            ; (7) farther from the enemy's ground point without an own sighting for 10 s: no siege (0 = off)
+elev_vis_soft       = 0.12          ; NLC siege pass 3 (docs/DESIGN_monster_siege_pass2.md 20): a line blocked only by foliage hides at this product; above it (up to elev_vis_min) the spot is foliage cover, used only when no solid one is found
+elev_peek_reach     = 8             ; (20) an edge peek uses points this close to the hidden spot
+elev_loss_window    = 120000        ; (20) a pack loss count is forgotten this long after its last loss
+elev_loss_radius    = 40            ; (20) monsters of the same class this close (and squad mates) count a death against the same enemy
+; elev_flee_losses: pack losses (squad mates and the same class nearby, in any state) before the siege is abandoned; default hunt_flee_losses
+; elev_flee_share: the threshold also scales with the pack: max(elev_flee_losses, round(share x pack size at the first loss)); default 0
 
 [monster_evasion]
 lunge_anomaly_commit        = 1.0 ; polish pass 9 (2026-11-11): chance a lunge (or a bloodsucker pounce) ignores the anomalies the monster has noticed past its target, so a sidestep sends it into one; the way to the target must be clear of them. Per monster section too (bloodsucker 0.5); 0 = never
@@ -299,6 +311,14 @@ impact_slow_window_ms= 500
 impact_slow_k       = 0.45            ; speed removed at the threshold (was 0.25 until 2026-11-12, docs/ANOMALY_DESIGN.md 4)
 impact_slow_k2      = 0.7             ; speed removed at twice the threshold (was 0.45)
 impact_slow_ms      = 1300            ; was 400
+supp_decay          = 0.35            ; NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md 10-11): suppression meter decay per second; species key supp_policy = cover, panic, ignore (none: log only)
+supp_hit            = 0.5             ; per hit by its enemy, plus 2 x the health share lost
+supp_near           = 0.25            ; per near miss
+supp_aim            = 0.15            ; per second aimed at
+supp_lock           = 0.3             ; per second under the crosshair
+supp_pack           = 0.4             ; a squad mate died within 20 m
+supp_threshold      = 0.6             ; suppressed at this
+statue_ms           = 1500            ; still this long after a hit by its enemy: the statue check logs and reacts
 impact_slow_hold    = 0.1             ; share of impact_slow_ms at full strength, the rest recovers linearly (engine default 0.75)
 ; NLC: mutant evasion (engine base_monster_evade.cpp; docs/DESIGN_monster_movement_under_fire.md).
 ; Every key except evade_debug_log can be overridden in a monster's own section.

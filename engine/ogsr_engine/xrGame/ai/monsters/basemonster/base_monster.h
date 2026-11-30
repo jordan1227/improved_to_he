@@ -724,7 +724,14 @@ public:
     void nlc_siege_on_noise(const CObject* who, int sound_type, const Fvector& position, float power);
     void nlc_siege_on_near_miss(const Fvector& origin);
     bool nlc_siege_on_bolt(const Fvector& position);
-    void nlc_siege_on_pack_loss();
+    // NLC siege pass 3: pack losses per enemy (any state, across siege restarts; squad mates and the same class nearby)
+    void nlc_pack_loss_notify(CObject* who);
+    bool nlc_pack_loss_counts(u16 enemy_id); // non-const: EnemyMan.get_enemy() has no const overload
+    void nlc_pack_loss_add(u16 enemy_id, u8 pack_n);
+    bool m_nlc_no_pack_loss{}; // a psy dog's phantom: its death is no pack loss (script phantoms: nlc_phantom())
+    // NLC siege pass 3: static line from `from` to `to` seen through materials by their transparency (the siege rule)
+    bool nlc_siege_see_through(const Fvector& from, const Fvector& to) const;
+    bool nlc_siege_soft_hold() const { return m_nlc_siege.active && m_nlc_siege.soft; }
 
     // a point on the ai-map reachable for this monster at or near `wanted` (also used by the controller)
     bool nlc_point_on_map(const Fvector& wanted, Fvector& pos, u32& node) const;
@@ -739,10 +746,18 @@ public:
     bool nlc_siege_perch_holding() const { return m_nlc_siege.active && m_nlc_siege.perch && m_nlc_siege.move == eNlcSiegeHold; }
     // NLC: leave the perch-strike spot: the siege picks a hidden point next (the species blocks the perch strike itself)
     void nlc_siege_perch_abandon();
-    // NLC: a species that can jump up at a perched enemy goes to strike_dist from its ground point instead of hiding
-    virtual bool nlc_siege_perch_strike(const CEntityAlive* enemy, float& strike_dist) { return false; }
+    // NLC: a species that can jump up at a perched enemy goes to strike_dist from its ground point instead of hiding.
+    // The base version (siege pass 2) serves every species with elev_jump = true, using its own jump_* keys.
+    virtual bool nlc_siege_perch_strike(const CEntityAlive* enemy, float& strike_dist);
     // NLC: shot at the perch-strike spot: the species stops using it for a while
-    virtual void nlc_siege_perch_shot() {}
+    virtual void nlc_siege_perch_shot();
+    // NLC siege pass 2: the siege for scripts: 0 none, 1 besieging, 2 watcher peeking, 3 perch strike, 4 fled
+    u8 nlc_siege_script_state() const;
+    u16 nlc_siege_enemy_id() const { return m_nlc_siege.active ? m_nlc_siege.enemy_id : u16(-1); }
+    // NLC siege pass 2: a stock run-away was requested (flee dead end, statue reaction): true once, then cleared
+    bool nlc_take_run_away();
+    // NLC siege pass 2: a dead-end flee hands over to the stock run-away; no siege meanwhile
+    bool nlc_siege_stock_flee() const { return Device.dwTimeGlobal < m_nlc_siege.stock_flee_until; }
     // NLC: a point the enemy cannot see the monster at although in its line of sight (a cloaked bloodsucker far enough)
     virtual bool nlc_siege_cloak_hidden(const Fvector& feet, const CEntityAlive* enemy) const { return false; }
     // NLC: CControlJump ignores velocity bounces this long after takeoff (0 = stock)
@@ -807,7 +822,46 @@ private:
         EAction gait{ACT_RUN};
         EAction rest{ACT_STAND_IDLE};
         bool pick_near_anchor{}; // ambush placement: the hidden point nearest the enemy's ground point wins (elev_pick_near_anchor)
+        // NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md)
+        u32 reach_latch{2000}; // the low-perch carve-out survives a flicker of the reason this long
+        u32 reach_block_ms{30000}; // a failed low perch is not attacked again while the enemy stays near it
+        float burn_radius{5.f}; // an exposed or shot spot blocks candidates this close ...
+        u32 burn_ms{30000}; // ... this long
+        float body_h{}, body_len{}, body_w{}; // body height, half length, half width (0 = measured from the bones)
+        float vis_min{0.3f}; // a ray whose material transparency stays above this sees the monster
+        bool lie_hide{}; // a spot hidden only lying down is accepted (held lying)
+        float lie_h_k{0.45f}; // lying height share
+        float join_dist{}; // farther from the enemy's ground point without an own sighting for 10 s: no siege (0 = off)
+        bool crowd{}; // elev_style = crowd: gather under the perch, no hiding, no retreat (zombies)
+        Fvector2 crowd_dist{1.5f, 5.f};
+        bool growl_idle{}; // the growl timer plays the idle sound (zombie moans)
+        bool jump{}; // jump up at a perched enemy (species jump_* keys)
+        float jump_min_h{0.6f};
+        float jump_max_h{};
+        float jump_min{2.f}, jump_max{7.f}; // 3D distance to the enemy's centre
+        float jump_angle{0.5f};
+        float jump_chance{1.f};
+        Fvector2 jump_cooldown{6000.f, 10000.f};
+        u32 jump_wait{10000}; // at the spot without a jump this long: give it up
+        u32 jump_block{20000};
+        // NLC siege pass 3 (docs/DESIGN_monster_siege_pass2.md 20)
+        float flee_share{}; // the flee threshold also scales with the pack: max(flee_losses, round(share x pack))
+        u32 loss_window{120000}; // a loss count is forgotten this long after its last loss
+        float loss_radius{40.f}; // monsters of the same class this close count a death as a pack loss
+        float peek_reach{8.f}; // a peek point lies this close to the hidden spot (the edge of its cover)
+        float vis_soft{0.12f}; // a ray blocked only by foliage hides when its product falls to this; else "soft" cover
     };
+
+    struct SNlcLoss
+    {
+        u16 enemy_id{u16(-1)};
+        u8 count{};
+        u8 pack_n{}; // losses + alive mates in range at the first loss
+        u32 last{};
+    };
+    SNlcLoss m_nlc_loss;
+    u32 nlc_flee_need() const;
+    bool nlc_pack_losses_over() const;
 
     struct SNlcSiege
     {
@@ -822,7 +876,20 @@ private:
         u32 elev_since{};
         u32 ground_since{};
         u32 reach_since{};
-        u32 reach_block_until{}; // low-perch attack given up: not again before this
+        u32 reach_block_until{}; // low-perch attack given up: not again before this ...
+        Fvector reach_block_pos{}; // ... while the enemy stays within 4 m of this point
+        u32 reach_last{}; // last frame the low-perch condition held (latch)
+        u32 third_start{}; // NLC pass 2: start of a suspension (logged once if the target did not switch)
+        u32 fled_until{}; // NLC pass 2: a re-begun siege against the same enemy starts fled
+        u32 stock_flee_until{}; // NLC pass 2: flee dead end: the stock run-away, no siege meanwhile
+        bool lie{}; // holding a spot hidden only lying down
+        u32 perch_since{}; // NLC pass 2: jump-up timers
+        u32 next_jump{};
+        u32 jump_block_until{};
+        u32 jump_log_next{};
+        u32 jumped_at{};
+        bool offmap_logged{};
+        u32 supp_next{};
         u32 toggles{};
         u32 toggle_time{};
         LPCSTR end_reason{};
@@ -844,7 +911,14 @@ private:
         u32 contact{};
         Fvector anchor{};
         u32 anchor_node{u32(-1)};
-        u32 pack_losses{};
+        bool soft{}; // NLC pass 3: holding a spot hidden only by foliage (kept for one hold)
+        // NLC pass 3: edge peek
+        Fvector peek_from{};
+        u32 peek_from_node{u32(-1)};
+        u32 peek_hold_start{};
+        u32 peek_aim_at{};
+        u32 peek_start{}; // burns made since then do not block the way back (the edge lies within burn_radius)
+        bool peek_lie{}, peek_soft{}; // the hidden spot's posture and tier, restored on the way back
         // movement
         ENlcSiegeMove move{eNlcSiegeNone};
         bool reselect{};
@@ -859,9 +933,35 @@ private:
         u32 next_watcher{};
         u32 next_near_miss{};
         u32 hit_seen{};
-        u32 burned[3]{u32(-1), u32(-1), u32(-1)};
+        struct SBurned
+        {
+            Fvector pos{};
+            u32 time{};
+        };
+        SBurned burned[4]{}; // NLC pass 2: exposed or shot spots (an area, not a node)
         u8 burned_next{};
     };
+
+    // NLC siege pass 2: body size from the bones (the visual box is the bind pose)
+    struct SNlcBody
+    {
+        float h{}, half_len{}, half_w{};
+        float hs[15]{}, ls[15]{}, ws[15]{}; // samples; the 80th percentile is kept (a rearing clip or a stray bone overshoots)
+        u32 next{};
+        u8 samples{};
+    };
+    SNlcBody m_nlc_body;
+    void nlc_body_measure();
+    void nlc_body_dims(float& h, float& half_len, float& half_w) const;
+    bool nlc_siege_burned(const Fvector& pt, u32 ignore_since = 0) const; // NLC pass 3: burns at or after ignore_since do not count
+    void nlc_siege_burn_at(const Fvector& pt);
+    bool nlc_siege_flee_ladder(LPCSTR why);
+    bool nlc_siege_radial_escape(LPCSTR why, bool need_hidden, ENlcSiegeMove kind);
+    void nlc_siege_try_jump(const CEntityAlive* enemy);
+    bool nlc_siege_pick_crowd(LPCSTR why);
+    bool nlc_siege_pick_peek(const CEntityAlive* enemy, LPCSTR why);
+    void nlc_siege_peek_return(LPCSTR why);
+    bool nlc_siege_peek_aimed(const CEntityAlive* enemy);
 
     void nlc_siege_load(LPCSTR section);
     void nlc_siege_track();
@@ -873,8 +973,10 @@ private:
     void nlc_siege_unlock();
     void nlc_siege_update_watcher();
     void nlc_siege_face(const Fvector& point);
-    // can the enemy see a monster standing at `feet` (head and both body ends; hidden only if all are blocked)
-    bool nlc_siege_visible(const Fvector& feet, const CEntityAlive* enemy) const;
+    // can the enemy see a monster standing (or lying) at `feet`: five rays from its eyes to the body top, both ends and
+    // both sides, seen through materials by their transparency; hidden only if all are blocked
+    // NLC pass 3: `tier` (optional) gets 0 hidden by solid cover, 1 hidden only by foliage, 2 visible
+    bool nlc_siege_visible(const Fvector& feet, const CEntityAlive* enemy, bool lying = false, u8* tier = nullptr) const;
     bool nlc_siege_in_ring(const Fvector& pos) const;
 
     SNlcSiegeParams m_nlc_siege_p;
@@ -949,7 +1051,42 @@ public:
     // bloodsucker: a cloaked monster keeps its sneak gait for an edge approach (TranslateActionToPathParams)
     virtual bool nlc_cloak_keeps_gait() { return false; }
 
+    // NLC siege pass 2: suppression (docs/DESIGN_monster_siege_pass2.md 11): hits, near misses, being aimed at and pack
+    // deaths fill a meter that decays; the species policy (supp_policy) says what a suppressed monster does
+    enum ENlcSuppPolicy : u8
+    {
+        eSuppNone, // no reaction (default)
+        eSuppCover, // break the line of sight
+        eSuppPanic, // stock run-away
+        eSuppIgnore, // never reacts (zombies), not even to the statue check
+    };
+    float nlc_supp();
+    void nlc_supp_add(float v, LPCSTR why);
+    bool nlc_supp_over();
+    u8 nlc_supp_policy() const { return m_nlc_evade_p.supp_policy; }
+    void nlc_supp_on_near_miss(); // nlc_stealth near_miss_process, monsters with an enemy
+    void nlc_supp_on_pack_death(const CBaseMonster* dead); // a squad mate died near it
+    // dogs: hit, near-missed or crosshair-locked by the enemy, or suppressed: the pack commits (squad home danger)
+    bool nlc_pack_commit_trigger();
+    // the species runs the group attack machine (blind dogs): the statue reaction commits the pack
+    virtual bool nlc_pack_hunter() const { return false; }
+
 private:
+    struct SNlcSupp
+    {
+        float value{};
+        u32 time{};
+        u32 log_next{};
+        // statue check: still after a hit by the enemy
+        u32 st_hit_seen{};
+        u32 st_hit_at{};
+        Fvector st_pos{};
+        u32 run_away_at{}; // nlc_take_run_away: a request, valid for 1.5 s
+        u32 no_decay_until{}; // the meter does not decay while aimed at or just near-missed
+    };
+    SNlcSupp m_nlc_supp;
+    void nlc_statue_update();
+
     struct SNlcEvadeParams
     {
         bool enabled{true};
@@ -993,6 +1130,16 @@ private:
         float side_guard_short{3.f};
         float run_attack_haste_k{1.f};
         float lunge_anomaly_commit{}; // chance a lunge / pounce ignores the noticed anomalies past its target (0 = never)
+        // NLC siege pass 2: suppression
+        u8 supp_policy{}; // ENlcSuppPolicy
+        float supp_decay{0.35f}; // per second
+        float supp_hit{0.5f}; // per hit by its enemy, plus 2 x the health share lost
+        float supp_near{0.25f};
+        float supp_aim{0.15f}; // per second aimed at
+        float supp_lock{0.3f}; // per second under the crosshair
+        float supp_pack{0.4f}; // a squad mate died within 20 m
+        float supp_threshold{0.6f};
+        u32 statue_ms{1500}; // still this long after a hit by its enemy: the statue check reacts
     };
 
     struct SNlcEvade

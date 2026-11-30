@@ -20,6 +20,7 @@ protected:
     u32 m_time_next_run_away;
     u32 m_time_start_check_behinder;
     u32 m_time_start_behinder;
+    u32 m_nlc_run_until{}; // NLC siege pass 2: a requested stock run-away (flee dead end, statue, panic policy)
 
 public:
     CStateMonsterAttack(_Object* obj);

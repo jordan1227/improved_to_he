@@ -281,6 +281,11 @@ public:
     // NLC: per-object monster ability factors (docs/ALIFE_TACTICS_DESIGN.md 8); false / -1 = no such ability
     bool nlc_ability_k(LPCSTR name, float k);
     float nlc_ability_get(LPCSTR name);
+    // NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md 13): 0 none, 1 besieging, 2 watcher peeking, 3 perch strike,
+    // 4 fled; the besieged enemy's id (65535 = none); a monster sound type once (the "sound" class enum)
+    u32 nlc_siege_state();
+    u32 nlc_siege_enemy();
+    void nlc_monster_sound(u32 type);
     void SetSection(LPCSTR section);
     void SetObjectName(LPCSTR name);
     void ReloadNextAmmo(u32 next_ammo_type);

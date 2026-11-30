@@ -12,6 +12,8 @@
 #include "../ai_monster_squad.h"
 #include "../ai_monster_squad_manager.h"
 #include "../control_manager.h"
+#include "../control_manager_custom.h"
+#include "../controlled_entity.h"
 #include "../control_movement_base.h"
 #include "../control_path_builder.h"
 #include "../monster_home.h"
@@ -21,6 +23,7 @@
 #include "../../../ai_space.h"
 #include "../../../ai_object_location.h"
 #include "../../../hudmanager.h"
+#include "../../../HudItem.h"
 #include "../../../inventory.h"
 #include "../../../level.h"
 #include "../../../movement_manager.h"
@@ -140,6 +143,31 @@ void CBaseMonster::nlc_evade_load(LPCSTR section)
     p.run_attack_haste_k = std::clamp(evade_f(section, "run_attack_haste_k", 1.f), 1.f, 2.f);
     p.lunge_anomaly_commit = std::clamp(evade_f(section, "lunge_anomaly_commit", 0.f), 0.f, 1.f);
 
+    // NLC siege pass 2: suppression (docs/DESIGN_monster_siege_pass2.md 11); the policy is per monster section only
+    {
+        LPCSTR pol = READ_IF_EXISTS(pSettings, r_string, section, "supp_policy", "none");
+        if (!xr_strcmp(pol, "cover"))
+            p.supp_policy = eSuppCover;
+        else if (!xr_strcmp(pol, "panic"))
+            p.supp_policy = eSuppPanic;
+        else if (!xr_strcmp(pol, "ignore"))
+            p.supp_policy = eSuppIgnore;
+        else
+        {
+            if (xr_strcmp(pol, "none"))
+                Msg("! [evade] [%s]: unknown supp_policy [%s], using none", section, pol);
+            p.supp_policy = eSuppNone;
+        }
+    }
+    p.supp_decay = std::clamp(evade_f(section, "supp_decay", 0.35f), 0.01f, 5.f);
+    p.supp_hit = std::clamp(evade_f(section, "supp_hit", 0.5f), 0.f, 2.f);
+    p.supp_near = std::clamp(evade_f(section, "supp_near", 0.25f), 0.f, 2.f);
+    p.supp_aim = std::clamp(evade_f(section, "supp_aim", 0.15f), 0.f, 2.f);
+    p.supp_lock = std::clamp(evade_f(section, "supp_lock", 0.3f), 0.f, 2.f);
+    p.supp_pack = std::clamp(evade_f(section, "supp_pack", 0.4f), 0.f, 2.f);
+    p.supp_threshold = std::clamp(evade_f(section, "supp_threshold", 0.6f), 0.05f, 2.f);
+    p.statue_ms = u32(std::clamp(evade_f(section, "statue_ms", 1500.f), 500.f, 10000.f));
+
     s_nlc_evade_debug = !!READ_IF_EXISTS(pSettings, r_bool, EVADE_SECTION, "evade_debug_log", false);
     s_nlc_wound_floor = std::clamp(READ_IF_EXISTS(pSettings, r_float, EVADE_SECTION, "monster_wound_floor", 0.f), 0.f, 1.f);
 }
@@ -245,6 +273,9 @@ u8 CBaseMonster::nlc_threat()
                 dir.div(range);
                 collide::rq_result R;
                 clear = !Level().ObjectSpace.RayPick(eye, dir, range, collide::rqtStatic, R, this);
+                // NLC siege pass 3: a monster holding foliage cover is seen through the leaves (RayPick stops at any face)
+                if (!clear && nlc_siege_soft_hold())
+                    clear = nlc_siege_see_through(eye, c);
             }
             if (clear)
             {
@@ -664,8 +695,165 @@ void CBaseMonster::nlc_zz_on_fire()
 // B5: lateral sampler (diagnostics)
 //////////////////////////////////////////////////////////////////////////
 
+//////////////////////////////////////////////////////////////////////////
+// NLC siege pass 2: suppression, the statue check, the pack commit (docs/DESIGN_monster_siege_pass2.md 10, 11, 14)
+//////////////////////////////////////////////////////////////////////////
+
+float CBaseMonster::nlc_supp()
+{
+    SNlcSupp& s = m_nlc_supp;
+    const u32 now = Device.dwTimeGlobal;
+    // no decay while aimed at or right after a near miss (the decay outran the aim input: the meter never rose)
+    if (now < s.no_decay_until)
+        s.time = now;
+    else if (s.value > 0.f && now > s.time)
+    {
+        s.value = std::max(s.value - m_nlc_evade_p.supp_decay * float(now - s.time) / 1000.f, 0.f);
+        s.time = now;
+    }
+    return s.value;
+}
+
+void CBaseMonster::nlc_supp_add(float v, LPCSTR why)
+{
+    if (v <= 0.f || m_nlc_evade_p.supp_policy == eSuppNone || m_nlc_evade_p.supp_policy == eSuppIgnore || !g_Alive())
+        return;
+    SNlcSupp& s = m_nlc_supp;
+    const float before = nlc_supp();
+    s.value = std::min(before + v, 2.f);
+    s.time = Device.dwTimeGlobal;
+    const float th = m_nlc_evade_p.supp_threshold;
+    if (before < th && s.value >= th)
+        EVADE_LOG("~ [supp] [%s]: suppressed (%.2f, %s)", cName().c_str(), s.value, why);
+}
+
+bool CBaseMonster::nlc_supp_over()
+{
+    const u8 pol = m_nlc_evade_p.supp_policy;
+    return pol != eSuppNone && pol != eSuppIgnore && nlc_supp() >= m_nlc_evade_p.supp_threshold;
+}
+
+void CBaseMonster::nlc_supp_on_near_miss()
+{
+    m_nlc_supp.no_decay_until = std::max(m_nlc_supp.no_decay_until, Device.dwTimeGlobal + 2000);
+    nlc_supp_add(m_nlc_evade_p.supp_near, "near miss");
+}
+
+void CBaseMonster::nlc_supp_on_pack_death(const CBaseMonster* dead)
+{
+    if (dead && dead->Position().distance_to(Position()) < 20.f)
+        nlc_supp_add(m_nlc_evade_p.supp_pack, "pack death");
+}
+
+// hit, near-missed (suppression), crosshair-locked by the enemy, or the actor reloading within 20 m
+bool CBaseMonster::nlc_pack_commit_trigger()
+{
+    const CEntityAlive* enemy = EnemyMan.get_enemy();
+    if (!enemy)
+        return false;
+    const u32 now = Device.dwTimeGlobal;
+    LPCSTR why = nullptr;
+    if (HitMemory.get_last_hit_object() == enemy && now < HitMemory.get_last_hit_time() + 1000)
+        why = "hit";
+    else if (nlc_supp_over())
+        why = "suppressed";
+    else if (nlc_threat() & eThreatLocked)
+        why = "aimed at";
+    else if (enemy == Actor() && Position().distance_to(enemy->Position()) < 20.f)
+    {
+        if (const CHudItem* hi = smart_cast<const CHudItem*>(Actor()->inventory().ActiveItem()))
+            if (hi->GetState() == CHUDState::eReload)
+                why = "reloading";
+    }
+    if (why && now >= m_nlc_supp.log_next)
+    {
+        m_nlc_supp.log_next = now + 3000;
+        EVADE_LOG("~ [probe] [%s]: pack commits (%s)", cName().c_str(), why);
+    }
+    return why != nullptr;
+}
+
+// a monster that stays put after a hit by its enemy (not biting, not jumping, not under control): logged, and the
+// species policy moves it (siege: leave the spot; else the stock run-away; a dog pack commits)
+void CBaseMonster::nlc_statue_update()
+{
+    SNlcSupp& s = m_nlc_supp;
+    const CEntityAlive* enemy = EnemyMan.get_enemy();
+    if (!enemy || !g_Alive())
+    {
+        s.st_hit_at = 0;
+        return;
+    }
+    const u32 now = Device.dwTimeGlobal;
+
+    // aimed at: suppression builds up while the crosshair stays on it (the threat test runs at 200 ms)
+    if (m_nlc_evade_p.supp_policy != eSuppNone && m_nlc_evade_p.supp_policy != eSuppIgnore && smart_cast<const CActor*>(enemy))
+    {
+        const u8 t = nlc_threat();
+        const float dt = std::min(Device.fTimeDelta, 0.1f);
+        if (t & (eThreatLocked | eThreatAimed))
+            m_nlc_supp.no_decay_until = std::max(m_nlc_supp.no_decay_until, now + 300);
+        if (t & eThreatLocked)
+            nlc_supp_add(m_nlc_evade_p.supp_lock * dt, "crosshair");
+        else if (t & eThreatAimed)
+            nlc_supp_add(m_nlc_evade_p.supp_aim * dt, "aimed at");
+    }
+
+    const u32 hit_t = HitMemory.get_last_hit_time();
+    if (hit_t > s.st_hit_seen)
+    {
+        s.st_hit_seen = hit_t;
+        if (HitMemory.get_last_hit_object() == enemy && now < hit_t + 1000)
+        {
+            s.st_hit_at = hit_t;
+            s.st_pos = Position();
+        }
+    }
+    if (!s.st_hit_at)
+        return;
+    if (Position().distance_to_xz(s.st_pos) > 0.5f)
+    {
+        s.st_hit_at = 0; // it moved
+        return;
+    }
+    if (now < s.st_hit_at + m_nlc_evade_p.statue_ms)
+        return;
+    s.st_hit_at = 0;
+    // standing still is right while it bites, jumps or is driven by something else
+    if (now < MeleeChecker.last_attempt_time() + 2500 || com_man().is_jumping() || (m_controlled && m_controlled->is_under_control()) || GetScriptControl())
+        return;
+    // species without a policy (burer casting, controller, giant, bloodsucker tactics) only get the log line
+    const u8 pol = m_nlc_evade_p.supp_policy;
+    if (pol == eSuppIgnore)
+        return;
+    LPCSTR react = "log only (no supp_policy)";
+    if (pol != eSuppNone)
+    {
+        if (nlc_siege_active())
+        {
+            nlc_siege_burn_at(Position());
+            m_nlc_siege.reselect = true;
+            react = "siege: leave the spot";
+        }
+        else if (CMonsterSquad* squad = nlc_pack_hunter() ? monster_squad().get_squad(this) : nullptr)
+        {
+            squad->set_home_in_danger();
+            react = "pack commits";
+        }
+        else
+        {
+            s.run_away_at = now;
+            react = "run away";
+        }
+    }
+    EVADE_LOG("~ [statue] [%s]: still %.1f s after a hit by [%s], state %s, siege %u: %s", cName().c_str(), float(m_nlc_evade_p.statue_ms) / 1000.f, enemy->cName().c_str(),
+        StateMan ? make_xrstr(StateMan->get_state_type()).c_str() : "?", nlc_siege_script_state(), react);
+}
+
 void CBaseMonster::nlc_evade_update()
 {
+    nlc_statue_update(); // NLC siege pass 2
+
     if (!s_nlc_evade_debug || !nlc_side_guard_on())
         return;
 

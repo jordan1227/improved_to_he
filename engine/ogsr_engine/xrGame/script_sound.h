@@ -47,6 +47,12 @@ public:
     IC const float GetMaxDistance() const;
     IC const float GetVolume() const;
     IC bool IsPlaying() const;
+    // NLC siege pass 4: echo strength on the outdoor echo slot (0 = none; 1 = like a gunshot); before or after play
+    void SetEchoK(float k)
+    {
+        if (m_sound._p)
+            m_sound._p->nlc_echo_k = k < 0.f ? 0.f : (k > 3.f ? 3.f : k);
+    }
 
     DECLARE_SCRIPT_REGISTER_FUNCTION
 };

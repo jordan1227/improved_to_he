@@ -5,6 +5,39 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.252 (2026-12-01)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `48B5553F3575897D8F8083FCDED6992B4D8C1D5512B11982CEC1309307B9B8DC` (archived with its PDB in `nlc_tools/builds/20261201_000534_48b5553f`).
+- **Status:** runtime pending. Built on `nlc-3.589.251`. Design: `docs/DESIGN_monster_siege_pass2.md` section 22 (siege pass 4).
+- **Sound:** `sound_object:nlc_echo(k)` (Lua): per-sound echo strength on the outdoor echo slot (`ref_sound_data::nlc_echo_k`, used in `SoundRender_TargetA.cpp`; stock loud sounds keep k = 1). Does not mark the sound as loud for occlusion.
+- **Required game data:** `bind_monster.script` (2026-12-01: chorus power by difficulty and distance, chorus/pulse/flush weapon drops with cooldowns, pseudodog pulse on difficulty 0, echo on the chorus and pseudodog psy sounds). Older exes run the script without the echo.
+
+## nlc-3.589.251 (2026-11-30)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `BFFA69E2F9B5AF63EF18033BFB908367C3833A924DBE212E96C34C3923379E86` (archived with its PDB in `nlc_tools/builds/20261130_224717_bffa69e2`).
+- **Status:** runtime pending. Built on `nlc-3.589.250`. Design: `docs/DESIGN_monster_siege_pass2.md` sections 20-21 (siege pass 3).
+- **Pack losses per enemy:** kept across siege restarts (`elev_loss_window`), counted by squad mates and the same class within `elev_loss_radius`, killer attribution, phantoms excluded; flee threshold `max(elev_flee_losses, round(elev_flee_share x pack))`; panic sound at the break.
+- **Edge peek:** local sampler within `elev_peek_reach` (off the enemy's view first), stops at the first visible position, ends on a sighting, at `elev_peek_time`, or 0.3-0.6 s after being aimed at; runs back to its locked spot with its posture.
+- **Cover tiers:** solid vs foliage-only rays (`elev_vis_soft`); foliage spots only when no solid or lying spot exists on the phase ring, held once; a monster in foliage is seen through the leaves by the threat test.
+- **Low perch / jump-up:** "up with the enemy" needs the monster itself up or in the air; "reengage close" needs 0.5 s not elevated and names its cause; ends after a perch strike or a jump do not count as bait.
+- **Other:** hidden spots are reached exactly; retreat/flee cover points no farther than the ring and on the monster's side; a zombie's fake death no longer ends the siege.
+- **Required game data:** `game_relations.ltx`, `m_dog/m_boar/m_flesh.ltx`, `bind_monster.script` (2026-11-30, chorus howls and dog aura grace).
+
+## nlc-3.589.250 (2026-11-30)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `C211AC1C5B793B6141D77E384E15C4ECA2DCB1447F9D035C6E1B141C881D55C3` (archived with its PDB in `nlc_tools/builds/20261130_173222_c211ac1c`).
+- **Status:** runtime pending. Built on `nlc-3.589.249`. Design: `docs/DESIGN_monster_siege_pass2.md` (section 19 = what shipped).
+- **Siege fixes** (`base_monster_siege.cpp`): flee ladder (flee ring, retreat ring, straight away, then one stock run-away with the siege off and not owning the elevation); a fled monster reacts to hits and to exposure; low-perch latch (2 s) and per-perch block; burned areas (5 m, 30 s) instead of nodes; third-party suspension only re-weights the target (the siege goes on), proximity rule skips monsters; join distance for a first start (`elev_join_dist`); rejection counts in "no point" lines.
+- **Hidden test v2:** five rays to a body measured from the bones (80th percentile), seen through materials by `fVisTransparencyFactor` (`elev_vis_min`); lying spots for `elev_lie_hide` species.
+- **New siege styles:** `elev_style = crowd` (zombies gather under the perch, moan with `elev_growl_idle`); jump-up for `elev_jump` species from a perch-strike spot with their own `jump_*` keys (snorks now besiege); a monster that lands next to the player leaves the siege for the stock melee.
+- **Suppression and statue check** (`base_monster_evade.cpp`): meter from hits, near misses, aim and pack deaths (`supp_*`, species `supp_policy` cover / panic / ignore); `[statue]` log for a monster still 1.5 s after a hit, with the policy's reaction.
+- **Blind dogs** (`group_state_attack_inline.h`, `dog_state_manager.cpp`, `ai_monster_squad.h`): free-roaming packs probe a quiet player one dog at a time (squad token); hit, suppression, crosshair lock or a reload within 20 m commit the pack.
+- **Lua:** `nlc_siege_state()`, `nlc_siege_enemy()`, `nlc_monster_sound(type)` on game objects.
+- **Required game data:** `game_relations.ltx`, `m_dog/m_pseudodog/m_boar/m_flesh/m_zombie/m_cat/m_snork/m_tushkano/m_rat.ltx`, `bind_monster.script` (2026-11-30). The script checks for the new exports; the configs need this exe for the new keys.
+
 ## nlc-3.589.249 (2026-11-30)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

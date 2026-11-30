@@ -382,6 +382,9 @@ void CBaseMonster::shedule_Update(u32 dt)
 
 void CBaseMonster::Die(CObject* who)
 {
+    // NLC siege pass 3: pack losses per enemy (before the finalize ends the siege and the enemy is still known)
+    nlc_pack_loss_notify(who);
+
     if (StateMan)
         StateMan->critical_finalize();
 
@@ -403,7 +406,7 @@ void CBaseMonster::Die(CObject* who)
     else
         sound().play(MonsterSound::eMonsterSoundDie);
 
-    // NLC: besieging squad mates count the loss (siege exit after flee_losses)
+    // NLC: squad mates under fire feel the loss (suppression); NLC pass 3: the siege loss count is in nlc_pack_loss_notify
     if (CMonsterSquad* squad = monster_squad().get_squad(this))
     {
         xr_vector<CEntity*> mates;
@@ -412,7 +415,7 @@ void CBaseMonster::Die(CObject* who)
         {
             CBaseMonster* mate = smart_cast<CBaseMonster*>(e);
             if (mate && mate != this && mate->g_Alive() && !mate->getDestroy())
-                mate->nlc_siege_on_pack_loss();
+                mate->nlc_supp_on_pack_death(this); // NLC siege pass 2
         }
     }
 
@@ -476,6 +479,8 @@ void CBaseMonster::Hit(SHit* pHDS)
         {
             nlc_on_health_lost(HDS.who, lost);
             nlc_impact_hit(lost); // NLC: impact slow
+            if (HDS.who == EnemyMan.get_enemy()) // NLC siege pass 2: suppression
+                nlc_supp_add(m_nlc_evade_p.supp_hit + 2.f * lost, "hit");
         }
     }
 }

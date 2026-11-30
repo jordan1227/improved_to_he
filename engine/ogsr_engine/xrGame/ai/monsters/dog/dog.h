@@ -24,6 +24,7 @@ public:
     virtual bool ability_can_drag() { return true; }
     virtual u32 get_attack_rebuild_time();
     virtual bool can_use_agressive_jump(const CObject*);
+    virtual bool nlc_pack_hunter() const { return true; } // NLC siege pass 2: group attack machine
 
 public:
     void set_current_animation(u32 curr_anim = -1);

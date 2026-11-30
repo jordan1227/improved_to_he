@@ -118,8 +118,10 @@ void CSoundRender_TargetA::nlc_fill_efx(CSoundRender_Core* core)
     }
     else if (!E->owner_data || !E->owner_data->g_object || E->owner_data->s_type == st_Music)
         room_gain = 0.f; // rain, music, UI: not in the room (the actor's own 2D sounds keep the send)
-    if (E->nlc_loud && core->efx_slot_echo() && core->efx_sends >= 2)
-        echo_gain = (1.f - E->nlc_src_enc) * (1.f - 0.5f * core->nlc_enc) * core->nlc_cfg.echo_gain * psSoundOutdoorEcho * occ_echo;
+    // NLC siege pass 4: a script-set echo strength (the psy chorus howls, the pseudodog psy sound) also sends to the echo
+    const float echo_k = E->owner_data && E->owner_data->nlc_echo_k > 0.f ? E->owner_data->nlc_echo_k : (E->nlc_loud ? 1.f : 0.f);
+    if (echo_k > 0.f && core->efx_slot_echo() && core->efx_sends >= 2)
+        echo_gain = (1.f - E->nlc_src_enc) * (1.f - 0.5f * core->nlc_enc) * core->nlc_cfg.echo_gain * psSoundOutdoorEcho * occ_echo * echo_k;
     if (!E->nlc_lf_exempt)
     {
         // listener filter (gas mask): everything that reaches the ears from outside, dry and reverberant alike

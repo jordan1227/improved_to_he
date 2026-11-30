@@ -196,6 +196,12 @@ public:
     bool home_in_danger() { return Device.dwTimeGlobal < m_home_danger_end_tick; }
     void set_home_in_danger() { m_home_danger_end_tick = Device.dwTimeGlobal + m_home_danger_mode_time; }
 
+    // NLC siege pass 2: the probe token of a free-roaming pack (one dog darts in at a time, docs/DESIGN_monster_siege_pass2.md 14)
+    u16 m_nlc_prober{u16(-1)};
+    u16 m_nlc_last_prober{u16(-1)};
+    u32 m_nlc_probe_claimed{};
+    u32 m_nlc_probe_next{};
+
 private:
     // danger mode is turns on when monsters hear dangerous sound or get a hit
     // danger mode turns off after m_danger_mode_time miliseconds

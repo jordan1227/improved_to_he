@@ -13,6 +13,7 @@
 #include "group_state_attack_run.h"
 #include "../../../entity_alive.h"
 #include "../../../actor.h"
+#include "../../../level.h" // NLC siege pass 2: probe token holder lookup
 
 #define TEMPLATE_SPECIALIZATION template <typename _Object>
 
@@ -75,6 +76,9 @@ void CStateGroupAttackAbstract::initialize()
     m_time_start_check_behinder = 0;
     m_time_start_behinder = 0;
     m_delta_distance = Random.randF(0, 3);
+    m_nlc_run_until = 0;
+    m_nlc_probe_start = 0;
+    m_nlc_probe_back_until = 0;
 }
 
 //#define FIND_ENEMY_DELAY	12000
@@ -83,6 +87,12 @@ TEMPLATE_SPECIALIZATION
 void CStateGroupAttackAbstract::finalize()
 {
     inherited::finalize();
+    // NLC siege pass 2: hand the probe token back
+    if (m_nlc_probe_start)
+        if (CMonsterSquad* squad = monster_squad().get_squad(object))
+            if (squad->m_nlc_prober == object->ID())
+                squad->m_nlc_prober = u16(-1);
+    m_nlc_probe_start = 0;
     CEntityAlive* enemy = const_cast<CEntityAlive*>(m_enemy);
     enemy->is_agresive(false);
     object->EnemyMan.script_enemy();
@@ -92,6 +102,12 @@ TEMPLATE_SPECIALIZATION
 void CStateGroupAttackAbstract::critical_finalize()
 {
     inherited::critical_finalize();
+    // NLC siege pass 2: hand the probe token back
+    if (m_nlc_probe_start)
+        if (CMonsterSquad* squad = monster_squad().get_squad(object))
+            if (squad->m_nlc_prober == object->ID())
+                squad->m_nlc_prober = u16(-1);
+    m_nlc_probe_start = 0;
 
     if (m_enemy && !m_enemy->g_Alive())
     {
@@ -149,7 +165,9 @@ void CStateGroupAttackAbstract::execute()
 
         if (enemy_at_max_home)
         {
-            if (object->Position().distance_to(enemy_pos) <= 6.f)
+            // NLC siege pass 2: not for the probing dog (it would commit the whole pack the moment it closes in)
+            const CMonsterSquad* nlc_sq = monster_squad().get_squad(object);
+            if (object->Position().distance_to(enemy_pos) <= 6.f && !(nlc_sq && nlc_sq->m_nlc_prober == object->ID()))
             {
                 aggressive = true;
             }
@@ -161,6 +179,11 @@ void CStateGroupAttackAbstract::execute()
     }
 
     CMonsterSquad* squad = monster_squad().get_squad(object);
+
+    // NLC siege pass 2: hit, near-missed, crosshair-locked or suppressed by the enemy, or the actor reloading close by:
+    // the pack commits (stock: only a heard gunshot or 6 m did; a shot with a suppressor never did)
+    if (object->nlc_pack_commit_trigger())
+        aggressive = true;
 
     // now, if found reasons to be aggressive, mark home to be in danger
     if (aggressive)
@@ -177,9 +200,35 @@ void CStateGroupAttackAbstract::execute()
         aggressive = true;
     }
 
+    // NLC siege pass 2: a requested run-away (flee dead end, statue check)
+    const u32 nlc_now = Device.dwTimeGlobal;
+    if (m_nlc_run_until && prev_substate == eStateAttack_RunAway && get_state(eStateAttack_RunAway)->check_completion())
+        m_nlc_run_until = 0;
+    // a new run only after another substate ran (a completed RunAway re-selected does not start again)
+    if (!m_nlc_run_until && prev_substate != eStateAttack_RunAway && object->nlc_take_run_away())
+        m_nlc_run_until = nlc_now + 5000;
+    // NLC siege pass 2: a free-roaming pack (no lair) probes a quiet enemy one dog at a time instead of the stock
+    // stand-off (dogs stood facing the player in the open); a lair pack keeps the stock threat display
+    bool nlc_probing = false;
+    if (squad && !aggressive && !object->Home->has_home() && !object->nlc_siege_wanted() && nlc_now >= m_nlc_run_until)
+        nlc_probing = nlc_probe_update(squad, enemy);
+    else if (m_nlc_probe_start && squad)
+    {
+        if (squad->m_nlc_prober == object->ID())
+            squad->m_nlc_prober = u16(-1);
+        m_nlc_probe_start = 0;
+    }
+    if (m_nlc_probe_back_until && prev_substate == eStateAttack_RunAway && get_state(eStateAttack_RunAway)->check_completion())
+        m_nlc_probe_back_until = 0; // out of sight already: back to the fan
+    const bool nlc_back = !aggressive && nlc_now < m_nlc_probe_back_until;
+
     if (object->nlc_siege_wanted()) // NLC: elevated enemy
     {
         select_state(eStateAttack_Siege);
+    }
+    else if (nlc_now < m_nlc_run_until) // NLC siege pass 2
+    {
+        select_state(eStateAttack_RunAway);
     }
     else if (check_home_point())
     {
@@ -229,7 +278,7 @@ void CStateGroupAttackAbstract::execute()
         }
         else
         {
-            if (aggressive)
+            if (aggressive || nlc_probing) // NLC siege pass 2: the prober darts in like an aggressive dog
             {
                 if (object->get_custom_anim_state())
                 {
@@ -237,6 +286,15 @@ void CStateGroupAttackAbstract::execute()
                 }
 
                 select_state(can_attack_on_move ? eStateAttack_Attack_On_Run : eStateAttack_Run);
+            }
+            else if (nlc_back) // NLC siege pass 2: a finished probe runs back out of sight
+            {
+                if (object->get_custom_anim_state())
+                {
+                    object->anim_end_reinit();
+                }
+
+                select_state(eStateAttack_RunAway);
             }
             else
             {
@@ -564,6 +622,57 @@ void CStateGroupAttackAbstract::remove_links(CObject* object)
     {
         m_enemy = 0;
     }
+}
+
+// NLC siege pass 2: the probe loop of a free-roaming pack. One dog at a time holds the squad token and darts in (the
+// aggressive run, the melee when close); it ends after a bite attempt, a hit by the enemy, or 7 s, runs back out of
+// sight for 4 s, and the token goes to another dog after 2-5 s (at once after a hit). The others keep the stock fan
+// around the enemy. A stale token (holder dead, gone, or holding it over 9 s) is taken over.
+TEMPLATE_SPECIALIZATION
+bool CStateGroupAttackAbstract::nlc_probe_update(CMonsterSquad* squad, const CEntityAlive* enemy)
+{
+    const u32 now = Device.dwTimeGlobal;
+    const u16 me = object->ID();
+    if (m_nlc_probe_start)
+    {
+        const u32 bite = object->MeleeChecker.last_attempt_time();
+        const bool bit = bite > m_nlc_probe_start && now > bite + 600;
+        const bool shot = object->HitMemory.get_last_hit_time() > m_nlc_probe_start && object->HitMemory.get_last_hit_object() == enemy;
+        const bool late = now > m_nlc_probe_start + 7000;
+        if (!(bit || shot || late || squad->m_nlc_prober != me))
+            return true;
+        if (squad->m_nlc_prober == me)
+        {
+            squad->m_nlc_prober = u16(-1);
+            squad->m_nlc_probe_next = now + (shot ? 300 : u32(::Random.randI(2000, 5000)));
+        }
+        if (CBaseMonster::nlc_evade_debug())
+            Msg("~ [probe] [%s]: probe over (%s) after %.1f s, back out", object->cName().c_str(), bit ? "bite" : (shot ? "shot" : (late ? "timeout" : "token lost")),
+                float(now - m_nlc_probe_start) / 1000.f);
+        m_nlc_probe_start = 0;
+        m_nlc_probe_back_until = now + 4000;
+        return false;
+    }
+
+    if (now < m_nlc_probe_back_until || now < squad->m_nlc_probe_next)
+        return false;
+    if (squad->m_nlc_prober != u16(-1))
+    {
+        const CBaseMonster* holder = smart_cast<const CBaseMonster*>(Level().Objects.net_Find(squad->m_nlc_prober));
+        if (holder && holder->g_Alive() && !holder->getDestroy() && now < squad->m_nlc_probe_claimed + 9000)
+            return false;
+        squad->m_nlc_prober = u16(-1); // stale
+    }
+    // rotate: the last prober waits for another dog when there is one
+    if (squad->m_nlc_last_prober == me && squad->squad_alife_count() > 1 && now < squad->m_nlc_probe_next + 3000)
+        return false;
+    squad->m_nlc_prober = me;
+    squad->m_nlc_last_prober = me;
+    squad->m_nlc_probe_claimed = now;
+    m_nlc_probe_start = now;
+    if (CBaseMonster::nlc_evade_debug())
+        Msg("~ [probe] [%s]: darts in at [%s] (%.1f m)", object->cName().c_str(), enemy->cName().c_str(), object->Position().distance_to(enemy->Position()));
+    return true;
 }
 
 #undef TEMPLATE_SPECIALIZATION

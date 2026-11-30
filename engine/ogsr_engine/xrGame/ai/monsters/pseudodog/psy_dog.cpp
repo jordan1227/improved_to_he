@@ -168,7 +168,7 @@ u8 CPsyDog::get_phantoms_count() { return u8(m_storage.size()); }
 //////////////////////////////////////////////////////////////////////////
 // Phantom Psy Dog
 //////////////////////////////////////////////////////////////////////////
-CPsyDogPhantom::CPsyDogPhantom() {}
+CPsyDogPhantom::CPsyDogPhantom() { m_nlc_no_pack_loss = true; } // NLC siege pass 3: a phantom pop is no pack loss
 CPsyDogPhantom::~CPsyDogPhantom() {}
 
 BOOL CPsyDogPhantom::net_Spawn(CSE_Abstract* dc)

@@ -57,7 +57,8 @@ void CStateManagerDog::execute()
             if (object->Home->at_min_home(enemy_pos))
                 squad->set_home_in_danger();
 
-            if (object->Position().distance_to(enemy_pos) < detail::dog::atack_decision_maxdist)
+            // NLC siege pass 2: the probing dog (squad token) closes in on its own; it does not commit the pack at 6 m
+            if (object->Position().distance_to(enemy_pos) < detail::dog::atack_decision_maxdist && squad->m_nlc_prober != object->ID())
                 squad->set_home_in_danger();
 
             if (squad->home_in_danger())
@@ -68,7 +69,7 @@ void CStateManagerDog::execute()
             atack = true;
 
         // NLC: a siege keeps the pack in the attack state (silent waiting lets the 8 s home danger expire)
-        if (object->nlc_siege_active() || object->nlc_siege_wanted())
+        if (object->nlc_siege_active() || object->nlc_siege_wanted() || object->nlc_siege_stock_flee()) // NLC pass 2: and its stock run-away
             atack = true;
     }
 

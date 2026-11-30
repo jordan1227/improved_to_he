@@ -48,5 +48,6 @@ void CScriptSound::script_register(lua_State* L)
                   .def("playing", &CScriptSound::IsPlaying)
                   .def("length", &CScriptSound::Length)
                   .def("set_start_time", &CScriptSound::SetTime)
+                  .def("nlc_echo", &CScriptSound::SetEchoK) // NLC siege pass 4
     )];
 }

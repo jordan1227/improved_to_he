@@ -167,6 +167,9 @@ public:
 
     u32 dwBytesTotal;
     float fTimeTotal;
+    // NLC siege pass 4: script echo strength on the outdoor echo slot (sound_object:nlc_echo(k)); 0 = only the stock
+    // loud sounds (shooting, explosions) get the echo, at strength 1
+    float nlc_echo_k{};
 
 public:
     ref_sound_data();
