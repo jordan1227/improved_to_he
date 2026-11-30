@@ -5,6 +5,17 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.249 (2026-11-30)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `DF91A8CBD9B3FBF54F00C12673436E78B4C3FF016B199C9B8F73A08BFB37A7DC` (archived with its PDB in `nlc_tools/builds/20261130_134429_df91a8cb`).
+- **Status:** runtime pending. Built on `nlc-3.589.248`. Design: `docs/COMBAT_FIXES_BATCH_DESIGN.md` A-D.
+- **Stalled stagger crash** (`stalker_animation_global.cpp`, `ai_stalker.h`, `ai_stalker_fire.cpp`): `global_critical_hit()` dereferenced a null weapon when a stagger outlived its clip (script animation, panic run) and the stalker held no firearm (access violation, 30.11.26 log). It now ends the stagger through the new public `CAI_Stalker::nlc_end_stalled_critical_hit(reason)` (wraps `remove_critical_hit`, logs `~ [nlc_stagger] <name>: stalled stagger ended (<reason>)`) and returns no clip; the same for a weapon whose slot has no critical-hit animation.
+- **Limp in combat** (`stalker_animation_legs.cpp`): `legs_state()` keeps the normal legs set in the danger and panic mental states (the `dmg_norm_` legs clips turned the pelvis and spine, so the gun pointed off the head line the bullets use). `nlc_limp_speed_k()` follows the wound (standing, legs bit, `nlc_limp()`), not the clip, so the slower pace stays in combat. Default `[nlc_limp] speed_run` 0.6 (was 0.7), `speed_walk` 0.75 (was 0.85).
+- **Static wallmark queue race** (`WallmarksEngine.h/.cpp`): `AddStaticWallmark` (main thread, physics) pushes under a new `queue_lock`; `add_static_wallmarks_async` (second thread) swaps the queue into `static_items_building` under it before building. A mark added during the build is no longer lost or written into a vector being read.
+- **Blood pool first-stamp hitch** (`fl_hook.cpp/.h`, `Level_load.cpp`): `fl_hook::bp_prewarm()` builds the 24-texture pool arrays at the end of `CLevel::Load_GameSpecific_After()` (once per process, logs `~ [bpm] pool arrays built at level load in N ms`) instead of inside the first `bpm` Lua tick (30-70 ms).
+- **Required game data:** none (`sivol_tactics.script` only has a comment change).
+
 ## nlc-3.589.248 (2026-11-30)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

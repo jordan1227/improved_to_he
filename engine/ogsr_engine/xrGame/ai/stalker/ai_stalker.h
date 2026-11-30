@@ -669,6 +669,8 @@ private:
 public:
     bool critically_wounded();
     IC const CRITICAL_WOUND_WEIGHTS& critical_wound_weights() const;
+    // NLC: ends a stagger whose clip can no longer be chosen (no firearm in hand); docs/COMBAT_FIXES_BATCH_DESIGN.md A
+    void nlc_end_stalled_critical_hit(LPCSTR reason);
 
 private:
     bool can_cry_enemy_is_wounded() const;

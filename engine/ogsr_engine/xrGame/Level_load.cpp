@@ -12,6 +12,7 @@
 #include "level_sounds.h"
 #include "GamePersistent.h"
 #include "level_graph.h"
+#include "fl_hook.h"
 
 // NLC: height fog base of the level ( docs/FOG_DESIGN.md ): [ssfx_fog_levels] <level> = <world Y> in
 // config\environment\ssfx_fog_levels.ltx, otherwise the median height of the AI nodes ( the walkable ground ).
@@ -171,6 +172,7 @@ BOOL CLevel::Load_GameSpecific_After()
     g_pGamePersistent->Environment().wetness_reset_window = Device.fTimeGlobal + 120.f;
 
     nlc_fog_level_base(name()); // NLC: height fog base, camera sky rays
+    fl_hook::bp_prewarm(); // NLC: blood pool wallmark shaders now, not in the first stamp (docs/COMBAT_FIXES_BATCH_DESIGN.md D)
 
     return TRUE;
 }

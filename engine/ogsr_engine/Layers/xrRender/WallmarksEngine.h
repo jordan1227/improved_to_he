@@ -57,7 +57,11 @@ private:
     CDB::Collector sml_collector;
     xr_vector<u32> sml_adjacency;
 
+    // NLC: filled on the main thread (AddStaticWallmark), drained on the second thread (add_static_wallmarks_async):
+    // guarded by queue_lock, swapped out before the marks are built (docs/COMBAT_FIXES_BATCH_DESIGN.md C)
+    xrCriticalSection queue_lock;
     xr_vector<WallmarksEngine::wallmark_static_queue_item> static_items_to_add;
+    xr_vector<WallmarksEngine::wallmark_static_queue_item> static_items_building;
 
 private:
     wm_slot* FindSlot(const ref_shader& shader);

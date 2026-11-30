@@ -1802,6 +1802,15 @@ void CAI_Stalker::remove_critical_hit()
     animation().global().remove_callback(fastdelegate::MakeDelegate(this, &CAI_Stalker::remove_critical_hit));
 }
 
+// NLC: a stagger normally ends through the end callback of its global clip. A script animation or the panic run can throw
+// the clip away without that callback, and the stalker may then hold no firearm (weapon hidden, grenade, bolt): the clip
+// cannot be chosen again (global_critical_hit used to dereference a null weapon here). End the stagger instead.
+void CAI_Stalker::nlc_end_stalled_critical_hit(LPCSTR reason)
+{
+    remove_critical_hit();
+    Msg("~ [nlc_stagger] %s: stalled stagger ended (%s)", cName().c_str(), reason);
+}
+
 void CAI_Stalker::critical_wounded_state_start()
 {
     brain().CStalkerPlanner::m_storage.set_property(StalkerDecisionSpace::eWorldPropertyCriticallyWounded, true);

@@ -193,8 +193,9 @@ static void nlc_limp_speed_read()
 {
     if (g_nlc_limp_run >= 0.f)
         return;
-    g_nlc_limp_run = READ_IF_EXISTS(pSettings, r_float, "nlc_limp", "speed_run", 0.7f);
-    g_nlc_limp_walk = READ_IF_EXISTS(pSettings, r_float, "nlc_limp", "speed_walk", 0.85f);
+    // NLC: 0.6 / 0.75 since the combat legs change (docs/COMBAT_FIXES_BATCH_DESIGN.md B; was 0.7 / 0.85)
+    g_nlc_limp_run = READ_IF_EXISTS(pSettings, r_float, "nlc_limp", "speed_run", 0.6f);
+    g_nlc_limp_walk = READ_IF_EXISTS(pSettings, r_float, "nlc_limp", "speed_walk", 0.75f);
     clamp(g_nlc_limp_run, 0.2f, 1.5f);
     clamp(g_nlc_limp_walk, 0.2f, 1.5f);
 }
@@ -208,9 +209,11 @@ void nlc_limp_speed_set(float run, float walk)
     Msg("~ [nlc_limp] speed run = %.2f, walk = %.2f", run, walk);
 }
 
+// NLC: the slower pace follows the wound, not the clip: in danger and panic the legs play the normal set (legs_state) but
+// still at the limp pace (play_legs scales the clip and the movement speed together, so the feet stay matched)
 float CStalkerAnimationManager::nlc_limp_speed_k() const
 {
-    if (legs_state() != 2)
+    if (body_state() != eBodyStateStand || !(nlc_limp_mode() & 1u) || !nlc_limp())
         return 1.f;
     nlc_limp_speed_read();
     return object().movement().movement_type() == eMovementTypeRun ? g_nlc_limp_run : g_nlc_limp_walk;
@@ -222,6 +225,11 @@ u32 CStalkerAnimationManager::legs_state() const
     if (st != eBodyStateStand)
         return st;
     if (!nlc_limp() || !(nlc_limp_mode() & 1u))
+        return st;
+    // NLC: the dmg_norm_ legs clips turn the pelvis and spine, so the gun points off the line the bullets fly (head line,
+    // g_fireParams): in danger and panic the legs keep the normal set (docs/COMBAT_FIXES_BATCH_DESIGN.md B)
+    const MonsterSpace::EMentalState mental = object().movement().mental_state();
+    if (mental == MonsterSpace::eMentalStateDanger || mental == MonsterSpace::eMentalStatePanic)
         return st;
     return 2;
 }

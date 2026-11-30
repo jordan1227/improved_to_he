@@ -1228,6 +1228,16 @@ static void bp_build_array()
     bp_array = arr;
 }
 
+void bp_prewarm()
+{
+    const bool had = bp_array != nullptr;
+    CTimer T;
+    T.Start();
+    bp_build_array();
+    if (!had)
+        Msg("~ [bpm] pool arrays built at level load in %.1f ms (%s)", T.GetElapsed_sec() * 1000.f, bp_array ? "ok" : "FAILED");
+}
+
 static bool bp_fail_with(int reason)
 {
     bp_reason = reason;

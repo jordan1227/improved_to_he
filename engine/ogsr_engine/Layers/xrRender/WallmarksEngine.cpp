@@ -82,6 +82,7 @@ CWallmarksEngine::~CWallmarksEngine()
 {
     Device.remove_from_seq_parallel(fastdelegate::MakeDelegate(this, &CWallmarksEngine::add_static_wallmarks_async));
     static_items_to_add.clear();
+    static_items_building.clear();
 
     Clear();
     hGeom.destroy();
@@ -261,19 +262,25 @@ void CWallmarksEngine::BuildMatrix(Fmatrix& mView, const float invsz, const Fvec
 
 void CWallmarksEngine::add_static_wallmarks_async()
 {
-    if (!static_items_to_add.empty())
+    // NLC: take the queue under its own lock, so a mark added on the main thread meanwhile is neither lost nor
+    // written into a vector that is being read (docs/COMBAT_FIXES_BATCH_DESIGN.md C)
+    queue_lock.Enter();
+    static_items_building.swap(static_items_to_add);
+    queue_lock.Leave();
+
+    if (!static_items_building.empty())
     {
         // Physics may add wallmarks in parallel with rendering
         lock.Enter();
 
-        for (const auto& items_to_add : static_items_to_add)
+        for (const auto& items_to_add : static_items_building)
         {
             add_static_wallmark_internal(items_to_add);
         }
 
         lock.Leave();
 
-        static_items_to_add.clear();
+        static_items_building.clear();
     }
 }
 
@@ -452,7 +459,9 @@ void CWallmarksEngine::AddStaticWallmark(CDB::TRI* pTri, const Fvector* pVerts, 
         item.owner = prm->owner;
         item.rot_set = prm->rot_set;
     }
+    queue_lock.Enter();
     static_items_to_add.push_back(item);
+    queue_lock.Leave();
 
     // make sure to submit for next parallel call
     Device.add_to_seq_parallel(fastdelegate::MakeDelegate(this, &CWallmarksEngine::add_static_wallmarks_async));
