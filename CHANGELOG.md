@@ -1,6 +1,178 @@
-<!-- nlc-changelog-head: fa5cd801738c2c29abac415e1bb8d07bc14f7667 -->
+<!-- nlc-changelog-head: 09b65a593b0bd546aa068beaceeac64fe275aa9d -->
 
 # NLC Improved changelog
+
+<!-- nlc-changelog-commit: 09b65a593b0bd546aa068beaceeac64fe275aa9d -->
+## 30.11.26 16:17 МСК - Fix stagger, limp, and wallmark handling
+
+Commit: [09b65a5](https://github.com/jordan1227/improved_to_he/commit/09b65a593b0bd546aa068beaceeac64fe275aa9d)
+
+### Description
+
+End stalled staggers safely, preserve combat aim while limping, protect the static wallmark queue from concurrent updates, and prewarm blood-pool textures during level load. Update the engine build to nlc-3.589.249.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/scripts/sivol/sivol_tactics.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/Layers/xrRender/WallmarksEngine.cpp
+- M engine/ogsr_engine/Layers/xrRender/WallmarksEngine.h
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/Level_load.cpp
+- M engine/ogsr_engine/xrGame/ai/stalker/ai_stalker.h
+- M engine/ogsr_engine/xrGame/ai/stalker/ai_stalker_fire.cpp
+- M engine/ogsr_engine/xrGame/fl_hook.cpp
+- M engine/ogsr_engine/xrGame/fl_hook.h
+- M engine/ogsr_engine/xrGame/stalker_animation_global.cpp
+- M engine/ogsr_engine/xrGame/stalker_animation_legs.cpp
+
+<!-- nlc-changelog-commit: 506ed11a8086eca55b155c41c03cab1ec1cb29ab -->
+## 30.11.26 16:16 МСК - Personalize task dialogue by NPC
+
+Commit: [506ed11](https://github.com/jordan1227/improved_to_he/commit/506ed11a8086eca55b155c41c03cab1ec1cb29ab)
+
+### Description
+
+Refresh task offers, responses, and completion lines with character-specific dialogue in English and Russian. Correct the Prapor refusal string ID.
+
+### Game files changed
+
+- M gamedata/config/text/eng/string_table_tasks_standart.xml
+- M gamedata/config/text/rus/string_table_tasks_standart.xml
+
+<!-- nlc-changelog-commit: fe9ca2a49ed55a44b2242832b675d60f4b85766a -->
+## 30.11.26 16:07 МСК - Add Wolf's mutant cull quest
+
+Commit: [fe9ca2a](https://github.com/jordan1227/improved_to_he/commit/fe9ca2a49ed55a44b2242832b675d60f4b85766a)
+
+### Description
+
+Replace the legacy elimination task with a one-shot quest featuring selected lairs, tracked and locked mutant targets, a 12-hour deadline, and localized dialogue and rewards.
+
+### Game files changed
+
+- M gamedata/config/text/eng/string_table_tasks_standart.xml
+- M gamedata/config/text/rus/string_table_tasks_standart.xml
+- M gamedata/scripts/he_quest_target_lock.script
+- M gamedata/scripts/new_quests.script
+
+<!-- nlc-changelog-commit: de380da6ccd5968935c54518891bcf9e019d6256 -->
+## 30.11.26 15:47 МСК - Harden teleport exits and anomaly placement
+
+Commit: [de380da](https://github.com/jordan1227/improved_to_he/commit/de380da6ccd5968935c54518891bcf9e019d6256)
+
+### Description
+
+Keep random anomalies clear of teleport exits and add an arrival grace period to prevent immediate chained jumps. Apply waiting-set state to teleport zones, restore base binder lifecycle calls, and filter inactive teleports from exit hints.
+
+### Game files changed
+
+- M gamedata/scripts/amk/amk_anoms.script
+- M gamedata/scripts/binders/bind_mteleport.script
+
+<!-- nlc-changelog-commit: f08e9bd87842a8f70213806a51f268b9fc582a83 -->
+## 30.11.26 15:29 МСК - Improve corpse persistence and loot handling
+
+Commit: [f08e9bd](https://github.com/jordan1227/improved_to_he/commit/f08e9bd87842a8f70213806a51f268b9fc582a83)
+
+### Description
+
+Add corpse scheduling and configurable skeleton cleanup in the engine. Protect placed and story corpses until searched, preserve quest items, and adjust corpse decay and loot based on scavenging and offline looting.
+
+## Трупы, скелеты, госпитальный бюрер, лут с офлайн-смертей (движок nlc-3.589.247-3.589.248, 29-30.11.26)
+
+Трупы теперь живут дольше и заметно разлагаются, уборщик больше не удаляет лут и тела у вас на глазах, особые трупы ждут вашего обыска. Нужен новый exe (nlc-3.589.248) и перезапуск игры; новая игра не нужна.
+
+1. **Госпитальный бюрер (burer_hos)**
+   - Пули по нему проходят чуть лучше (иммунитет к пулям 0.14 вместо 0.1).
+   - У всех бюреров попадание в тело - 0.6 (было 0.4), в голову - 1.4 (было 1.5).
+   - burer_yan получил свою копию старых значений госпитального и не изменился.
+   - Оружие "марионетки" в госпитале (2 АКС-74У, АК-74, ПМ) больше не пропадает, если зайти на уровень и уйти. Пока бюрер жив, уборщик его не трогает.
+2. **Брошенное оружие и костюмы**
+   - На уровне, где вы находитесь, уборщик их не удаляет вообще.
+   - На других уровнях - только если они пролежали нетронутыми 3 игровых дня.
+3. **Трупы**
+   - Сталкеры лежат 3 игровых дня, мутанты - 2. Удаляются только при смене уровня и только если вы на другом уровне или дальше 110 м.
+   - Гниёт 30 % трупов сталкеров (было 5 %): через сутки запах и мухи, ещё через сутки - скелет.
+   - Кашель от запаха - не чаще раза в реальную минуту.
+   - Скелет лежит 1 игровой день (было 3) и исчезает, только когда вы дальше 150 м или на другом уровне.
+   - Скелет можно разбить пинком, выстрелами, взрывом или прыжком на него с высоты. Кости разлетаются и лежат 5 реальных минут или пока вы не отойдёте дальше 150 м (раньше исчезали через 10 секунд). Если просто наступить или пробежать - не разбивается.
+4. **Особые трупы: ждут вашего обыска**
+   - Тела, разложенные на уровнях изначально (72 штуки: труп с микстурой у Кордона, Леший, тела в лабораториях, на Радаре и т.д.), и сюжетные трупы не трогаются, пока вы их не обыщете: сталкеры их не обирают (ни рядом, ни вдали), не оттаскивают от костров, они не гниют и уборщик их не удаляет.
+   - После вашего первого обыска действуют обычные правила, а 3 дня до удаления отсчитываются с момента обыска. Сюжетные трупы не гниют никогда.
+   - Раньше уборщик удалял почти все такие тела при первой смене уровня. Если в вашем сохранении тело уже пропало, оно не вернётся.
+   - Тело с квестовым предметом (записки, документы, микстура и т.п.) не превращается в скелет и не удаляется уборщиком, пока предмет на нём.
+   - Изначальные тела без заданного набора вещей получают обычный лут, а не урезанный, как у убитых не вами.
+5. **Труп с микстурой на Кордоне (esc_trup_bratka)**
+   - Раньше он исчезал после согласия помочь Бесу на Свалке (не связано с трупом). Теперь лежит всегда, в том числе в старых сохранениях, если уборщик его не удалил.
+   - Удаляется после завершения квеста с огнемётом (gar_flame_done), когда вы не на Кордоне. Если микстура ещё на нём - остаётся до тех пор, пока вы её не заберёте (нужна для квеста Вергаса).
+6. **Лут со сталкеров, погибших не от вашей руки (только расширенная A-life)**
+   - Вместо одного патрона - половина обычного лута. Если тело старое или его уже обыскали вдали от вас, ещё вдвое меньше. В классической A-life - как раньше, один патрон.
+   - Квестовые предметы при этом больше не удаляются.
+7. **Падальщики (только расширенная A-life)**
+   - Плоти, собаки, крысы и тушканы вдали от вас приходят и к трупам сталкеров, не только мутантов. Не кормятся, если в 80 м есть живой сталкер или лагерь.
+   - С обглоданного тела пропадает еда и аптечки, оно удаляется уже через 1 день, гниющее обглоданное тело становится скелетом, когда вы дальше 150 м.
+8. **Производительность**
+   - Неподвижные трупы обновляются в движке раз в 1-2 секунды, а скриптовая логика мёртвых сталкеров почти не работает. Трупы, которые тащат или толкают, обновляются как обычно.
+
+Проверка:
+- Труп с микстурой: fl local s=alife():object("esc_trup_bratka"); log2("bratka %s", tostring(s)) - до и после похода на Свалку и обратно должен быть объект, не nil.
+- После обыска особого трупа: fl log2("%s", tostring(nlc_corpse_guard.searched_minute(alife():object("esc_trup_bratka")))) - число вместо nil.
+- Ускорить гниение ближайшего трупа: fl nlc_corpse_decay.force_nearest(1, 2).
+- В логе при смене уровня: строки "corpses: ... released ..., held N (quest items)" и "loose items on other levels".
+
+На что смотреть: тела и оружие не пропадают на глазах; изначальные трупы на месте после смены уровня; сталкеры не обирают необысканные изначальные трупы; разбитый скелет не исчезает сразу; нет вылетов при обыске трупов и смене уровня.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/misc/olr_alife.ltx
+- M gamedata/config/system.ltx
+- M gamedata/scripts/amk/amk_offline_alife.script
+- M gamedata/scripts/death_manager.script
+- M gamedata/scripts/nlc_corpse_decay.script
+- A gamedata/scripts/nlc_corpse_guard.script
+- M gamedata/scripts/olr/olr_reactive.script
+- M gamedata/scripts/sak/sak_off_corpses.script
+- M gamedata/scripts/se/se_stalker.script
+- M gamedata/scripts/watcher_act.script
+- M gamedata/scripts/xr/xr_kamp.script
+- M gamedata/scripts/xr/xr_motivator.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/BreakableObject.cpp
+- M engine/ogsr_engine/xrGame/BreakableObject.h
+- M engine/ogsr_engine/xrGame/CustomMonster.cpp
+- M engine/ogsr_engine/xrGame/CustomMonster.h
+- M engine/ogsr_engine/xrGame/ai/stalker/ai_stalker.cpp
+
+<!-- nlc-changelog-commit: 7f1ac9c8268ba143ae74e3c9a55571072ac84f08 -->
+## 29.11.26 22:56 МСК - манифест
+
+Commit: [7f1ac9c](https://github.com/jordan1227/improved_to_he/commit/7f1ac9c8268ba143ae74e3c9a55571072ac84f08)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M CHANGELOG.md
+- M manifest.txt
 
 <!-- nlc-changelog-commit: fa5cd801738c2c29abac415e1bb8d07bc14f7667 -->
 ## 29.11.26 22:53 МСК - Delay off-level cleanup and tune corpse decay
