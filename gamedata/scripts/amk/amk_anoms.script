@@ -963,7 +963,7 @@ local function generate_extras(lname, status)
 			local r = shape.radius or 3
 			for t=1, extra_tries do
 				local lv, pos = const.random_level_point()
-				if lv~=nil and check_coordinates(pos) and is_clear(pos, r, extra_spacing) then
+				if lv~=nil and check_coordinates(pos) and is_clear(pos, r, extra_spacing) and clear_of_teleport_exits(pos, e.key, r) then -- sivol: exits (docs 35)
 					if spawn_anomaly(section, pos, const.best_game_vertex(pos), lv, shape, status, false, true) then
 						note_placed(pos, r)
 						placed = placed + 1
@@ -1039,6 +1039,59 @@ function check_coordinates(pos)
 		end
     end
     return true
+end
+
+-- sivol (docs/ANOMALY_DESIGN.md 35): random anomalies keep clear of the level's teleport exits, so a jump does not
+-- land the actor in an anomaly or next to another teleport. Kept out of check_coordinates, which other scripts use
+-- as a "safe zone" test for the actor.
+local TELEPORT_EXIT_EDGE     = 3 -- m from the edge of a damaging anomaly to an exit
+local TELEPORT_EXIT_TELEPORT = 9 -- m from the centre of a teleport to an exit
+local teleport_lab_sections = { generators = "amk_zone_teleport_labirint", aver = "amk_zone_teleport_aver_labirint",
+	l11_pripyat = "amk_zone_teleport_prip_labirint" }
+local teleport_exits = {}
+
+local function level_teleport_exits(lname)
+	if teleport_exits[lname] then return teleport_exits[lname] end
+	local ini, list, secs = system_ini(), {}, {}
+	local v = level_anoms[lname]
+	if v then
+		for k in pairs(v[4]) do
+			local e = anoms_sections[k]
+			if type(e)=="table" and string.find(e[1], "teleport", 1, true) == 1 then
+				for _, suffix in ipairs({"_weak", "_average", "_strong"}) do table.insert(secs, anom_prefix..e[1]..suffix) end
+			end
+		end
+	end
+	if teleport_lab_sections[lname] then table.insert(secs, teleport_lab_sections[lname]) end
+	for _, sec in ipairs(secs) do
+		if ini:section_exist(sec) then
+			for n=1,4 do
+				if ini:line_exist(sec, "poz_x"..n) then
+					table.insert(list, {ini:r_float(sec, "poz_x"..n), ini:r_float(sec, "poz_y"..n), ini:r_float(sec, "poz_z"..n)})
+				end
+			end
+		end
+	end
+	teleport_exits[lname] = list
+	return list
+end
+
+-- key: the anoms_sections key of the anomaly (nil for the exclusive zone_ice), r: its radius.
+-- Flytrap and Silence do no harm at an exit: no limit. Teleports: centre out of reach of the 6 m trigger box.
+-- Everything else (damaging): the edge of the field stays TELEPORT_EXIT_EDGE from the exit.
+function clear_of_teleport_exits(pos, key, r)
+	if key == "flytrap" or key == "silence" then return true end
+	local d
+	if key and string.find(key, "teleport", 1, true) == 1 then
+		d = TELEPORT_EXIT_TELEPORT
+	else
+		d = (r or 3) + TELEPORT_EXIT_EDGE
+	end
+	for _, p in ipairs(level_teleport_exits(level.name())) do
+		local dx, dy, dz = pos.x-p[1], pos.y-p[2], pos.z-p[3]
+		if dx*dx + dy*dy + dz*dz < d*d then return false end
+	end
+	return true
 end
 
 function generate_anomaly(status)    
@@ -1570,6 +1623,7 @@ function spawn_rand_anom(pos,gv,lv,status)
 	local offs=false
 	local shape1={}
 	local section="zone_ice"
+	local akey -- sivol: anoms_sections key, for the teleport exit clearance (docs 35)
 	if exclusive_chance>lua_random(100) then 
 		shape1={shtype=0,radius=4,center={0,0,0}}
 	else
@@ -1583,7 +1637,7 @@ function spawn_rand_anom(pos,gv,lv,status)
 		rnd=lua_random(total_weight)
 		for k,v in pairs(level_anoms[lname][4]) do
 			if rnd<=v then
-				section=anoms_sections[k] break
+				section=anoms_sections[k] akey=k break
 			end rnd=rnd-v
 		end
 		if type(section)~="table" then return false end
@@ -1601,6 +1655,7 @@ function spawn_rand_anom(pos,gv,lv,status)
 			return false
 		end
 	end
+	if not clear_of_teleport_exits(pos, akey, shape1.radius) then return false end -- sivol (docs 35)
 	local sobj = spawn_anomaly(section,pos,gv,lv,shape1,status,offs,true)
 	if sobj then note_placed(pos, shape1.radius or 3) end -- sivol: the extra spawns keep clear of it (docs/ANOMALY_DESIGN.md 27)
 	return sobj

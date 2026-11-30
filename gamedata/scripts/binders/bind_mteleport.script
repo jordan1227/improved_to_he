@@ -6,6 +6,11 @@
 
 local teleport_binders ={}
 
+-- sivol (docs/ANOMALY_DESIGN.md 35): after a jump no teleport fires for a moment, so an exit near another teleport
+-- (or a random teleport placed near an exit before the exit clearance existed) cannot bounce the actor at once
+local ARRIVAL_GRACE_MS = 1500
+local arrival_until = 0
+
 function abs_comp(a,b)
 	if (a < b) then
 		return(b - a)
@@ -30,23 +35,30 @@ end
 function actor_update()
 	local i,v,acter_poz,s
 	acter_poz = db.actor:position() this.exit_hint_update(acter_poz) -- sivol: exit hint
+	local now = time_global()
+	-- sivol (docs 35): a triggered teleport jumps on the next update, whatever the gap. The old check
+	-- (time_global() <= trigger + 1000) left the flag set after a hitch longer than 1 s, and the return below then
+	-- blocked every teleport of the level until a reload.
 	for i, v in pairs(teleport_binders) do
 		s = v.parametrs
-		local obj = client_obj(i)
-		if obj~=nil then
-			if s.teleporte~=nil and s.teleporte~=false then
-				if (time_global() <= s.time) then
-					teleportate(s.poz_x,s.poz_y,s.poz_z)
-					if s.rotate~=nil then
-						db.actor:set_actor_direction(s.rotate)
-					end
-					s.teleporte = false
-				end
-				return
+		if s and s.teleporte then
+			s.teleporte = false
+			teleportate(s.poz_x,s.poz_y,s.poz_z)
+			if s.rotate~=nil then
+				db.actor:set_actor_direction(s.rotate)
 			end
-			if s.active ~= false and (abs_comp(s.x, acter_poz.x)< v.parametrs.radius	and
-					abs_comp(s.z, acter_poz.z)< v.parametrs.radius	and
-					abs_comp(s.y, acter_poz.y)< v.parametrs.z_radius) then
+			arrival_until = now + ARRIVAL_GRACE_MS
+			return
+		end
+	end
+	if now < arrival_until then return end
+	for i, v in pairs(teleport_binders) do
+		s = v.parametrs
+		local obj = s and client_obj(i)
+		if obj~=nil then
+			if s.active ~= false and (abs_comp(s.x, acter_poz.x)< s.radius	and
+					abs_comp(s.z, acter_poz.z)< s.radius	and
+					abs_comp(s.y, acter_poz.y)< s.z_radius) then
 					local tname = obj:name()
 					if strposx(tname,"labirint") then
 						if sak.arts_operate and sak_inventory.belt_items["af_battery"] then
@@ -55,22 +67,36 @@ function actor_update()
 						end
 					end
 				s.teleporte = true this.exit_turn(s) -- sivol
-				s.time = time_global() + 1000
 				level.add_pp_effector("teleport.ppe", 50, false)
+				return
 			end
 		end
 	end
 end
 
--- sivol (docs 33): amk_anoms.keep_teleport_at_emission switches a waiting-set teleport on (online now; offline ones read
--- their status in net_spawn)
+-- sivol (docs 33, 35): the amk status decides whether a teleport works. A waiting-set teleport ("off") is also
+-- switched off as a zone, like the other waiting-set anomalies (anom_binder), so it shows no idle effect, no blowout
+-- and no exit puffs. amk_anoms.keep_teleport_at_emission switches it on (online now; offline ones read their
+-- status in net_spawn).
+local function apply_zone_state(b)
+	if not (b and b.object and b.parametrs) then return end
+	if b.parametrs.active == false then
+		b.object:disable_anomaly()
+	else
+		b.object:enable_anomaly()
+	end
+end
+
 function set_active(id, v)
 	local b = teleport_binders[id]
-	if b and b.parametrs then b.parametrs.active = v and true or false end
+	if b and b.parametrs then
+		b.parametrs.active = v and true or false
+		apply_zone_state(b)
+	end
 end
 
 function bind(obj)
-	obj:bind_object(restrictor_teleport(obj)) 
+	obj:bind_object(restrictor_teleport(obj))
 end
 
 class "restrictor_teleport"(object_binder)
@@ -79,6 +105,7 @@ function restrictor_teleport:__init(obj, char_ini) super(obj)
 end
 
 function restrictor_teleport:net_spawn(data)
+	if not object_binder.net_spawn(self, data) then return false end -- sivol: the base call was missing
 	local char_ini = system_ini()
 	if self.teleport==true then
 		teleport_binders[self.object:id()] = self
@@ -101,8 +128,10 @@ function restrictor_teleport:net_spawn(data)
 		-- sivol (docs/ANOMALY_DESIGN.md 33): a teleport of amk's waiting set does not work until the emission switches it on
 		local st = amk_anoms and amk_anoms.get_anomaly_status and amk_anoms.get_anomaly_status(s_obj) or ""
 		self.parametrs["active"] = st ~= "off" and st ~= "del"
+		self.apply_state = true -- sivol (docs 35): zone on/off in the first update, as anom_binder does
 
-		local rand=(self.object:id() % 4) + 1 -- sivol: fixed for the life of the object, a reload does not change the exit (was lua_random(1,4))
+		local rand=exit_index(self.object:id()) -- sivol: fixed for the life of the object, a reload does not change the exit (was lua_random(1,4))
+		self.parametrs["exit_n"] = rand
 		self.parametrs["poz_x"] = tonumber(char_ini:r_string(self.section, "poz_x"..rand))
 		self.parametrs["poz_y"] = tonumber(char_ini:r_string(self.section, "poz_y"..rand))
 		self.parametrs["poz_z"] = tonumber(char_ini:r_string(self.section, "poz_z"..rand))
@@ -114,6 +143,14 @@ function restrictor_teleport:net_spawn(data)
 	return true
 end
 
+function restrictor_teleport:update(delta)
+	object_binder.update(self, delta)
+	if self.apply_state then
+		self.apply_state = nil
+		apply_zone_state(self)
+	end
+end
+
 function restrictor_teleport:net_destroy()
 	teleport_binders[self.object:id()] = nil
 	self.parametrs = nil
@@ -121,6 +158,7 @@ function restrictor_teleport:net_destroy()
 end
 
 function restrictor_teleport:reload(section)
+	object_binder.reload(self, section) -- sivol: the base call was missing
 	local char_ini = system_ini()
 
 	self.section = section
@@ -129,7 +167,9 @@ function restrictor_teleport:reload(section)
 	end
 end
 
-
+function exit_index(id)
+	return (id % 4) + 1
+end
 
 
 -- ************************************************
@@ -172,7 +212,7 @@ end
 function exit_hint_now()
 	local now = time_global()
 	for id, v in pairs(teleport_binders) do
-		if v.parametrs and v.parametrs.poz_x then hint_emit(v.parametrs, now) end
+		if v.parametrs and v.parametrs.poz_x and v.parametrs.active ~= false then hint_emit(v.parametrs, now) end
 	end
 end
 
@@ -200,7 +240,7 @@ function exit_hint_update(actor_pos)
 		local s = v.parametrs
 		if s and s.poz_x and s.x then
 			local dx, dz = s.x - actor_pos.x, s.z - actor_pos.z
-			if dx * dx + dz * dz < HINT_RANGE * HINT_RANGE and math.abs(s.y - actor_pos.y) < 10 then
+			if s.active ~= false and dx * dx + dz * dz < HINT_RANGE * HINT_RANGE and math.abs(s.y - actor_pos.y) < 10 then
 				if not hint_next[id] then
 					hint_next[id] = now + lua_random(HINT_GAP_MS[1], HINT_GAP_MS[2])
 				elseif now >= hint_next[id] then
@@ -229,4 +269,67 @@ function exit_turn(s)
 	local dx, dz = s.poz_x - s.x, s.poz_z - s.z
 	if dx * dx + dz * dz < 1 then return end
 	db.actor:set_actor_direction(TURN_SIGN * math.atan2(dx, dz))
+end
+
+-- ************************************************
+-- sivol (docs/ANOMALY_DESIGN.md 35): test helpers
+-- fl bind_mteleport.exit_report()          online teleports: name, amk status, active, exit number, distance
+-- fl bind_mteleport.exit_report(true)      the same, all online teleports of the level (not only the nearest 15)
+-- fl bind_mteleport.goto_exit("amk_zone_teleport_esc_strong", 2)   put the actor on exit 2 of that section
+-- fl bind_mteleport.goto_teleport()        put the actor 8 m from the nearest online teleport
+-- ************************************************
+function exit_report(all)
+	local apos = db.actor:position()
+	local rows = {}
+	for id, v in pairs(teleport_binders) do
+		local s = v.parametrs
+		if s and s.x then
+			local d = math.sqrt((s.x - apos.x)^2 + (s.y - apos.y)^2 + (s.z - apos.z)^2)
+			local sobj = alife():object(id)
+			local st = sobj and amk_anoms.get_anomaly_status(sobj) or "?"
+			table.insert(rows, { d = d, text = string.format("%s [%s] status=%s active=%s exit#%s -> (%.1f, %.1f, %.1f) dist=%.0f m",
+				v.object:name(), tostring(v.section), st == "" and "none" or st, tostring(s.active ~= false), tostring(s.exit_n),
+				s.poz_x or 0, s.poz_y or 0, s.poz_z or 0, d) })
+		end
+	end
+	table.sort(rows, function(a, b) return a.d < b.d end)
+	log2("[mteleport] %s: %d online teleports", level.name(), #rows)
+	for n, r in ipairs(rows) do
+		if not all and n > 15 then break end
+		log2("[mteleport]   %s", r.text)
+	end
+end
+
+function goto_exit(section, n)
+	local ini = system_ini()
+	n = n or 1
+	if not (section and ini:section_exist(section) and ini:line_exist(section, "poz_x"..n)) then
+		log2("! [mteleport] goto_exit: no exit %s in section %s", tostring(n), tostring(section))
+		return
+	end
+	local x = ini:r_float(section, "poz_x"..n)
+	local y = ini:r_float(section, "poz_y"..n)
+	local z = ini:r_float(section, "poz_z"..n)
+	log2("[mteleport] goto_exit %s #%d on %s: (%.2f, %.2f, %.2f)", section, n, level.name(), x, y, z)
+	arrival_until = time_global() + ARRIVAL_GRACE_MS
+	teleportate(x, y, z)
+end
+
+function goto_teleport()
+	local apos = db.actor:position()
+	local best, bd
+	for id, v in pairs(teleport_binders) do
+		local s = v.parametrs
+		if s and s.x then
+			local d = (s.x - apos.x)^2 + (s.z - apos.z)^2
+			if not bd or d < bd then best, bd = v, d end
+		end
+	end
+	if not best then log2("[mteleport] goto_teleport: no online teleport") return end
+	local s = best.parametrs
+	log2("[mteleport] goto_teleport: %s [%s] active=%s exit#%s", best.object:name(), tostring(best.section), tostring(s.active ~= false), tostring(s.exit_n))
+	local p = vector():set(s.x + 8, s.y, s.z)
+	local lv = level.vertex_id(p)
+	if lv and lv < 4294967295 then p = level.vertex_position(lv) end
+	teleportate(p.x, p.y, p.z)
 end
