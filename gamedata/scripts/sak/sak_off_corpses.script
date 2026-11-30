@@ -14,6 +14,7 @@ local LOOSE_SEEN_KEY = "nlc_loose_items_seen" -- { ["id"] = "first_seen_minute:s
 -- nlc_corpse_decay's (rot, skeleton, removal)
 local STALKER_CORPSE_MIN = 3 * 24 * 60
 local MONSTER_CORPSE_MIN = 2 * 24 * 60
+local GNAWED_CORPSE_MIN = 24 * 60
 local CORPSE_SEEN_KEY = "nlc_corpses_seen" -- { ["id"] = "first_seen_minute:section" }
 
 local function game_minute()
@@ -91,6 +92,12 @@ function release_trash(tab, limit)
 	return result
 end        
         
+-- placed bodies removed once their quest is done, while the player is on another level (sivol 2026-11-30): no age
+-- clock, no search needed; the quest-item hold still applies (esc_trup_bratka keeps its mixture for Vergas)
+local quest_done_release = {
+	esc_trup_bratka = "gar_flame_done",
+}
+
 -- Borov harmonica corpse (story_id 9495) must outlive looting until the harmonica is taken
 local function is_borov_quest_corpse(obj)
 	return obj.m_story_id == 9495 and sak.borov_body_pending()
@@ -146,18 +153,24 @@ function off_corpses(l_change)
 			if m and s == sect then first = tonumber(m) end
 		end
 		corpse_new[key] = first .. ":" .. sect
-		if now_min - first < min_age then return false end
+		-- scavengers fed on it (olr_reactive carrion): wilderness bodies go sooner
+		if olr_reactive.is_gnawed(obj.id) then min_age = math.min(min_age, GNAWED_CORPSE_MIN) end
+		-- a placed/story body the player searched: its clock starts at that search (nlc_corpse_guard, 2026-11-30)
+		local start = first
+		local searched = nlc_corpse_guard.searched_minute(obj)
+		if searched and searched > start then start = searched end
+		if now_min - start < min_age then return false end
 		return obj.level_name ~= cur_level or obj.position:distance_to(actorpos) > far
 	end
 	-- a rotting stalker body is nlc_corpse_decay's, except one left on another level past its skeleton time
 	local function rot_due(obj)
 		return obj.level_name ~= cur_level and nlc_corpse_decay.rotting_overdue(obj)
 	end
+	-- decided during the scan, released after it: a body that still carries a quest item (nlc_corpse_guard.holds_section)
+	-- is held, a release would take its whole inventory (2026-11-30)
+	local corpse_pending, holds_quest, corpse_held = {}, {}, 0
 	local function corpse_release(obj, dist)
-		tabl_corpses[obj.id] = dist
-		corpse_new[tostring(obj.id)] = nil
-		local lvl = obj.level_name or "?"
-		corpse_released[lvl] = (corpse_released[lvl] or 0) + 1
+		corpse_pending[obj.id] = { dist = dist, lvl = obj.level_name or "?" }
 	end
 
 	local tab_off = {}
@@ -181,6 +194,10 @@ function off_corpses(l_change)
 		if xrs_grenade.fake_gr_types[sect_name] then
 			tab_off[id] = obj
 		end
+		if l_change and obj.parent_id and obj.parent_id ~= BAD_OBJ_ID and obj.parent_id ~= 0
+			and nlc_corpse_guard.holds_section(sect_name) then
+			holds_quest[obj.parent_id] = true
+		end
 
         -- Manool: удаление монстров
 		if l_change and (id ~= 0) and IsMonster(obj) and not obj.is_alive and not olr_reactive.keeps_corpse(id) then -- [HE-PORT] fresh bodies stay
@@ -195,7 +212,10 @@ function off_corpses(l_change)
 		--
 		if l_change and (id ~= 0) and IsStalker(obj) and not obj.is_alive then
 			-- wprintf(" possible trup id = %5d, name = %-30s, clsid = %3d, gvid = %5d, level = %s ", id, npc_name, cid, obj.m_game_vertex_id, obj.level_name)
-			if (obj.m_story_id > 10000 or sids_off[id]) and not is_borov_quest_corpse(obj) and not news_encounters.keeps_corpse(id) and not olr_reactive.keeps_corpse(id) and ( not nlc_corpse_decay.is_rotting_server_object(obj) or rot_due(obj) ) and ( ( filt_corpses[npc_name] == nil and filt_corpses[sect_name] == nil ) 
+			local done_info = quest_done_release[npc_name]
+			if done_info and obj.level_name ~= cur_level and db.actor:has_info(done_info) then
+				corpse_release(obj, posobj:distance_to(actorpos)) -- still held while it carries a quest item
+			elseif (obj.m_story_id > 10000 or sids_off[id]) and not is_borov_quest_corpse(obj) and not news_encounters.keeps_corpse(id) and not olr_reactive.keeps_corpse(id) and not nlc_corpse_guard.blocks_cleaner(obj) and ( not nlc_corpse_decay.is_rotting_server_object(obj) or rot_due(obj) ) and ( ( filt_corpses[npc_name] == nil and filt_corpses[sect_name] == nil ) 
 				or filt_has(filt_corpses[npc_name]) or filt_has(filt_corpses[sect_name]) ) then
 				-- ODS( string.format('[~T]. #DBG: candidat1  id %5d, addr %s  name %30s, info %30s, clsid = %4d', id, FormatPtr(addr), npc_name, tostring(filt_corpses[npc_name]), cid) )
 				local dist = posobj:distance_to(actorpos) 
@@ -203,8 +223,7 @@ function off_corpses(l_change)
 				local far = cur_level == "l12u_sarcofag" and 3 or dist_to_corpses
 				if rot_due(obj) or corpse_due(obj, sect_name, STALKER_CORPSE_MIN, far) then
 					if obj.m_story_id > 10000 or ( sids_off[id] and l_change ) then
-						corpse_release(obj, dist)
-						sids_off[id] = nil
+						corpse_release(obj, dist) -- sids_off is cleared on the actual release, below
 					end
 				end
 			end
@@ -281,6 +300,16 @@ function off_corpses(l_change)
 	end
 	-- log2("sak_off_corpses.script:\n")
 	-- dump_table(tabl_corpses)
+	for id, p in pairs(corpse_pending) do
+		if holds_quest[id] then
+			corpse_held = corpse_held + 1 -- keeps its clock record; checked again on the next level change
+		else
+			tabl_corpses[id] = p.dist
+			corpse_new[tostring(id)] = nil
+			corpse_released[p.lvl] = (corpse_released[p.lvl] or 0) + 1
+			sids_off[id] = nil
+		end
+	end
 	if tabl_corpses and table_size(tabl_corpses) > 0 then              
         tabl_corpses = release_trash (tabl_corpses, 0)
 	end
@@ -294,8 +323,8 @@ function off_corpses(l_change)
 		for _ in pairs(corpse_new) do tracked = tracked + 1 end
 		set_value(CORPSE_SEEN_KEY, corpse_new)
 		for lvl, n in pairs(corpse_released) do table.insert(crel, lvl .. " " .. n) end
-		log2("[%s.off_corpses]: corpses: %d counting, released %s", script_name(), tracked,
-			#crel > 0 and table.concat(crel, ", ") or "none")
+		log2("[%s.off_corpses]: corpses: %d counting, released %s, held %d (quest items)", script_name(), tracked,
+			#crel > 0 and table.concat(crel, ", ") or "none", corpse_held)
 	end
 	local rel = {}
 	for lvl, n in pairs(loose_released) do table.insert(rel, lvl .. " " .. n) end

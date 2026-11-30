@@ -174,8 +174,17 @@ function init_drop_settings()
 end
 
 -- [HE-PORT]
+-- quest things survive every wipe: keep_item keeps them, and a non-player kill released them here (2026-11-29: a quest
+-- carrier killed by a mutant or another stalker lost the item)
+function is_protected_drop(section)
+	return get_bool(section, "quest_item", false) or get_bool(section, "watcher_act.bad_item", false)
+end
+
 local function he_release_all(npc, item)
 	if item==nil or npc==nil then
+		return
+	end
+	if is_protected_drop(item:section()) then
 		return
 	end
 	if g_sim:object(item:id())~=nil then
@@ -237,10 +246,69 @@ local function he_drop_single_ammo(npc)
 	end
 end
 
+-- [sivol 2026-11-29] extended A-life (preset key npc_kill_loot > 0): a body killed by anyone but the player keeps a
+-- share of the regular death loot (its own kit and the community table) instead of 1 round + extras; half of that when
+-- it lay past the fresh-body ledger (others passed by), half again when an offline stalker looted it, and no food or
+-- meds once scavengers fed on it (olr_reactive carrion)
+local LOOT_OLD_K = 0.5
+local LOOT_LOOTED_K = 0.5
+local OFFLINE_LOOTED_SECTION = "offline_looted"
+local eaten_patterns = { "^bread", "^kolbasa", "^conserva", "^medkit", "^bandage", "^antirad" }
+
+function is_eaten_section(section)
+	for _, p in ipairs(eaten_patterns) do
+		if string.find(section, p) then return true end
+	end
+	return false
+end
+
+local function storage_data(se)
+	local s = se and se.s_storage
+	if s and s ~= "_" and s ~= "" then
+		return amk.parse_custom_data(s)
+	end
+	return {}
+end
+
+-- amk_offline_alife: an offline stalker took what he wanted from this body
+function mark_offline_looted(se)
+	if not ( se and IsStalker(se) ) then return end
+	local data = storage_data(se)
+	if data[OFFLINE_LOOTED_SECTION] then return end
+	data[OFFLINE_LOOTED_SECTION] = { by = "1" }
+	se.s_storage = amk.gen_custom_data(data)
+end
+
+-- share of the death loot (0 = the old 1 round + extras rule) and whether scavengers fed on the body
+function npc_kill_loot_k(npc, fresh)
+	local base = olr_cfg.get("npc_kill_loot")
+	if type(base) ~= "number" or base <= 0 then return 0, false end
+	local id = npc:id()
+	local k = base
+	if not fresh and not olr_reactive.keeps_corpse(id) then k = k * LOOT_OLD_K end
+	if storage_data(alife():object(id))[OFFLINE_LOOTED_SECTION] then k = k * LOOT_LOOTED_K end
+	return k, olr_reactive.is_gnawed(id)
+end
+
+-- the body's own kit (after keep_item): each thing stays with chance k; quest things always stay
+function he_thin_kit(npc, k, gnawed)
+	npc:iterate_inventory(function(_, item)
+		if item == nil then return end
+		local sec = item:section()
+		if is_protected_drop(sec) then return end
+		local id = item:id()
+		if g_sim:object(id) == nil then return end
+		if ( gnawed and is_eaten_section(sec) ) or roll("kit_k|" .. id, 1, 1000) > k * 1000 then
+			misc.release_obj(id)
+		end
+	end, npc)
+end
+
 class "drop_manager"
 function drop_manager:__init(npc, who) -- [HE-PORT]
 	self.npc = npc
 	self.killed_by_actor = who~=nil and db.actor~=nil and who:id()==db.actor:id() -- [HE-PORT]
+	self.fresh = who~=nil -- the death callback (dying online now); the first online update of a dead body has no killer
 end
 
 local sootv_outfit={
@@ -526,17 +594,27 @@ function drop_manager:create_release_item_rolls()
 		return
 	end
 	-- [HE-PORT]
-	if self.killed_by_actor~=true and excl_npcs(self.npc)~=true then
-		he_drop_single_ammo(self.npc)
-		return
+	local loot_k, gnawed = 1, false
+	-- bodies placed dead by the level designers are not "killed by someone else": full roll (sivol 2026-11-30)
+	if self.killed_by_actor~=true and excl_npcs(self.npc)~=true and not nlc_corpse_guard.is_placed_npc(self.npc) then
+		loot_k, gnawed = npc_kill_loot_k(self.npc, self.fresh)
+		if loot_k <= 0 then
+			he_drop_single_ammo(self.npc)
+			return
+		end
+		he_thin_kit(self.npc, loot_k, gnawed)
 	end
 	local spawn_items = item_by_community[self.npc:character_community()]
 	if spawn_items then
 		for k,v in pairs(spawn_items) do
-			if check_item_dependence(self.npc, k)==true then
+			if check_item_dependence(self.npc, k)==true and not ( gnawed and is_eaten_section(k) ) then
 				local number = math.ceil(roll("count|" .. k, count_by_level[k].min, count_by_level[k].max))
+				if loot_k < 1 and ammo_sections[k]==true then
+					-- ammo ignores the chance (always number rounds): scale the count instead
+					number = math.floor(number * loot_k + roll("count_k|" .. k, 0, 999) / 1000)
+				end
 				if number > 0 and v > 0 then
-					create_items(self.npc, k, number, v)
+					create_items(self.npc, k, number, v * loot_k)
 				end
 			end
 		end
@@ -558,7 +636,7 @@ function drop_manager:create_release_item_rolls()
 				if sect and he_corpse_outfit_banned(self.npc, sect) then sect=nil end -- [HE-PORT]
 			end
 			if sect~=nil then
-				otf = create_items(self.npc, sect, 1, 150)
+				otf = create_items(self.npc, sect, 1, 150 * loot_k)
 				if otf then he_npc_wardrobe.mark_stripped(se_obj) end -- [HE-PORT]
 				local cond=(roll("outfit_cond", 30, 45))/100
                 if otf then
@@ -601,7 +679,7 @@ function excl_npcs(npc)
 	if sid == 9494 then
 		return true
 	end
-	
+
 	return false
 end
 

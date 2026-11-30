@@ -663,6 +663,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 {
     START_PROFILE("stalker")
     START_PROFILE("stalker/schedule_update")
+    nlc_dead_schedule(); // NLC: CCustomMonster::shedule_Update is skipped below (CEntityAlive is called directly)
     VERIFY2(getEnabled() || PPhysicsShell(), *cName());
 
     if (!CObjectHandler::planner().initialized())

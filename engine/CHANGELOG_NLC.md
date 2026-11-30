@@ -5,6 +5,21 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.248 (2026-11-30)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `FAB37B74E94F31F5B479BBE88BC5601385385BEEF6B108B823C6BB9DD2261ADB` (archived with its PDB in `nlc_tools/builds/20261130_011041_fab37b74`).
+- **Status:** runtime pending. Built on `nlc-3.589.247`.
+- **Broken skeleton keep time** (`BreakableObject.cpp/.h`): optional per-section `nlc_broken_keep_time` (s) and `nlc_broken_keep_far` (m). A broken breakable stays that long, or until the current entity is farther than the distance; without the keys the shared `remove_time` (10 s) applies, so level glass is unchanged. Used by `[nlc_corpse_skeleton_brkbl]` in system.ltx (300 s, 150 m), spawned by `nlc_corpse_decay`.
+
+## nlc-3.589.247 (2026-11-29)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `B3767912F4D8B55B01C6DF7DDF94F95C1FE5CBE51CCBAA3F25A78B5E34FE54FC` (archived with its PDB in `nlc_tools/builds/20261129_234617_b3767912`).
+- **Status:** runtime pending. Built on `nlc-3.589.246`.
+- Corpses run on a slow scheduler: new `CCustomMonster::nlc_dead_schedule()`, called at the top of `CCustomMonster::shedule_Update` and `CAI_Stalker::shedule_Update` (which skips the former). A dead stalker or monster switches to `t_min/t_max` 1000/2000 (1-1.5 s steps instead of 0.1-0.6 s) once it has a death time, 10 s have passed since death and its physics shell is asleep; it goes back to the saved fast values while the ragdoll is awake (dragged, flung) and on a revival. Dead creatures stay online at any distance on the player's level, so this cuts the script binder and `Think` cost of every body there.
+- **Required game data:** none (pairs with the 2026-11-29 `xr_motivator.script` dead fast path, which works without this exe).
+
 ## nlc-3.589.246 (2026-11-29)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

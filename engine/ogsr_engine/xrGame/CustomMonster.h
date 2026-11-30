@@ -77,6 +77,12 @@ public:
     // on every second scheduler tick; the stalker mutant aim rebuilds the shot ray from current values)
     Fvector m_nlc_eye_offset{};
     u32 m_nlc_eye_time{};
+    // NLC: a corpse runs on a slow scheduler (nlc_dead_schedule); the values it had alive, restored on a revival
+    bool m_nlc_dead_sched{};
+    u32 m_nlc_sched_min{};
+    u32 m_nlc_sched_max{};
+    // NLC: call at the top of every shedule_Update override (CAI_Stalker skips CCustomMonster::shedule_Update)
+    void nlc_dead_schedule();
     BOOL NET_WasExtrapolating;
 
     Fvector tWatchDirection;

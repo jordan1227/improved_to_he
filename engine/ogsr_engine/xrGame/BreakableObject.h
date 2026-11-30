@@ -27,6 +27,10 @@ private:
     CPHStaticGeomShell* m_pUnbrokenObject;
     CPhysicsShell* m_Shell;
     static u32 m_remove_time;
+    // NLC: per-section keep time after breaking (ms, 0 = the shared remove_time) and the player distance that removes
+    // the broken pieces sooner (0 = off); corpse skeletons, level glass keeps the 10 s default
+    u32 m_nlc_keep_time;
+    float m_nlc_keep_far;
     u32 m_break_time;
     bool bRemoved;
     //		Fbox				m_saved_box;

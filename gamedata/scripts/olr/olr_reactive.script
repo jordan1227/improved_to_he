@@ -285,6 +285,30 @@ function keeps_corpse(id)
 	return v ~= nil and now() - fresh_t(v) <= config().carrion_keep_h * 3600
 end
 
+-- death_manager / sak_off_corpses / nlc_corpse_decay: scavengers fed on this body (any species, stalkers too)
+-- a stalker body carries the mark in its own s_storage (ids are reused soon after a release, so an id table could mark
+-- a fresh body); monster bodies keep the id table (part quality), checked against a dead object of that id
+local GNAWED_SECTION = "carrion_gnawed"
+
+local function stamp_gnawed(se)
+	local s = se.s_storage
+	local data = ( s and s ~= "_" and s ~= "" ) and amk.parse_custom_data(s) or {}
+	if data[GNAWED_SECTION] then return end
+	data[GNAWED_SECTION] = { t = tostring(math.floor(now())) }
+	se.s_storage = amk.gen_custom_data(data)
+end
+
+function is_gnawed(id)
+	if not ( db.actor and olr_cfg.on("carrion") ) then return false end
+	local se = alife():object(id)
+	if not se or se:alive() then return false end
+	if IsStalker(se) then
+		local s = se.s_storage
+		return s ~= nil and string.find(s, "[" .. GNAWED_SECTION .. "]", 1, true) ~= nil
+	end
+	return carrion_state().gnawed[tostring(id)] ~= nil
+end
+
 local function note_carrion(se, offline)
 	if not ( se and se.position and ( IsStalker(se) or IsMonster(se) ) ) then return end
 	local cap = nil
@@ -302,14 +326,16 @@ local function note_carrion(se, offline)
 	for _, site in ipairs(cs.sites) do
 		if site.lvl == lvl and not site.fed and vector():set(site.x, site.y, site.z):distance_to(se.position) < 25 then
 			site.w, site.t = site.w + w, n
-			if IsMonster(se) and #site.ids < 8 then table.insert(site.ids, se.id) end
+			-- stalkers too (2026-11-29): a gnawed stalker body loses food/meds, goes sooner (sak_off_corpses) and a rotting one
+			-- turns to a skeleton (nlc_corpse_decay)
+			if #site.ids < 12 then table.insert(site.ids, se.id) end
 			olr_store.put(CARRION_KEY, cs)
 			return
 		end
 	end
 	if w <= 0 then return end
 	table.insert(cs.sites, { x = se.position.x, y = se.position.y, z = se.position.z, lv = se.m_level_vertex_id, gv = se.m_game_vertex_id,
-		lvl = lvl, t = n, w = w, ids = IsMonster(se) and { se.id } or {} })
+		lvl = lvl, t = n, w = w, ids = { se.id } })
 	while #cs.sites > 24 do table.remove(cs.sites, 1) end
 	olr_store.put(CARRION_KEY, cs)
 end
@@ -389,7 +415,12 @@ local function feed_site(cs, site, when, forced)
 	site.fed = now()
 	olr_digest.note("carrion", site.lvl, { pos = pos }) -- [HE-PORT]
 	if c.carrion_spoils > 0 then
-		for _, id in ipairs(site.ids) do cs.gnawed[tostring(id)] = now() end
+		for _, id in ipairs(site.ids) do
+			local se = alife():object(id)
+			if se and not se:alive() then
+				if IsStalker(se) then stamp_gnawed(se) else cs.gnawed[tostring(id)] = now() end
+			end
+		end
 	end
 	if heard_here(site.lvl) and math.random(100) <= c.carrion_news_chance then
 		say_line("olr_carrion_", nil, 0, { where = news_main.where_text(site.lvl, pos) })
@@ -459,7 +490,7 @@ function carrion_spoil(id, cond)
 		rlog("the body id=%d died offline, nobody cut it in time: part %.2f -> %.2f", id, out, f.cap)
 		out = f.cap
 	end
-	if carrion_state().gnawed[tostring(id)] then
+	if is_gnawed(id) then
 		local g = math.max(0.1, out - config().carrion_spoils)
 		rlog("carrion: the body id=%d was gnawed, part %.2f -> %.2f", id, out, g)
 		out = g
@@ -792,7 +823,7 @@ function carrion()
 	local camps = {}
 	for _, site in ipairs(cs.sites) do
 		camps[site.lvl] = camps[site.lvl] or olr_night.camp_points(site.lvl)
-		rlog("  %s %.0f,%.0f weight %d, %.1f h old, %d mutant bodies%s: %s", site.lvl, site.x, site.z, site.w, ( n - site.t ) / 3600, #site.ids,
+		rlog("  %s %.0f,%.0f weight %d, %.1f h old, %d bodies%s: %s", site.lvl, site.x, site.z, site.w, ( n - site.t ) / 3600, #site.ids,
 			site.fed and string.format(", fed %.1f h ago", ( n - site.fed ) / 3600) or "", site_refusal(site, is_night() and "night" or "day", camps[site.lvl]) or "usable")
 	end
 	for key in pairs(cs.gnawed) do rlog("  gnawed body id=%s", key) end

@@ -275,8 +275,36 @@ void CCustomMonster::net_Export(CSE_Abstract* E)
     creature->s_group = u8(g_Group());
 }
 
+// NLC (2026-11-29): a corpse does not need the 100-250 ms schedule of the living (no AI runs for it; the script binder
+// does corpse decay at 1 Hz). 1000/2000 gives 1-1.5 s steps (the scheduler caps the top at (1000 + t_max) / 2).
+// Fast for 10 s after death and whenever the ragdoll is awake (dragged, flung, falling): net_Export sends the position
+// of the last scheduler step, so a moving body must keep fresh positions for saves and switches.
+void CCustomMonster::nlc_dead_schedule()
+{
+    const bool moving = PPhysicsShell() && PPhysicsShell()->isEnabled();
+    if (g_Alive() || (m_nlc_dead_sched && moving))
+    {
+        if (m_nlc_dead_sched)
+        {
+            m_nlc_dead_sched = false;
+            shedule.t_min = m_nlc_sched_min;
+            shedule.t_max = m_nlc_sched_max;
+        }
+        return;
+    }
+    // KillEntity (death time) runs later in the tick health drops: no death time yet = keep the fast rate
+    if (m_nlc_dead_sched || moving || !AlreadyDie() || Device.dwTimeGlobal < GetLevelDeathTime() + 10000)
+        return;
+    m_nlc_dead_sched = true;
+    m_nlc_sched_min = shedule.t_min;
+    m_nlc_sched_max = shedule.t_max;
+    shedule.t_min = 1000;
+    shedule.t_max = 2000;
+}
+
 void CCustomMonster::shedule_Update(u32 DT)
 {
+    nlc_dead_schedule();
     VERIFY(!g_Alive() || processing_enabled());
     // Queue shrink
     VERIFY(_valid(Position()));

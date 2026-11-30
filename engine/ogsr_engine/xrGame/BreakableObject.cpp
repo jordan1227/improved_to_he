@@ -8,6 +8,7 @@
 #include "../xr_3da/xr_collide_form.h"
 #include "../xr_3da/NET_Server_Trash/net_utils.h"
 #include "clsid_game.h"
+#include "Level.h"
 #include "../Include/xrRender/Kinematics.h"
 
 //////////////////////////////////////////////////////////////////////
@@ -28,6 +29,8 @@ void CBreakableObject::Load(LPCSTR section)
     m_health_threshhold = pSettings->r_float(section, "hit_break_threthhold");
     m_damage_threshold = pSettings->r_float(section, "collision_break_threthhold");
     m_immunity_factor = pSettings->r_float(section, "immunity_factor");
+    m_nlc_keep_time = READ_IF_EXISTS(pSettings, r_u32, section, "nlc_broken_keep_time", 0) * 1000;
+    m_nlc_keep_far = READ_IF_EXISTS(pSettings, r_float, section, "nlc_broken_keep_far", 0.f);
     this->shedule.t_min = 1000;
     this->shedule.t_max = 1000;
 }
@@ -57,8 +60,15 @@ BOOL CBreakableObject::net_Spawn(CSE_Abstract* DC)
 void CBreakableObject::shedule_Update(u32 dt)
 {
     inherited::shedule_Update(dt);
-    if (m_pPhysicsShell && !bRemoved && Device.dwTimeGlobal - m_break_time > m_remove_time)
-        SendDestroy();
+    if (m_pPhysicsShell && !bRemoved)
+    {
+        const u32 keep = m_nlc_keep_time ? m_nlc_keep_time : m_remove_time;
+        bool gone = Device.dwTimeGlobal - m_break_time > keep;
+        if (!gone && m_nlc_keep_far > 0.f && Level().CurrentEntity())
+            gone = Level().CurrentEntity()->Position().distance_to(Position()) > m_nlc_keep_far;
+        if (gone)
+            SendDestroy();
+    }
 }
 void CBreakableObject::UpdateCL()
 {

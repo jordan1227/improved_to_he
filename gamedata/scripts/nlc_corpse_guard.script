@@ -1,0 +1,149 @@
+-- Placed and story corpses (sivol 2026-11-30).
+-- A stalker body placed dead by the level designers (all.spawn, or a quest spawn below), or one with a story id below
+-- 10000, is left alone until the player has searched it: no stalker looting (watcher_act online, AMK offline), no
+-- campfire dragging (xr_kamp), no rot (nlc_corpse_decay), no cleaner (sak_off_corpses). Searching it stamps the server
+-- object (s_storage, so a recycled id cannot inherit it); after that the normal rules apply and the cleaner clock starts
+-- from the search. Story ids still never rot: quest scripts look them up by id. Before this, the cleaner released most
+-- placed bodies without a story id on the first level change (esc_trup_bratka and its mixture among them).
+--
+-- Also the quest-item hold: a body that still carries a quest item (holds_section below) is not swapped to a skeleton
+-- or released by the cleaner (a release takes the whole inventory with it).
+
+local SEARCHED_SECTION = "player_searched"
+local SEARCHED_TAG = "[" .. SEARCHED_SECTION .. "]"
+local STORY_MAX = 10000
+
+-- every stalker spawned with health 0 in all.spawn (generated from all.spawn.improved_3.9.1_ogsr/unpacked, 2026-11-30;
+-- regenerate when all.spawn changes). Exact names: stalkers created in play get generated names.
+local placed_names = {
+	X16_ecolog_body_1 = true, X18_ecolog_body_1 = true, aver_stalker_corps_01 = true,
+	bar_ecolog_crush_dead = true, bar_ecolog_crush_dead_0000 = true, bar_ecolog_crush_dead_0001 = true,
+	bar_ecolog_crush_dead_0002 = true, bar_stalker = true, bun_ecolog_body_01 = true,
+	dar_stalker0000 = true, dar_stalker0000_0000 = true,
+	dsc_stalker_corps1_01 = true, dsc_stalker_corps1_02 = true, dsc_stalker_corps1_03 = true, dsc_trup_03 = true,
+	ecolog_body_2 = true,
+	esc_exit_bandit_2 = true, esc_stalker = true, esc_stalker_0000 = true, esc_stalker_corps1 = true,
+	esc_stalker_corps1_0000 = true, esc_stalker_corps1_0001 = true, esc_stalker_corpse = true,
+	esc_trup_bratka = true, esc_trup_scene = true, esc_tutorial_dead_novice = true,
+	gar_hellcar_group_3 = true, gar_stalker = true, gar_stalker_0000 = true, gar_stalker_0001 = true,
+	gar_stalker_0002 = true, gar_stalker_0005 = true, gar_trup_bratka = true,
+	gen_ecolog_body_1 = true, gen_ecolog_body_2 = true,
+	gen_military_body_1 = true, gen_military_body_2 = true, gen_military_body_3 = true,
+	kat_killer_dead = true, labx10_ecolog_body_01 = true, labx8_ecolog_body_1 = true,
+	leshyi = true, leshyi2 = true,
+	mar_ecolog_corpse_1 = true, mar_ecolog_corpse_2 = true, mar_ecolog_corpse_3 = true,
+	mil_stalker = true, mil_stalker_0000 = true, mil_stalker_0001 = true, mil_stalker_0002 = true,
+	mil_stalker_0004 = true,
+	rad_stalker_0001_dead = true, rad_stalker_0006_dead_scientist = true, rad_stalker_0007_dead_scientist = true,
+	rad_stalker_0008_dead_scientist = true,
+	red_stalker_corps_0001 = true, red_stalker_rjaboy = true,
+	ros_dead_stalker_01 = true, ros_dead_stalker_03 = true, ros_stalker = true,
+	val_bandit_rpg_dead = true, val_escort_bandit1_dead = true, val_escort_bandit2_dead = true, val_sos_dead1 = true,
+	vil_stalker_corps = true, war_ecolog_body_1 = true, war_ecolog_body_2 = true,
+	x16_stalker_pseudo_ghost = true, x18_military_body_1 = true, x18_stalker_corpse = true,
+	yan_specnaz_dead = true, yan_stalker = true,
+}
+
+-- quest bodies spawned by script (names are section + id there, so these match by section)
+local placed_sections = {
+	kishka_post_x18_gnus_corpse = true, -- sivol_worldspawns
+	convoy_crew_biryuk = true, -- sivol_worldspawns (convoy quest)
+	trup_mil_kurjer = true, -- sak.script create_corpse
+}
+
+local function story_guarded(sid)
+	return sid ~= nil and sid < STORY_MAX
+end
+
+local function game_minute()
+	return math.floor(game.get_game_time():diffSec(misc.base_time()) / 60)
+end
+
+-- placed by the designers (name or quest section)
+local function placed(name, sect)
+	return (name ~= nil and placed_names[name] == true) or (sect ~= nil and placed_sections[sect] == true)
+end
+
+local function is_placed_se(se)
+	return se ~= nil and placed(se:name(), se:section_name())
+end
+
+local function is_placed_obj(obj)
+	return obj ~= nil and placed(obj:name(), obj:section())
+end
+
+-- death_manager: a placed body (client object, by name or quest section) is not "killed by someone else"
+function is_placed_npc(obj)
+	return is_placed_obj(obj)
+end
+
+-- game minute the player first searched this body, or nil
+function searched_minute(se)
+	local ss = se and se.s_storage
+	if not ss or ss == "_" or not string.find(ss, SEARCHED_TAG, 1, true) then return nil end
+	local data = amk.parse_custom_data(ss)
+	local rec = data and data[SEARCHED_SECTION]
+	return rec and tonumber(rec.t) or nil
+end
+
+-- xr_motivator use_callback: the player opened a dead body
+function mark_searched(obj)
+	if obj == nil or obj:alive() then return end
+	if not (is_placed_obj(obj) or story_guarded(obj:story_id())) then return end
+	local se = alife():object(obj:id())
+	if se == nil or searched_minute(se) then return end
+	local data = (se.s_storage and se.s_storage ~= "_") and amk.parse_custom_data(se.s_storage) or {}
+	data[SEARCHED_SECTION] = { t = tostring(game_minute()) }
+	se.s_storage = amk.gen_custom_data(data)
+end
+
+-- server object of a dead stalker: still waiting for the player's first search
+function guarded_se(se)
+	if se == nil or not IsStalker(se) or se.is_alive then return false end
+	if not (is_placed_se(se) or story_guarded(se.m_story_id)) then return false end
+	return searched_minute(se) == nil
+end
+
+-- client object: watcher_act / xr_kamp (any creature; only dead stalkers can be guarded)
+function guarded(obj)
+	if obj == nil or not IsStalker(obj) or obj:alive() then return false end
+	if not (is_placed_obj(obj) or story_guarded(obj:story_id())) then return false end
+	return searched_minute(alife():object(obj:id())) == nil
+end
+
+-- sak_off_corpses: a placed body without a story id stays until searched (story ids keep their own sids_off gate)
+function blocks_cleaner(se)
+	return is_placed_se(se) and searched_minute(se) == nil
+end
+
+-- nlc_corpse_decay.can_rot (client object + its server object): an unsearched placed body does not roll for rot yet
+-- (story ids never rot there)
+function blocks_rot(obj, se)
+	return is_placed_obj(obj) and searched_minute(se) == nil
+end
+
+-- an item section a quest needs: quest_item, or watcher_act.bad_item except weapons and outfits (bad_item also marks
+-- a few ordinary guns such as wpn_bm16_full and two outfits, which must not keep a body forever). Cached per section.
+local hold_cache = {}
+function holds_section(sect)
+	local v = hold_cache[sect]
+	if v == nil then
+		v = false
+		if amk_offline_alife.check_bad_item(sect) then -- quest_item or bad_item, cached there
+			local ini = system_ini()
+			local cls = ini:line_exist(sect, "class") and ini:r_string(sect, "class") or ""
+			v = get_bool(sect, "quest_item", false) or not (string.find(cls, "^W") or cls == "E_STLK")
+		end
+		hold_cache[sect] = v
+	end
+	return v
+end
+
+-- client object: still carries something a quest needs
+function holds_protected(obj)
+	local found = false
+	obj:iterate_inventory(function(_, item)
+		if not found and holds_section(item:section()) then found = true end
+	end, nil)
+	return found
+end

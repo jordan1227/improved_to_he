@@ -849,6 +849,7 @@ function on_enemies_found( victim, vdata )
                                     end
                                 end
                                 news_main.on_offline_death( defender.player, attacker.player, attacker.weapon )
+                                death_manager.mark_offline_looted( defender.player ) -- sivol 2026-11-29: the winner loots
                                 local itA, v_itA, l_objA
                                 if
                                     items[ defender.player.id ]
@@ -933,6 +934,7 @@ function on_enemies_found( victim, vdata )
                                     news_main.on_offline_death(
                                         defender.player, attacker.player, attacker.weapon
                                     )
+                                    death_manager.mark_offline_looted( defender.player ) -- sivol 2026-11-29: the winner loots
                                     local itB, v_itB
                                     local l_objB
                                     if
@@ -1153,6 +1155,7 @@ function on_monsters_found( victim, vdata )
                                 news_main.on_offline_death(
                                     defender.player, attacker.player, attacker.weapon
                                 )
+                                death_manager.mark_offline_looted( defender.player ) -- sivol 2026-11-29: the winner loots
                                 local itA, v_itA
                                 local l_objA
                                 local taker = vdata.hunt and olr_offline_hunts.on_kill( defender.player, attacker.player, team_A ) or attacker.player -- [HE-PORT]
@@ -1290,12 +1293,13 @@ function on_npc_corpses_found( victim, vdata )
     for i = 1, #vdata.corpses.stalkers do
         v_obj = vdata.corpses.stalkers[ i ]
         local corpse = g_sim:object( v_obj.id )
-        local sid    = corpse.m_story_id
+        local sid    = corpse and corpse.m_story_id -- the body may be gone already
 		if
             corpse
             and corpse:name() == v_obj.name
             and ( sid >= BAD_OBJ_ID or sid < 1 )
             and not corpse_keeps_mixture( corpse )
+            and not nlc_corpse_guard.guarded_se( corpse ) -- placed/story bodies wait for the player's search
         then
             news_main.on_offline_corpse_found( victim, corpse )
             id = corpse.id
@@ -1315,6 +1319,7 @@ function on_npc_corpses_found( victim, vdata )
                 end
             end
             he_npc_wardrobe.strip_corpse_offline( victim, corpse ) -- [HE-PORT]
+            death_manager.mark_offline_looted( corpse ) -- sivol 2026-11-29
         end
     end
     if vdata then

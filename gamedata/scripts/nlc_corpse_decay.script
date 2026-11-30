@@ -1,12 +1,13 @@
 local ROT_SECTION = "rotting"
 local ROLL_SECTION = "rotting_roll" -- present = the rot roll failed for this body (no rot, ever)
 local ROT_OVERDUE = 24 * 60 * 60 -- after replace_time: a rotting body left on another level may be cleaned
+local GNAWED_SWAP_DIST = 150 -- m: a gnawed rotting body turns to bones only this far from the player
 local SKELETON_SECTION = "nlc_corpse_skeleton"
 local LEGACY_FAKE_SECTION = "zombie_trup_fc"
 local FLY_SOUND = "anomaly\\rot_flies"
 local ROT_DELAY = 24 * 60 * 60
 local REPLACE_DELAY = 48 * 60 * 60
-local SKELETON_LIFETIME = 72 * 60 * 60
+local SKELETON_LIFETIME = 24 * 60 * 60 -- was 72 h (2026-11-30): fresh / rotting / bones, one day each; removed only offline
 local ROT_CHANCE = 30 -- % of stalker corpses that rot (was 5; 2026-11-29, sak_off_corpses now keeps corpses 3 days)
 local COUGH_COOLDOWN = 60000 -- ms of real time between two coughs at most (was every 2-3 s plus the sound)
 local PP_RAMP_INTERVAL = 2500 -- ms between the smell effector steps (+0.05 each, 0.1 -> 1)
@@ -131,6 +132,10 @@ local function can_rot(obj, sobj)
 	end
 	local sid = sobj.m_story_id
 	if sid and sid <= 10000 then
+		return false
+	end
+	-- a body placed by the designers waits for the player's first search (nlc_corpse_guard)
+	if nlc_corpse_guard.blocks_rot(obj, sobj) then
 		return false
 	end
 	return true
@@ -312,7 +317,8 @@ local function spawn_skeleton(pos, lvid, gvid, grounded)
 	if grounded then
 		spawn_pos = vector():set(pos.x, pos.y - skeleton.min_y - GROUND_SINK, pos.z)
 	end
-	local skel = alife():create("breakable_object", spawn_pos, lvid, gvid)
+	-- system.ltx: broken bones stay 5 real minutes or until the player is 150 m away (engine .248; was 10 s)
+	local skel = alife():create("nlc_corpse_skeleton_brkbl", spawn_pos, lvid, gvid)
 	if not skel then
 		return nil
 	end
@@ -355,12 +361,22 @@ local function update_corpse(obj)
 		return
 	end
 	entry.next_update = realtime + UPDATE_INTERVAL
+	-- scavengers fed on it (olr_reactive carrion, extended preset): what is left is bones, swapped only out of sight
+	-- (dead bodies stay online at any distance on the player's level)
+	-- the swap releases the body with its inventory: one that still carries a quest item stays a rotting body
+	if olr_reactive.is_gnawed(id) then
+		if db.actor and obj:position():distance_to(db.actor:position()) > GNAWED_SWAP_DIST
+			and not nlc_corpse_guard.holds_protected(obj) then
+			queue_replace(id, obj)
+		end
+		return
+	end
 	local now = now_seconds()
 	if now < entry.rot_time then
 		return
 	end
 	update_sound(entry, obj)
-	if already_dead(obj) or now >= entry.replace_time then
+	if (already_dead(obj) or now >= entry.replace_time) and not nlc_corpse_guard.holds_protected(obj) then
 		queue_replace(id, obj)
 	end
 end
@@ -409,13 +425,16 @@ local function replace_legacy_one()
 	end
 end
 
+-- a skeleton is removed only out of sight: on another level, or beyond GNAWED_SWAP_DIST on the player's (a breakable
+-- object never switches offline there: CSE_ALifeObjectBreakable::can_switch_offline is false)
 local function cleanup_skeleton_one()
 	local now = now_seconds()
+	local apos = db.actor and db.actor:position()
 	for id, remove_time in pairs(skeletons) do
 		local sobj = alife():object(id)
 		if not sobj then
-			skeletons[id] = nil
-		elseif now >= remove_time then
+			skeletons[id] = nil -- shot or kicked apart: the engine removed it 10 s after it broke
+		elseif now >= remove_time and (not sobj.online or (apos and sobj.position:distance_to(apos) > GNAWED_SWAP_DIST)) then
 			skeletons[id] = nil
 			alife():release(sobj, true)
 			return
@@ -423,8 +442,28 @@ local function cleanup_skeleton_one()
 	end
 end
 
+-- skeletons from before 2026-11-30 carry a 72 h remove_time: cap it to SKELETON_LIFETIME from now, once (written back)
+local function cap_skeleton_time(sobj, remove_time, now)
+	local cap = now + SKELETON_LIFETIME
+	if remove_time <= cap then
+		return remove_time
+	end
+	local pk = get_netpk(sobj, 1)
+	if pk and pk:isOk() then
+		local data = pk:get()
+		data.custom_data = amk.gen_custom_data({
+			[SKELETON_SECTION] = {
+				remove_time = tostring(cap)
+			}
+		})
+		pk:set(data)
+	end
+	return cap
+end
+
 local function scan_server_corpses()
 	skeletons = {}
+	local now = now_seconds()
 	for id, sobj in alife():objects() do
 		if id ~= 0 and IsStalker(sobj) and not sobj.is_alive then
 			local entry = read_state(sobj)
@@ -434,7 +473,7 @@ local function scan_server_corpses()
 		elseif id ~= 0 then
 			local remove_time = read_skeleton_remove_time(sobj)
 			if remove_time then
-				skeletons[id] = remove_time
+				skeletons[id] = cap_skeleton_time(sobj, remove_time, now)
 			end
 		end
 	end
@@ -513,7 +552,9 @@ end
 -- only happens online, so a body left offline on another level otherwise stays forever
 function rotting_overdue(sobj)
 	local entry = read_state(sobj)
-	return entry ~= nil and now_seconds() >= entry.replace_time + ROT_OVERDUE
+	if entry == nil then return false end
+	if olr_reactive.is_gnawed(sobj.id) then return true end -- it would be bones already
+	return now_seconds() >= entry.replace_time + ROT_OVERDUE
 end
 
 function force_start(obj, rot_delay, replace_delay)

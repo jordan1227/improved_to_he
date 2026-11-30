@@ -399,6 +399,7 @@ function motivator_binder:use_callback(obj, who)
 			sak_off_corpses.check_looted(obj)
 		end
 		if who:id()==0 then
+			nlc_corpse_guard.mark_searched(obj) -- sivol 2026-11-30: placed/story bodies wait for this first search
 			--local activ=db.actor:active_slot()
 			--if activ~= NO_ACTIVE_SLOT and (activ~=0 or string.find(db.actor:item_in_slot(0):section(),"wpn_knife",1,true)~=nil) then--db.actor:item_in_slot(0):section()~="wpn_knife" or db.actor:item_in_slot(0):section()~="wpn_knife_m1") then
 			--	params.set_obj_usable(obj:id(),false)
@@ -454,45 +455,58 @@ function motivator_binder:update(delta)
 		self.first_update = true
 	end
 
-	if self.st.state_mgr then
-		if self.object:alive() then
-			self.st.state_mgr:update()
-			if self.st.state_mgr.combat==false and
-				self.st.state_mgr.alife==false
-			then
-				trade_manager.update(self.object)
-			end
-		else
+	-- [sivol 2026-11-29] a corpse needs only the first-update drop and particles (above), its tip and the plain
+	-- on_npc_update (nlc_corpse_decay); the rest ran 2-10 times a second per body for nothing (dead bodies stay
+	-- online on the player's level at any distance)
+	if not self.object:alive() then
+		if self.st.state_mgr then
 			self.st.state_mgr = nil
 		end
-	end
-	if self.object:alive() then
-		xr_sound.update(self.object)
-	end
-	if self.object:alive() then
-		if self.object:is_talk_enabled() then
-			self.object:set_tip_text("character_use")
-		else
-			self.object:set_tip_text("")
+		if not self.dead_tip then
+			self.object:set_tip_text("to_scan_body")
+			self.dead_tip = true
+			-- rx_ai.npc_update used to drop a phrase cut short by the death (stale entry for a reused id)
+			if rx_sound then rx_sound.npc_update(self.object) end
 		end
+		self.am:call( "on_npc_update", self.object, delta )
+		return
+	end
+	self.dead_tip = nil
+	if self.st.state_mgr then
+		self.st.state_mgr:update()
+		if self.st.state_mgr.combat==false and
+			self.st.state_mgr.alife==false
+		then
+			trade_manager.update(self.object)
+		end
+	end
+	xr_sound.update(self.object)
+	if self.object:is_talk_enabled() then
+		self.object:set_tip_text("character_use")
 	else
-		self.object:set_tip_text("to_scan_body") 
+		self.object:set_tip_text("")
 	end
-	self.object:info_clear()
-	local best_enemy = self.object:best_enemy()
-	if best_enemy then
-		self.object:info_add('enemy -- ' .. best_enemy:name())
+	-- debug overlay only (info_add is a no-op outside DEBUG builds): fl rawset(_G, "npc_debug_info", true)
+	if rawget(_G, "npc_debug_info") then
+		self.object:info_clear()
+		local best_enemy = self.object:best_enemy()
+		if best_enemy then
+			self.object:info_add('enemy -- ' .. best_enemy:name())
+		end
+		local active_section = db.storage[self.object:id()].active_section
+		if active_section then
+			self.object:info_add('section -- ' .. active_section)
+		end
+		self.object:info_add('name -- ' .. self.object:name())
 	end
-	local active_section = db.storage[self.object:id()].active_section
-	if active_section then
-		self.object:info_add('section -- ' .. active_section)
-	end
-	self.object:info_add('name -- ' .. self.object:name())
 	xrs_ai.npc_update(self)
 	if rx_ai then rx_ai.npc_update(self.object,self.st) end
 	----------- added for OGSE Anomaly Evader --------------
 	self.am:call( "on_npc_update", self.object, delta )
-	self.am:call( "on_npc_update." .. self.object:id(), self.object, delta )
+	if not self.upd_key then
+		self.upd_key = "on_npc_update." .. self.object:id()
+	end
+	self.am:call( self.upd_key, self.object, delta )
 	--------------------------------------------------------
 end
 
