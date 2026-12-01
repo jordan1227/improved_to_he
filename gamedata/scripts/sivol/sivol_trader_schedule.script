@@ -1,0 +1,49 @@
+-- NLC: trader schedules (Journal > Trader schedules), the text version of the Old HE "Grafiki torgovcev" pages.
+-- Each article rides on its own info (schedule_*_art, gameplay\encyclopedia_schedule.xml), given once the actor
+-- has traded with that trader: the older schedule_* flags from the barter phrases, price_sidor for Sidorovich.
+-- The engine adds an article only when its info is first received, so sync() also runs on every load: a save
+-- made before this feature gets the pages of the traders it already traded with, and no others.
+-- Sherstyuk's page waits for sherstuk_holiday_allowed, the info that switches his days off on (sak.script).
+-- The day lists in schedule_*_text (text\*\sak_strings_trade.xml) copy the day-of-month formulas:
+--   Sidorovich  xr_conditions.is_holiday_sidor
+--   Kuznetsov   gulag_escape.script esc_bridge state
+--   Petrenko    gulag_bar.script yan_dolg_petrenko state
+--   Menyala     xr_conditions.art_exch_shift_mil
+--   Sherstyuk   xr_conditions.is_holiday_sherstyk, is_sherstyk_night
+--   Prosha      sak_dialog.is_holiday_prosha
+-- Change the text together with the formula.
+-- fl sivol_trader_schedule.report()     which flags and pages the actor has
+
+local TRADERS = {
+	{ flag = "price_sidor",       art = "schedule_sidor_art" },
+	{ flag = "schedule_kuzya",    art = "schedule_kuzya_art" },
+	{ flag = "schedule_petrenko", art = "schedule_petrenko_art" },
+	{ flag = "schedule_menyala",  art = "schedule_menyala_art" },
+	{ flag = "schedule_sherstuk", art = "schedule_sherstuk_art", also = "sherstuk_holiday_allowed" },
+	{ flag = "schedule_prosha",   art = "schedule_prosha_art" },
+}
+
+-- also a dialog action (barter phrases): the speaker arguments are ignored
+function sync()
+	local actor = db.actor
+	if not actor then return end
+	for _, t in ipairs( TRADERS ) do
+		if actor:has_info( t.flag ) and ( not t.also or actor:has_info( t.also ) ) and not actor:has_info( t.art ) then
+			actor:give_info_portion( t.art )
+		end
+	end
+end
+
+function report()
+	local actor = db.actor
+	if not actor then return end
+	for _, t in ipairs( TRADERS ) do
+		log2( "[sivol_trader_schedule] %s=%s%s %s=%s", t.flag, tostring( actor:has_info( t.flag ) ),
+			t.also and string.format( " %s=%s", t.also, tostring( actor:has_info( t.also ) ) ) or "",
+			t.art, tostring( actor:has_info( t.art ) ) )
+	end
+end
+
+function attach( sm )
+	sm:subscribe( { signal = "on_spawn", fun = function() dsh.exec_on_update( sync ) end } )
+end
