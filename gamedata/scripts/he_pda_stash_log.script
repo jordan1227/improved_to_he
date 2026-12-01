@@ -1,8 +1,14 @@
--- Stash log of the PDA Notes tab: when (day, time) and on which level the player was told about a stash.
--- Only that (docs/PDA_UPGRADE_DESIGN.md P12): no opened/untouched status, the player remembers what they
--- emptied. One hook, treasure_manager.CTreasure:give_treasure, calls on_issued when the information
--- reaches the player. Existing saves are filled in from the treasure manager with an unknown date.
-local KEY = "he_stash_log_v1" -- [stash key] = { gm = absolute game minutes, day, h, m, lvl = level name }
+-- Stash log of the PDA Notes tab: when (day, time) and on which level the player was told about a stash,
+-- and whether the stash has since been found (docs/PDA_UPGRADE_DESIGN.md P12).
+-- Hooks: treasure_manager.CTreasure:give_treasure calls on_issued when the information reaches the player;
+-- CTreasure:treasure_empty (the first item taken from the box) calls on_found.
+-- Existing saves are filled in from the treasure manager: issued stashes with an unknown date, and
+-- logged stashes the manager no longer holds active (emptied before this log tracked it) as found, undated.
+local KEY = "he_stash_log_v1" -- [stash key] = { gm, day, h, m, lvl = level name, found = { gm, day, h, m } | {} }
+
+local C_STAMP = "%c[255,160,160,160]"
+local C_FOUND = "%c[255,130,190,110]"
+local C_FOUND_TEXT = "%c[255,120,120,120]"
 
 local function tr(id) return game.translate_string(id) end
 
@@ -12,6 +18,15 @@ local function log_table()
 	return log
 end
 
+local function now_stamp()
+	return {
+		gm = misc.game_time_minutes(),
+		day = timers.Get_Game_Days() or 0,
+		h = level.get_time_hours(),
+		m = level.get_time_minutes(),
+	}
+end
+
 -- Level the stash box is on, from its story object; nil when it cannot be told.
 local function box_level(target)
 	local sobj = target and alife():story_object(target)
@@ -19,22 +34,34 @@ local function box_level(target)
 	return alife():level_name(game_graph():vertex(sobj.m_game_vertex_id):level_id())
 end
 
+-- A stash issued again after it was emptied (stashes outside the named list can be) gets a fresh record.
 function on_issued(k)
 	local log = log_table()
-	if log[k] then return end
+	if log[k] and not log[k].found then return end
 	local tm = treasure_manager.get_treasure_manager()
 	local info = tm and tm.treasure_info[k]
-	log[k] = {
-		gm = misc.game_time_minutes(),
-		day = timers.Get_Game_Days() or 0,
-		h = level.get_time_hours(),
-		m = level.get_time_minutes(),
-		lvl = box_level(info and info.target),
-	}
+	local rec = now_stamp()
+	rec.lvl = box_level(info and info.target)
+	log[k] = rec
 	set_value(KEY, log)
 end
 
--- Stashes already issued before this log existed: shown with an unknown date.
+-- First item taken from a logged stash box. Later items and unlogged boxes change nothing.
+function on_found(k)
+	local log = log_table()
+	local rec = log[k]
+	if not rec or rec.found then return end
+	rec.found = now_stamp()
+	set_value(KEY, log)
+end
+
+-- Found, unless the manager holds the stash active again (issued anew, before on_issued reset the record).
+local function is_found(rec, info)
+	return rec.found ~= nil and not (info and info.active == true)
+end
+
+-- Stashes issued before this log existed get an unknown date; logged stashes the manager holds
+-- inactive were emptied before found-tracking existed and are marked found with an unknown date.
 local function backfill(log)
 	local tm = treasure_manager.get_treasure_manager()
 	if not tm then return log end
@@ -42,6 +69,13 @@ local function backfill(log)
 	for k, v in pairs(tm.treasure_info) do
 		if v.active == true and v.done == true and not log[k] then
 			log[k] = { lvl = box_level(v.target) }
+			changed = true
+		end
+	end
+	for k, rec in pairs(log) do
+		local info = tm.treasure_info[k]
+		if not rec.found and info and info.active ~= true then
+			rec.found = {}
 			changed = true
 		end
 	end
@@ -56,18 +90,34 @@ local function header(rec)
 		or tr("he_stash_log_unknown")
 end
 
--- Body of the pinned Stashes entry, newest first.
+local function found_tag(f)
+	return f.gm and string.format(tr("he_stash_log_found"), f.day or 0) or tr("he_stash_log_found_unknown")
+end
+
+-- Body of the pinned Stashes entry: unfound stashes first, then found ones, each newest first.
 function notes_text()
+	local tm = treasure_manager.get_treasure_manager()
 	local list = {}
 	for k, rec in pairs(backfill(log_table())) do
 		local desc = engine_callbacks.stash_description(k)
-		if desc then table.insert(list, { rec = rec, desc = desc }) end
+		if desc then
+			local found = is_found(rec, tm and tm.treasure_info[k])
+			table.insert(list, { rec = rec, desc = desc, found = found })
+		end
 	end
 	if #list == 0 then return tr("he_stash_log_empty") end
-	table.sort(list, function(a, b) return (a.rec.gm or -1) > (b.rec.gm or -1) end)
+	table.sort(list, function(a, b)
+		if a.found ~= b.found then return not a.found end
+		return (a.rec.gm or -1) > (b.rec.gm or -1)
+	end)
 	local out = ""
 	for _, e in ipairs(list) do
-		out = out .. "%c[255,160,160,160]" .. header(e.rec) .. "\\n%c[default]" .. e.desc .. "\\n \\n"
+		if e.found then
+			out = out .. C_STAMP .. header(e.rec) .. "   " .. C_FOUND .. found_tag(e.rec.found)
+				.. "\\n" .. C_FOUND_TEXT .. e.desc .. "%c[default]\\n \\n"
+		else
+			out = out .. C_STAMP .. header(e.rec) .. "\\n%c[default]" .. e.desc .. "\\n \\n"
+		end
 	end
 	return out
 end
