@@ -5,6 +5,13 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.257 (2026-12-01)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `A02C2A38C29DF25E6F69AB3C1EB92727A60E28232A92B40C6760EDC7B6C14867` (archived with its PDB in `nlc_tools/builds/20261201_161055_a02c2a38`).
+- **Status:** runtime pending. Built on `nlc-3.589.256`.
+- Mouse wheel: neither the fire-mode switch (`g_mouse_wheel_switch_slot 0`) nor the slot switch reacts while the movement-only input block is on (watch raised in hold or toggle mode, alarm editor, other HUD gestures) or the watch key is held; the watch's own wheel paging no longer also changes fire mode. Scope zoom on the wheel is unchanged.
+
 ## nlc-3.589.256 (2026-12-01)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

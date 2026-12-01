@@ -246,19 +246,24 @@ void CActor::IR_OnMouseWheel(int direction)
     if (inventory().Action((direction > 0) ? kWPN_ZOOM_DEC : kWPN_ZOOM_INC, CMD_START))
         return;
 
+    // NLC: the script wheel callback (watch pages, alarm editor) has already run and cannot consume the wheel.
+    // While a HUD gesture holds the movement-only block (watch up in hold or toggle mode) or the watch key is
+    // down before the raise sets it, neither the slot switch nor the fire-mode switch may react.
+    extern bool g_block_all_except_movement;
+    if (g_block_all_except_movement)
+        return;
+    const int watch_dik = get_action_dik(action_name_to_id("watch"));
+    if (watch_dik && pInput->iGetAsyncKeyState(watch_dik))
+        return;
+
     if (psActorFlags.test(AF_MOUSE_WHEEL_SWITCH_SLOTS))
     {
-        extern bool g_block_all_except_movement;
-        if (!g_block_all_except_movement)
+        if (!nlc_slot_hold_take(direction > 0 ? kNEXT_SLOT : kPREV_SLOT))
         {
-            const int watch_dik = get_action_dik(action_name_to_id("watch"));
-            if ((!watch_dik || !pInput->iGetAsyncKeyState(watch_dik)) && !nlc_slot_hold_take(direction > 0 ? kNEXT_SLOT : kPREV_SLOT))
-            {
-                if (direction > 0)
-                    OnNextWeaponSlot();
-                else
-                    OnPrevWeaponSlot();
-            }
+            if (direction > 0)
+                OnNextWeaponSlot();
+            else
+                OnPrevWeaponSlot();
         }
     }
     else
