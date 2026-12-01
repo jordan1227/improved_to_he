@@ -14,6 +14,7 @@
 #include "agent_memory_manager.h"
 #include "explosive.h"
 #include "sound_player.h"
+#include "nlc_stealth.h" // NLC 21.18 diagnostics
 
 class CMemberPredicate2
 {
@@ -102,6 +103,8 @@ void CAgentMemberManager::register_in_combat(const CAI_Stalker* object)
 #endif // DEBUG
 
     squad_mask_type m = mask(object);
+    if (!(m_combat_mask & m))
+        nlc_stealth::on_combat_reg(object, true); // NLC 21.18 diagnostics
     m_actuality = m_actuality && ((m_combat_mask | m) == m_combat_mask);
     m_combat_mask |= m;
 }
@@ -124,6 +127,8 @@ void CAgentMemberManager::unregister_in_combat(const CAI_Stalker* object)
 #endif // DEBUG
 
     squad_mask_type m = mask(object);
+    if (m_combat_mask & m)
+        nlc_stealth::on_combat_reg(object, false); // NLC 21.18 diagnostics
     m_actuality = m_actuality && ((m_combat_mask & (squad_mask_type(-1) ^ m)) == m_combat_mask);
     m_combat_mask &= squad_mask_type(-1) ^ m;
 }

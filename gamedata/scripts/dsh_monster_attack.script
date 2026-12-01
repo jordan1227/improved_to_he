@@ -325,6 +325,11 @@ local function clear_expired_snapshot()
 end
 
 function on_actor_weapon_fire(item)
+    -- docs/STEALTH_DESIGN.md 21.5: retired by default; the engine tiers own mutant gunshot hearing
+    if not (sivol_stealth_cfg and sivol_stealth_cfg.monster_gunshot_script) then
+        last_gunshot = nil
+        return
+    end
     if const.underground(level.name()) or not db.actor then return end
     if not (item and item:is_weapon() and not item:is_knife() and not item:is_binoculars()) then
         return
@@ -424,6 +429,19 @@ function on_alive_monster_has_been_updated(obj, delta)
         -- whether the engine created an unattributed sound/danger state itself.
         queue_ai_observation(obj, "natural_control", shot.serial)
     end
+end
+
+-- weapon noise class of a shot, kept for sivol_stealth_suspicion's far-shot ring (docs/STEALTH_DESIGN.md 21.6):
+-- profile name (loud_pistol / loud_longarm = unsuppressed) and the loaded ammo section; nil for non-shots and GL mode
+function shot_noise(item)
+    if not (item and item:is_weapon() and not item:is_knife() and not item:is_binoculars()) then
+        return nil
+    end
+    if weapon_is_in_gl_mode(item) then
+        return nil
+    end
+    local _, _, profile_name, _, ammo_section = resolve_noise_profile(item)
+    return profile_name, ammo_section
 end
 
 function attach(sm)

@@ -508,6 +508,7 @@ void CCustomMonsterScript::script_register(lua_State* L)
                   .def("nlc_set_phantom", &CCustomMonster::nlc_set_phantom) // NLC
                   .def("nlc_add_enemy", &CCustomMonster::nlc_add_enemy)
                   .def("nlc_reveal_enemy", &CCustomMonster::nlc_reveal_enemy)
+                  .def("nlc_reveal_enemy_at", &CCustomMonster::nlc_reveal_enemy_at)
                   .def("nlc_controller_thralls", &CCustomMonster::nlc_controller_thralls)
                   .def("nlc_controller_take", &CCustomMonster::nlc_controller_take)
                   .def("nlc_controller_phase", &CCustomMonster::nlc_controller_phase)

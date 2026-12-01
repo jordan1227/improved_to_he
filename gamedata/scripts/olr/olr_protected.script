@@ -546,6 +546,29 @@ function is_quest_bound(se)
 	return quest_bound_reason(se) ~= nil
 end
 
+-- [sivol] stealth (docs/STEALTH_DESIGN.md 21.8): the named-NPC reasons only, checked before the scene smart (which
+-- quest_bound_reason reports first): protected, story_id, gulag_name, gulag_profile, written_name; nil otherwise.
+-- Cached per id for a minute like quest_bound_reason.
+local static_cache = {}
+
+function quest_static_reason(se)
+	if not ( se and se.id and se.id ~= 0 ) then return nil end
+	local name = se:name()
+	local c = static_cache[se.id]
+	local now = time_global()
+	if c and c.name == name and now < c.till then return c.why end
+	local why = nil
+	if is_no_offline_alife_obj(name) then why = "protected"
+	elseif has_sid(se) and not quests_done(name) then why = "story_id"
+	elseif gulag_names[name] then why = "gulag_name"
+	elseif IsStalker(se) and not generic(se, name) then
+		if se.profile_name and gulag_profiles[se:profile_name()] then why = "gulag_profile"
+		elseif olr_trader_runs.has_story_name(se) then why = "written_name" end
+	end
+	static_cache[se.id] = { name = name, why = why, till = now + 60000 }
+	return why
+end
+
 -- [HE-PORT]
 function is_travel_blocked(name)
 	if always_protected[ name ] then return true end

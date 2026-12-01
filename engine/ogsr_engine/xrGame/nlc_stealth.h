@@ -12,6 +12,7 @@ class CBaseMonster;
 class CAI_Stalker;
 class CVisualMemoryManager;
 class CHangingLamp;
+class CActor;
 struct CVisionParameters;
 struct lua_State;
 
@@ -49,6 +50,11 @@ extern bool g_vis_mtl; // foliage table or foliage_k active (stalker rays toward
 inline float rate_mult(bool stalker, bool danger) { return stalker ? (danger ? g_danger_rate_mult : g_free_rate_mult) : g_monster_rate_mult; }
 
 bool tracked(u16 observer_id); // watched, or log_events on
+// 21.18 diagnostics (log_events): combat registration changes of a stalker (via "engine" or "script"), and the actor
+// made an enemy from sound or hit memory (possible only while registered in combat)
+extern LPCSTR g_combat_reg_via;
+void on_combat_reg(const CAI_Stalker* stalker, bool on);
+void on_enemy_from_memory(const CAI_Stalker* stalker, const CEntityAlive* enemy, LPCSTR source);
 
 // AI sky light for an object: env hemisphere brightness x sky visibility (0..1 each);
 // the engine's own luminosity scales sky visibility by the render constant 0.08
@@ -198,6 +204,16 @@ void on_frame();
 float actor_ray_threshold(float distance, float base);
 // see-through of a material on a stalker ray towards the actor (vision thread): [nlc_vis_transparency], then ^foliage_k
 float actor_mtl_transp(u16 mtl, float vis);
+
+// ---- 21: hearing pass ----
+// AI range of the actor's next footstep by gait (step_ai_crouch / walk / run / sprint / land; 0 = the sound's own);
+// noclip: the listener query is not clipped to ai_dist x volume (step_ai_noclip)
+float actor_step_ai_dist(const CActor* actor, bool& noclip);
+// a stalker heard an actor footstep at this weighted power (at or above its base threshold): step exposure
+// (decays with step_exp_tau_ms; off at 0). Read by scripts through nlc_stealth_step_exposure(id).
+void stalker_step_exposure(const CAI_Stalker* stalker, float weighted_power);
+// a monster turns and goes to a point after an actor shot it heard only faintly or not at all (script far-shot ring)
+// is in the Lua API: nlc_stealth_monster_notice(id, x, y, z) -> monster_notice(..., "shot_far")
 // one-time sum bump (fraction of the visibility threshold) after an unsuppressed actor shot (CVisualMemoryManager::visible)
 float flash_reveal(CCustomMonster* observer, CVisualMemoryManager& v, float distance);
 

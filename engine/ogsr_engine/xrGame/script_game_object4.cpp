@@ -12,6 +12,7 @@
 #include "alife_simulator.h"
 
 #include "ai/stalker/ai_stalker.h"
+#include "nlc_stealth.h" // NLC 21.18 diagnostics
 #include "stalker_movement_manager.h"
 
 #include "sight_manager_space.h"
@@ -972,7 +973,9 @@ void CScriptGameObject::register_in_combat()
 {
     CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(&object());
     ASSERT_FMT(stalker, "[%s]: %s not a CAI_Stalker", __FUNCTION__, object().cName().c_str());
+    nlc_stealth::g_combat_reg_via = "script"; // NLC 21.18 diagnostics (xrs_battle_ai)
     stalker->agent_manager().member().register_in_combat(stalker);
+    nlc_stealth::g_combat_reg_via = "engine";
 }
 
 void CScriptGameObject::unregister_in_combat()
@@ -980,7 +983,11 @@ void CScriptGameObject::unregister_in_combat()
     CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(&object());
     ASSERT_FMT(stalker, "[%s]: %s not a CAI_Stalker", __FUNCTION__, object().cName().c_str());
     if (stalker->g_Alive() && stalker->agent_manager().member().registered_in_combat(stalker))
+    {
+        nlc_stealth::g_combat_reg_via = "script";
         stalker->agent_manager().member().unregister_in_combat(stalker);
+        nlc_stealth::g_combat_reg_via = "engine";
+    }
 }
 
 void CScriptGameObject::setEnabled(bool value)

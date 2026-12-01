@@ -63,6 +63,51 @@ steps_not_attack = true      -- a heard actor step never makes the actor a battl
 -- repeated heard concern (faint shots, steps, near misses, noises): the 2nd investigates (temperament +1,
 -- half the error), the 3rd raises the camp to high alert and sends a pair
 concern_window_ms = 30000
+-- hearing pass (docs/STEALTH_DESIGN.md 21.6, 21.8, 21.9)
+quest_gate = true            -- named quest NPCs (OLR quest_bound_reason below) look and duck in place, never walk off
+quest_static_reasons = { protected = true, story_id = true, gulag_name = true, gulag_profile = true, written_name = true }
+step_reveal_e = 3.0          -- step exposure (engine step_exp_tau_ms) that turns a heard-step danger into a fight (0 = never)
+step_reveal_range = 15       -- metres from the NPC
+step_reveal_alert_k = 0.7    -- an NPC already suspicious or on camp alert needs this share of step_reveal_e
+far_shot = true              -- unsuppressed actor shots: hostiles beyond the engine's hearing edge get a heard concern
+far_shot_range = { pistol = 80, intermediate = 110, medium = 120, shotgun = 120, full_power = 150 }
+far_shot_inner = { pistol = 30, intermediate = 41, medium = 45, shotgun = 45, full_power = 52 } -- the engine hears inside this
+far_shot_burst_ms = 1500     -- shots this close together are one burst: one concern
+far_shot_error_k = 0.25      -- guessed point: up to distance x this off the shooter
+far_shot_trip = 60           -- a heard shot farther than max_trip pulls the NPC this far toward it (quest-bound: max_trip)
+far_reveal_shots = 5         -- unsuppressed shots within far_reveal_window_ms heard within far_reveal_range...
+far_reveal_window_ms = 10000
+far_reveal_range = 60        -- ...reveal the actor: the NPC fights (0 shots = off)
+far_shot_monsters = true     -- mutants in the ring (within their max_hear_dist) go to the guessed point
+far_shot_max_dy = 6          -- metres of height difference: farther up or down (other floors) is not reached by the ring
+far_shot_investigate_share = 0.5 -- the nearer part of the ring (this share) hears enough to go and check at once
+-- docs/STEALTH_DESIGN.md 21.15-21.16: shots heard, near misses and ricochets. The weapon comes up first (sloppy
+-- NPCs only later); temperament, rank and faction vary what follows. One ladder, each step at least as strong:
+-- distant shot: look; near shot heard: shot reaction + combat-ready search + camp alert; ricochet 8-20 m (or a near
+-- miss from far away): the same; shot at (near miss, ricochet within shot_at_range): combat toward a guessed point
+heard_shot = true            -- a heard shot above investigate_v starts a shot reaction instead of the calm investigation
+heard_shot_weights = {       -- duck, lookback, cover, flank (one step milder than shot_weights)
+    lazy     = { 60, 30, 10, 0 },
+    curious  = { 0, 60, 35, 5 },
+    careful  = { 0, 20, 65, 15 },
+    tactical = { 0, 0, 50, 50 },
+}
+heard_search_k = 1.5         -- shot episodes search this much longer
+heard_alert_s = 60           -- after a shot episode's search: on guard at the spot, weapon in hands
+heard_camp_alert = true      -- a shot episode raises the camp alert; idle camp mates turn toward the point, weapon up
+heard_camp_range = 80        -- metres: camp mates farther away are only on alert
+shot_at_range = 8            -- metres from the NPC: a nearer ricochet is "shot at" (combat toward a guessed point)
+shot_at_far = 60             -- metres to the shooter: farther near misses and ricochets are only the alarmed reaction
+shot_at_reveal_ms = { 300, 900 } -- after the rank reaction delay (ducking): then combat
+-- 21.18: a suppressed shooter is not located by a muzzle report: his first near miss or close ricochet is the alarmed
+-- reaction and search (camp alert, not high) with a vaguer guess; the second within concern_window_ms is "shot at"
+supp_first_alarm = true
+supp_window_ms = 3000        -- a near miss / ricochet this soon after an actor shot belongs to that shot
+-- 21.19 quest safety (audit 2026-12-01)
+scene_schemes = { remark = true } -- NPCs in these schemes (scene lines, animations) get no stealth reactions at all:
+                             -- taking their state mid-phrase can drop the scheme's callback and freeze the scene
+scene_ignore_dist = 10       -- logic danger ignore_distance below this (metres): the scene author silenced dangers
+quest_episode_ms = 45000     -- quest-bound NPCs (OLR quest_bound_reason): episode cap, no long search or guard hold
 -- corpses (sivol_stealth_alert keeps death times and checked bodies)
 corpse_fresh_s = 1500        -- game seconds: 25 game minutes = 5 real minutes
 corpse_recent_s = 9000       -- game seconds: 2.5 game hours = 30 real minutes
@@ -142,6 +187,8 @@ actid = 18960
 local registry = {}      -- id -> storage of NPCs with this scheme
 local test_ids = {}      -- harness: id -> true, suspicion runs even when not hostile
 local rico = {}          -- ricochets per npc (ricochet_handled)
+local guessed_until = {} -- npc id -> time: combat started from a guessed shooter point (21.17, read by xrs_battle_ai)
+guessed_ms = 30000       -- the guess holds this long unless the NPC sees the actor first
 local test_rate = {}     -- harness: id -> detection rate factor
 local investigations = {} -- key -> count
 
@@ -252,6 +299,15 @@ local function reachable_vertex(npc, point, loose)
     return nil
 end
 
+-- OLR's reason why this object is quest-bound (cached there per id for a minute); nil = free or gate off
+local function quest_reason(obj)
+    if not (quest_gate and olr_protected and olr_protected.quest_bound_reason) then
+        return nil
+    end
+    local se = alife() and alife():object(obj:id())
+    return se and olr_protected.quest_bound_reason(se) or nil
+end
+
 -- quest safety: who may leave his place for a stealth reaction (investigate, cover, flank, chase)
 local function may_move_local(npc)
     if no_move_names[npc:name()] then
@@ -259,6 +315,14 @@ local function may_move_local(npc)
     end
     if story_static and npc:story_id() < 4294967295 then
         return false
+    end
+    -- docs/STEALTH_DESIGN.md 21.8: named quest NPCs stay (also inside scene smarts); scene and staged NPCs
+    -- (Agroprom base) move, leashed
+    if quest_gate and olr_protected and olr_protected.quest_static_reason then
+        local se = alife() and alife():object(npc:id())
+        if se and quest_static_reasons[olr_protected.quest_static_reason(se) or ""] then
+            return false
+        end
     end
     local s = db.storage[npc:id()] and db.storage[npc:id()].active_scheme
     return s == nil or move_schemes[s] == true
@@ -334,7 +398,24 @@ local function set_rate_k(st, npc, k)
     end
 end
 
+-- 21.19: an NPC playing a scene (remark) or whose logic silences dangers (tiny ignore_distance) is left alone
+local function scene_guarded(npc)
+    local s = db.storage[npc:id()]
+    if not s then
+        return false
+    end
+    if scene_schemes[s.active_scheme or ""] then
+        return true
+    end
+    local d = s.danger and s.danger.ignore_distance -- squared (xr_danger)
+    return d ~= nil and d < scene_ignore_dist * scene_ignore_dist
+end
+
 local function eligible(npc, st, now)
+    if scene_guarded(npc) then
+        st.elig = false -- checked every call: a scene can start between the cached checks
+        return false
+    end
     if st.elig_until and now < st.elig_until then
         return st.elig
     end
@@ -392,6 +473,7 @@ local function end_episode(st, npc, now, why)
     st.scene_until, st.scene_point, st.duck_until, st.flank_at, st.shot_at = nil, nil, nil, nil, nil
     st.look_until, st.decided, st.check_after, st.post = nil, nil, nil, nil
     st.ready, st.callout_at = nil, nil
+    st.alarmed, st.shot_ep, st.reveal_at, st.hold_until, st.quest = nil, nil, nil, nil, nil
     st.stage = 0
     st.plan = nil
     st.phase = nil
@@ -461,9 +543,25 @@ end
 -- decide the investigate plan
 local function plan_investigation(npc, st, now)
     budget_release(st) -- a new plan while one is held (escalation): no leaked budget slot
+    if st.quest == nil then
+        st.quest = quest_reason(npc) ~= nil
+    end
     local temper = st.temper
     local look_only = LOOK_ONLY_SCHEMES[db.storage[npc:id()].active_scheme or ""] or not may_move_local(npc)
-    local lvid = not look_only and npc:position():distance_to(st.point) <= max_trip and reachable_vertex(npc, st.point, true)
+    -- docs/STEALTH_DESIGN.md 21.6: a heard shot farther than the trip pulls the NPC part of the way toward it
+    -- (far_shot_trip; quest-bound scene NPCs only max_trip, their leash)
+    local d = npc:position():distance_to(st.point)
+    local trip = max_trip
+    if not look_only and st.kind == 1 and d > max_trip then
+        trip = quest_reason(npc) and max_trip or math.max(max_trip, far_shot_trip)
+        if d > trip then
+            local p0, k = npc:position(), trip / d
+            st.point = vector():set(p0.x + (st.point.x - p0.x) * k, p0.y + (st.point.y - p0.y) * k, p0.z + (st.point.z - p0.z) * k)
+            say("t=%d obs=%s far point pulled to %.0f m (was %.0f)", now, npc:name(), trip, d)
+            d = trip
+        end
+    end
+    local lvid = not look_only and d <= trip and reachable_vertex(npc, st.point, true)
     if temper == "lazy" or not lvid then
         st.plan = "watch"
         st.stage_until = now + rand_range(timing.lazy.watch) * 1000
@@ -479,8 +577,8 @@ local function plan_investigation(npc, st, now)
     if sr_light and sr_light.check_light then
         pcall(sr_light.check_light, npc) -- torch on for the walk at night (sr_light hook)
     end
-    st.search_ms = rand_range(timing[temper].search) * 1000
-    st.stage_until = now + max_episode_ms
+    st.search_ms = rand_range(timing[temper].search) * 1000 * (st.shot_ep and heard_search_k or 1)
+    st.stage_until = now + (st.quest and quest_episode_ms or max_episode_ms) -- 21.19: quest-bound NPCs return sooner
     covering_mate(npc, st.point, math.floor(st.search_ms))
     return "go"
 end
@@ -503,7 +601,7 @@ local function worried_update(npc, st, now)
         end
         return true
     end
-    if not (worried_enabled and enabled and engine_ready() and db.actor) or npc:best_enemy() then
+    if not (worried_enabled and enabled and engine_ready() and db.actor) or npc:best_enemy() or scene_guarded(npc) then
         return false
     end
     if EXCLUDED_COMMUNITIES[npc:character_community()] or ignore_names[npc:name()] or (xr_wounded.is_wounded and xr_wounded.is_wounded(npc))
@@ -542,12 +640,57 @@ local function worried_update(npc, st, now)
 end
 
 local KIND_NAMES = { [0] = "sight", "shot_far", "near_miss", "step", "noise" }
+
+last_shot_t, last_shot_supp = 0, false -- 21.18, set by on_actor_fire
+
+-- 21.18: was the shot behind this near miss / ricochet suppressed?
+local function suppressed_shot(now)
+    return supp_first_alarm and last_shot_supp and now - (last_shot_t or 0) <= supp_window_ms
+end
+
+-- 21.16: the actor becomes the NPC's enemy at a guessed point (the engine's combat then takes cover and searches it);
+-- an engine without nlc_reveal_enemy_at reveals the true position
+local function reveal_actor_at(npc, p)
+    local lvid = reachable_vertex(npc, p, true) or -1
+    local called, revealed = pcall(function() return npc:get_custom_monster():nlc_reveal_enemy_at(db.actor, p, lvid) end)
+    if not called then
+        revealed = pcall(function() npc:get_custom_monster():nlc_reveal_enemy(db.actor) end) -- older engine
+    end
+    return revealed == true
+end
+
+-- 21.15: a shot episode raises the camp alert; idle camp mates (not reacting to it themselves) turn toward the point
+local function camp_alert(npc, point, level_name, why)
+    if not (heard_camp_alert and sivol_stealth_alert) then
+        return
+    end
+    sivol_stealth_alert.raise(npc, level_name, why)
+    local key = sivol_stealth_alert.camp_key and sivol_stealth_alert.camp_key(npc)
+    if not key then
+        return
+    end
+    local now, pos, n = time_global(), npc:position(), 0
+    for id, ost in pairs(registry) do
+        local o = id ~= npc:id() and level.object_by_id(id)
+        if o and o:alive() and (ost.stage or 0) == 0 and not ost.worried and not o:best_enemy()
+            and o:position():distance_to(pos) <= heard_camp_range and sivol_stealth_alert.camp_key(o) == key then
+            local v = nlc_stealth_suspicion(id)
+            if not (v and v >= notice_v) and eligible(o, ost, now) then -- an NPC with his own concern reacts to it himself
+                external_watch(ost, o, point, 6000 + math.random(4000), "camp_" .. why)
+                ost.alarmed = (ost.stage or 0) > 0 or nil -- danger stance while watching (cleared by end_episode)
+                n = n + 1
+            end
+        end
+    end
+    say("t=%d obs=%s camp alert=%s why=%s mates=%d", now, npc:name(), level_name, why, n)
+end
 local REACTIONS = { "duck", "lookback", "cover", "flank" }
 
 -- shot at: a reaction from the temperament's weights; never below its floor, raised by repeats,
 -- rank and faction move weight from the lowest allowed reaction to the highest
-local function pick_shot_reaction(npc, temper, extra_floor)
-    local base = shot_weights[temper] or shot_weights.curious
+local function pick_shot_reaction(npc, temper, extra_floor, weights)
+    weights = weights or shot_weights
+    local base = weights[temper] or weights.curious
     local w = { base[1], base[2], base[3], base[4] }
     local floor = 1
     while floor < 4 and w[floor] <= 0 do
@@ -573,10 +716,10 @@ local function pick_shot_reaction(npc, temper, extra_floor)
     return REACTIONS[floor]
 end
 
-local function start_shot_reaction(npc, st, now, point, extra_floor, why, forced)
+local function start_shot_reaction(npc, st, now, point, extra_floor, why, forced, weights, search_after, reveal)
     budget_release(st)
     local post = LOOK_ONLY_SCHEMES[db.storage[npc:id()].active_scheme or ""] or not may_move_local(npc)
-    local r = forced or pick_shot_reaction(npc, st.temper, extra_floor)
+    local r = forced or pick_shot_reaction(npc, st.temper, extra_floor, weights)
     if post and (r == "cover" or r == "flank") then
         r = "lookback"
     end
@@ -598,8 +741,22 @@ local function start_shot_reaction(npc, st, now, point, extra_floor, why, forced
         st.flank_at = st.stage_until
         st.stage_until = st.stage_until + max_episode_ms
     end
-    say("t=%d obs=%s stage=shot_at why=%s temper=%s plan=%s floor+%d d=%.1f point=%s", now, npc:name(), tostring(why), st.temper, r, extra_floor or 0,
-        npc:position():distance_to(point), vec_str(point))
+    -- 21.15: the weapon first (sloppy NPCs draw after their slower delay), then a combat-ready search
+    st.quest = quest_reason(npc) ~= nil
+    st.alarmed, st.shot_ep = true, not st.quest -- 21.19: quest-bound NPCs: no x1.5 search, no guard hold
+    st.ready = readiness_of(npc, st.temper)
+    if st.ready == "sloppy" then
+        local extra = (st.react_until - now) * (sloppy_delay_k - 1)
+        st.react_until = st.react_until + extra
+        st.stage_until = st.stage_until + extra
+        if st.duck_until then
+            st.duck_until = st.duck_until + extra
+        end
+    end
+    st.check_after = (search_after and not post) or nil
+    st.reveal_at = (reveal and not post) and (st.react_until + rand_range(shot_at_reveal_ms)) or nil -- 21.19: a post fights only by vanilla rules
+    say("t=%d obs=%s stage=shot_at why=%s temper=%s plan=%s floor+%d ready=%s search=%s reveal=%s d=%.1f point=%s", now, npc:name(), tostring(why),
+        st.temper, r, extra_floor or 0, st.ready, tostring(st.check_after), tostring(st.reveal_at ~= nil), npc:position():distance_to(point), vec_str(point))
     callout(npc, st, point)
 end
 
@@ -654,6 +811,8 @@ end
 -- 2nd and later concern: investigate, temperament one step up, half the error toward the true spot;
 -- 3rd and later: the camp goes to high alert and a mate joins
 local function escalate(npc, st, now, n, raw)
+    st.quest = quest_reason(npc) ~= nil
+    st.shot_ep = st.alarmed and not st.quest
     if TEMPER_INDEX[st.temper] < 4 then
         st.temper = TEMPERS[TEMPER_INDEX[st.temper] + 1]
     end
@@ -751,6 +910,24 @@ local function update(npc, st)
     st.value = v
     local stage = st.stage or 0
 
+    -- 21.19: the logic switched section (gulag job, quest script) during an episode: the new section decides
+    local sec = db.storage[id].active_section
+    if stage > 0 and st.ep_section ~= nil and sec ~= st.ep_section then
+        end_episode(st, npc, now, "section")
+        stage = 0
+    end
+    st.ep_section = sec
+
+    -- 21.17: a fresh near miss during another episode (a search, a camp watch), or an own concern above
+    -- investigate_v during a camp watch, restarts as its own reaction; never while a reveal is pending
+    if stage > 0 and x and not st.reveal_at then
+        local fresh_nm = kind == 2 and (not st.nm_t or math.abs((now - (age or 0)) - st.nm_t) > 300)
+        if fresh_nm or (st.external and (kind or 0) > 0 and v >= investigate_v) then
+            end_episode(st, npc, now, "reset")
+            stage = 0
+        end
+    end
+
     -- enter or escalate
     if v >= notice_v and x and not st.external and (stage == 0 or (stage == 1 and v >= investigate_v and not st.shot_at)) then
         local raw = vector():set(x, y, z)
@@ -763,14 +940,32 @@ local function update(npc, st)
             st.started = now
             st.react_until = nil
             st.shot_at = nil
+            st.alarmed = (st.kind == 1 or st.kind == 2) or nil -- shots: weapon up, combat-ready search (21.15)
             if st.kind > 0 then
                 local n = concern_count(st, now)
-                if n >= 2 then
+                if st.kind == 2 then
+                    -- 21.16: shot at. Combat toward the guessed shooter point, unless the shooter is far (a sniper)
+                    -- and it is the first one within concern_window_ms: then the alarmed reaction and search
+                    st.shot_at = true
+                    st.nm_t = now - (age or 0) -- this near miss (the engine keeps reporting it for heard_ms)
+                    local far = n < 2 and db.actor ~= nil and npc:position():distance_to(db.actor:position()) > shot_at_far
+                    local supp = n < 2 and suppressed_shot(now) -- 21.18: no muzzle report to turn to
+                    if supp then
+                        st.point = blurred_point(npc, st.point) -- a vaguer guess
+                    end
+                    local alarm = far or supp
+                    start_shot_reaction(npc, st, now, st.point, 0, supp and "near_miss_supp" or (far and "near_miss_far" or "near_miss"), nil, nil,
+                        alarm, not alarm)
+                    camp_alert(npc, st.point, alarm and "alert" or "high", "near_miss")
+                    handled = true
+                elseif n >= 2 then
                     escalate(npc, st, now, n, raw)
                     handled = true
-                elseif st.kind == 2 then
+                elseif st.kind == 1 and heard_shot and v >= investigate_v then
+                    -- 21.15: a near shot heard: shot reaction (milder weights), then the combat-ready search
                     st.shot_at = true
-                    start_shot_reaction(npc, st, now, st.point, 0, "near_miss")
+                    start_shot_reaction(npc, st, now, st.point, 0, "heard_shot", nil, heard_shot_weights, true, false)
+                    camp_alert(npc, st.point, "alert", "heard_shot")
                     handled = true
                 end
             end
@@ -809,6 +1004,17 @@ local function update(npc, st)
     end
 
     if stage > 0 then
+        -- 21.16: shot at: after ducking, combat toward the guessed point
+        if st.reveal_at and now >= st.reveal_at then
+            st.reveal_at = nil
+            local ok = db.actor and reveal_actor_at(npc, st.point)
+            if ok then
+                guessed_until[id] = now + guessed_ms
+            elseif rico[id] then
+                rico[id].attack = true -- the ricochet danger makes the actor the battle target (vanilla)
+            end
+            say("t=%d obs=%s shot at: combat toward %s (reveal %s)", now, npc:name(), vec_str(st.point), ok and "done" or "failed")
+        end
         -- the notice callout once the NPC has turned (20.17)
         if st.callout_at and now >= st.callout_at then
             st.callout_at = nil
@@ -834,7 +1040,7 @@ local function update(npc, st)
             say("t=%d obs=%s stage=investigate why=flank plan=%s (%s) point=%s", now, npc:name(), st.plan, why, vec_str(st.point))
             stage = 2
         end
-        if stage == 1 and st.check_after and not st.done and not st.shot_at and not st.external and now >= (st.stage_until or 0) then
+        if stage == 1 and st.check_after and not st.done and (not st.shot_at or st.alarmed) and not st.external and now >= (st.stage_until or 0) then
             stage = start_check(npc, st, now, "after_notice")
         elseif st.done or now >= (st.stage_until or 0) then
             end_episode(st, npc, now, st.done and "done" or "timeout")
@@ -971,6 +1177,9 @@ function action_suspicion:execute()
         -- not reacted yet; a ready NPC already draws the weapon (20.17)
         if plan == "alert_look" and st.ready == "ready" then
             self:enter("ready_draw", function() state_mgr.set_state(npc, "threat") end)
+        elseif st.alarmed and st.ready ~= "sloppy" and plan ~= "casual_look" then
+            -- 21.15: shots: the weapon comes up while the NPC turns
+            self:enter("ready_draw", function() look_at(npc, "threat", st.point) end)
         end
         return
     end
@@ -983,7 +1192,7 @@ function action_suspicion:execute()
         if st.duck_until and now < st.duck_until then
             self:enter("lookback_duck", function() look_at(npc, "hide_na", st.point) end)
         else
-            self:enter("lookback_look", function() look_at(npc, "guard", st.point) end)
+            self:enter("lookback_look", function() look_at(npc, st.alarmed and "threat_na" or "guard", st.point) end)
         end
 
     elseif plan == "alert_look" then
@@ -992,10 +1201,11 @@ function action_suspicion:execute()
 
     elseif plan == "casual_look" then
         -- sloppy notice: turn and look, the weapon stays where it is (calm stance)
-        self:enter("casual_look", function() look_at(npc, npc:weapon_unstrapped() and "guard" or "wait_na", st.point) end)
+        self:enter("casual_look", function() look_at(npc, (st.alarmed or npc:weapon_unstrapped()) and "guard" or "wait_na", st.point) end)
 
     elseif plan == "look" or plan == "watch" then
-        self:enter(plan, function() look_at(npc, "guard", st.point) end)
+        -- 21.17: in a shot episode (and camp mates turning to it) the danger stance: weapon up, danger vision
+        self:enter(plan, function() look_at(npc, st.alarmed and "threat_na" or "guard", st.point) end)
 
     elseif plan == "face" then
         -- bolt hit: turn to the actor
@@ -1047,7 +1257,8 @@ function action_suspicion:execute()
                     dest = st.mid_lvid
                 end
             end
-            self:enter("approach:" .. dest, function() go_to(npc, dest, plan == "tactical" and "sneak" or "patrol") end)
+            local walk = plan == "tactical" and "sneak" or (st.alarmed and "raid" or "patrol") -- 21.15: shots: weapon raised
+            self:enter("approach:" .. dest, function() go_to(npc, dest, walk) end)
             if self:arrived(dest) then
                 if plan == "careful" and not st.paused and dest ~= st.dest_lvid then
                     st.phase = "pause"
@@ -1058,14 +1269,31 @@ function action_suspicion:execute()
                 end
             end
         elseif st.phase == "pause" then
-            self:enter("pause", function() look_at(npc, "guard", st.point) end)
+            self:enter("pause", function() look_at(npc, st.alarmed and "threat_na" or "guard", st.point) end)
             if now >= st.pause_until then
                 st.paused = true
                 st.phase = "approach"
             end
         elseif st.phase == "search" then
-            self:enter("search", function() state_mgr.set_state(npc, plan == "tactical" and "threat_na" or "search") end)
+            if st.alarmed then
+                -- 21.15: a shot: look around crouched (careful) or standing with the weapon up, not the search animation
+                self:enter("search", function() state_mgr.set_state(npc, plan == "careful" and "hide" or "threat_na") end)
+            else
+                self:enter("search", function() state_mgr.set_state(npc, plan == "tactical" and "threat_na" or "search") end)
+            end
             if now >= st.search_until then
+                if st.shot_ep and heard_alert_s > 0 then
+                    st.phase = "hold"
+                    st.hold_until = now + heard_alert_s * 1000
+                    st.stage_until = math.max(st.stage_until or 0, st.hold_until + 1000)
+                else
+                    st.done = true
+                end
+            end
+        elseif st.phase == "hold" then
+            -- 21.15: on guard at the spot, weapon up (danger stance: danger vision), before the scheme resumes
+            self:enter("hold", function() look_at(npc, "threat_na", st.point) end)
+            if now >= (st.hold_until or 0) then
                 st.done = true
             end
         end
@@ -1122,7 +1350,7 @@ function addCommonPrecondition(action)
 end
 
 local function on_npc_death(npc)
-    test_ids[npc:id()], test_rate[npc:id()], rico[npc:id()] = nil, nil, nil -- ids are reused
+    test_ids[npc:id()], test_rate[npc:id()], rico[npc:id()], guessed_until[npc:id()] = nil, nil, nil, nil -- ids are reused
     for _, ost in pairs(registry) do
         if ost.corpses then
             ost.corpses[npc:id()] = nil -- a new body: nobody has reacted to it yet
@@ -1226,7 +1454,143 @@ local function on_update()
     watch_planners(now)
 end
 
+-- far-shot ring (docs/STEALTH_DESIGN.md 21.6) ------------------------------------------------------------
+
+local AMMO_CLASSES = {
+    { "9x18", "pistol" }, { "9x19", "pistol" }, { "11.43x23", "pistol" }, { "5.7x28", "pistol" }, { "9x33", "pistol" },
+    { "5.45x39", "intermediate" }, { "5.56x45", "intermediate" },
+    { "7.62x39", "medium" }, { "9x39", "medium" },
+    { "12x", "shotgun" },
+    { "7.62x51", "full_power" }, { "7.62x54", "full_power" }, { "8.6x70", "full_power" },
+}
+
+local function ammo_class(ammo_section)
+    local s = string.lower(tostring(ammo_section or ""))
+    for _, r in ipairs(AMMO_CLASSES) do
+        if string.find(s, r[1], 1, true) then
+            return r[2]
+        end
+    end
+    return "medium"
+end
+
+local far_last_shot = 0
+local hear_dist_cache = {}
+
+local function max_hear_dist(obj)
+    local sec = obj:section()
+    local v = hear_dist_cache[sec]
+    if v == nil then
+        v = sys_ini:line_exist(sec, "max_hear_dist") and sys_ini:r_float(sec, "max_hear_dist") or 60
+        hear_dist_cache[sec] = v
+    end
+    return v
+end
+
+-- a guessed shooter point: up to d x far_shot_error_k off the actor, horizontal
+local function far_point(apos, d)
+    local r = d * far_shot_error_k * math.sqrt(math.random())
+    local a = math.random() * 2 * math.pi
+    return apos.x + r * math.cos(a), apos.y, apos.z + r * math.sin(a)
+end
+
+local function reveal_actor(npc)
+    local ok = pcall(function()
+        npc:get_custom_monster():nlc_reveal_enemy(db.actor)
+    end)
+    return ok
+end
+
+local function on_actor_fire(item)
+    local profile, ammo = nil, nil
+    if dsh_monster_attack and dsh_monster_attack.shot_noise then
+        profile, ammo = dsh_monster_attack.shot_noise(item)
+    end
+    -- 21.18: the last actor shot and whether it was suppressed (near misses and ricochets check it)
+    last_shot_t = time_global()
+    last_shot_supp = profile ~= nil and (profile:find("^suppressed") ~= nil or profile:find("^integral") ~= nil)
+    if not (enabled and far_shot and db.actor and engine_ready() and type(nlc_stealth_heard) == "function") then
+        return
+    end
+    if profile ~= "loud_pistol" and profile ~= "loud_longarm" then
+        return -- suppressed, GL mode or not a shot: the engine tiers only
+    end
+    if const and const.underground and const.underground(level.name()) then
+        return -- labs and tunnels: floors and walls, the engine's hearing only
+    end
+    local now = time_global()
+    local apos = db.actor:position()
+    local cls = ammo_class(ammo)
+    local range, inner = far_shot_range[cls] or 120, far_shot_inner[cls] or 45
+
+    -- sustained fire within far_reveal_range: every shot counts
+    if far_reveal_shots > 0 then
+        for id, st in pairs(registry) do
+            local npc = level.object_by_id(id)
+            if npc and npc:alive() and not npc:best_enemy() and npc:position():distance_to(apos) <= far_reveal_range
+                and math.abs(npc:position().y - apos.y) <= far_shot_max_dy then
+                local c = st.far_fire
+                if not c or now - c.first > far_reveal_window_ms then
+                    c = { n = 0, first = now }
+                    st.far_fire = c
+                end
+                c.n = c.n + 1
+                if c.n >= far_reveal_shots and eligible(npc, st, now) and may_move_local(npc)
+                    and not LOOK_ONLY_SCHEMES[db.storage[id].active_scheme or ""] then -- 21.19: posts fight by vanilla rules
+                    st.far_fire = nil
+                    local ok = reveal_actor(npc)
+                    say("t=%d obs=%s far fire: %d shots in %.1fs at %.0f m, reveal call=%s", now, npc:name(), c.n,
+                        (now - c.first) / 1000, npc:position():distance_to(apos), ok and "sent" or "failed")
+                end
+            end
+        end
+    end
+
+    local same_burst = now - far_last_shot <= far_shot_burst_ms
+    far_last_shot = now
+    if same_burst then
+        return
+    end
+
+    local n_npc, n_mon = 0, 0
+    for id, st in pairs(registry) do
+        local npc = level.object_by_id(id)
+        if npc and npc:alive() then
+            local d = npc:position():distance_to(apos)
+            if d > inner and d <= range and math.abs(npc:position().y - apos.y) <= far_shot_max_dy and (st.stage or 0) < 2
+                and not st.worried and not npc:best_enemy() and eligible(npc, st, now) then
+                local x, y, z = far_point(apos, d)
+                -- nearer part of the ring: investigate at once (above investigate_v); farther: a notice, the next burst checks
+                local value = (d - inner) <= far_shot_investigate_share * (range - inner) and math.max(0.72, investigate_v + 0.02) or 0.5
+                nlc_stealth_heard(id, x, y, z, value, 1)
+                st.next_eval = 0
+                n_npc = n_npc + 1
+                say("t=%d obs=%s far shot class=%s d=%.0f v=%.2f", now, npc:name(), cls, d, value)
+            end
+        end
+    end
+
+    if far_shot_monsters and type(nlc_stealth_monster_notice) == "function" then
+        for id, obj in pairs(db.creatures) do
+            if obj and IsMonster(obj) and obj:alive() and not obj:get_enemy() and not obj:get_script() then
+                local d = obj:position():distance_to(apos)
+                if d > inner and d <= range and d <= max_hear_dist(obj) and math.abs(obj:position().y - apos.y) <= far_shot_max_dy
+                    and not quest_reason(obj) then
+                    local x, y, z = far_point(apos, d)
+                    if nlc_stealth_monster_notice(id, x, y, z) then
+                        n_mon = n_mon + 1
+                    end
+                end
+            end
+        end
+    end
+    if n_npc + n_mon > 0 then
+        say("t=%d far shot class=%s ring %d-%d m: %d stalkers, %d mutants", now, cls, inner, range, n_npc, n_mon)
+    end
+end
+
 function attach(sm)
+    sm:subscribe({ signal = "on_actor_weapon_fire", fun = on_actor_fire })
     sm:subscribe({ signal = "on_npc_death", fun = on_npc_death })
     sm:subscribe({ signal = "on_npc_net_destroy", fun = on_npc_destroy })
     sm:subscribe({ signal = "on_update", fun = on_update })
@@ -1506,11 +1870,16 @@ function ricochet_handled(npc, danger)
     end
     -- attack: only the second nearby ricochet within ricochet_window_ms for an NPC that reacted to the first;
     -- NPCs outside the suspicion scheme (combat-ignore logic, truces) are never pushed into combat by a ricochet
-    local handled, attack, far = false, false, false
+    local handled, attack, far, close, second = false, false, false, false, false
     if st and eligible(npc, st, now) and not npc:best_enemy() then
-        far = npc:position():distance_to(danger:position()) > ricochet_near_range
-        attack = not far and r ~= nil and r.near and r.last ~= nil and now - r.last < ricochet_window_ms
-        handled = not attack
+        local d = npc:position():distance_to(danger:position())
+        far = d > ricochet_near_range
+        -- 21.16: the second nearby one within ricochet_window_ms, or one within shot_at_range from a shooter not far
+        -- away, is "shot at": combat toward a guessed point (handled here, not by the vanilla danger)
+        second = not far and r ~= nil and r.near and r.last ~= nil and now - r.last < ricochet_window_ms
+        close = not far and d <= shot_at_range and npc:position():distance_to(db.actor:position()) <= shot_at_far
+        -- 21.19: a look-only post (camper, story / quest-static NPC) keeps the vanilla danger and its logic's settings
+        handled = not (LOOK_ONLY_SCHEMES[db.storage[id].active_scheme or ""] or not may_move_local(npc))
     end
     rico[id] = { dt = dt, handled = handled, attack = attack, near = handled and not far, last = now, pos = vector():set(pos) }
     if handled and far then
@@ -1520,21 +1889,45 @@ function ricochet_handled(npc, danger)
             start_glance(npc, st, now, vector():set(danger:position()), rand_range(timing[episode_temper(npc, st, now)].notice) * 1000,
                 false, "ricochet_far")
         end
+    elseif handled and st.reveal_at then
+        st.next_eval = 0 -- a reveal is already coming: keep its time
     elseif handled then
-        st.temper = episode_temper(npc, st, now)
-        local n = concern_count(st, now)
-        local p = blurred_point(npc, db.actor:position()) -- the shooter, guessed with the NPC's skill
-        if n >= 2 then
-            escalate(npc, st, now, n, p)
-        else
-            st.shot_at = true
-            start_shot_reaction(npc, st, now, p, 0, "ricochet")
+        if (st.stage or 0) > 0 then
+            end_episode(st, npc, now, "reset")
         end
+        st.temper = episode_temper(npc, st, now)
+        concern_count(st, now)
+        local p = blurred_point(npc, db.actor:position()) -- the shooter, guessed with the NPC's skill
+        local shot_at = close or second
+        if close and not second and suppressed_shot(now) then
+            shot_at = false -- 21.18: a suppressed first shot: the alarmed reaction, a vaguer guess
+            p = blurred_point(npc, p)
+        end
+        st.kind, st.started, st.shot_at, st.alarmed = 2, now, true, true
+        start_shot_reaction(npc, st, now, p, 0, shot_at and (second and "ricochet_second" or "ricochet_close") or "ricochet",
+            nil, nil, not shot_at, shot_at)
+        camp_alert(npc, p, shot_at and "high" or "alert", "ricochet")
         st.next_eval = 0
-    elseif attack then
-        say("t=%d obs=%s ricochet: attack (second nearby within %.0fs)", now, npc:name(), ricochet_window_ms / 1000)
     end
     return handled
+end
+
+-- xrs_battle_ai hook (21.17): does this NPC fight the actor at the remembered (guessed) point? Ends once he sees
+-- the actor or after guessed_ms
+function guessed(npc, be)
+    local id = npc and npc:id()
+    local t = id and guessed_until[id]
+    if not t then
+        return false
+    end
+    if not (db.actor and be and be:id() == db.actor:id()) then
+        return false
+    end
+    if time_global() >= t or npc:see(db.actor) then
+        guessed_until[id] = nil
+        return false
+    end
+    return true
 end
 
 -- xrs_battle_ai hook: does this actor danger make the actor the NPC's battle target?
@@ -1544,7 +1937,21 @@ function actor_danger_is_attack(npc, bd)
     end
     local t = bd:type()
     if t == danger_object.enemy_sound then
-        return not steps_not_attack -- steps and other quiet actor sounds: suspicion only
+        if not steps_not_attack then
+            return true
+        end
+        -- docs/STEALTH_DESIGN.md 21.9: several seconds of loud steps close by (step exposure) is a fight
+        if step_reveal_e > 0 and type(nlc_stealth_step_exposure) == "function" and db.actor
+            and npc:position():distance_to(db.actor:position()) <= step_reveal_range then
+            local st = registry[npc:id()]
+            local alerted = (st and (st.stage or 0) > 0) or alert_level(npc) ~= "none"
+            local e = nlc_stealth_step_exposure(npc:id())
+            if e >= step_reveal_e * (alerted and step_reveal_alert_k or 1) then
+                say("t=%d obs=%s steps: attack (exposure %.2f, alerted %s)", time_global(), npc:name(), e, tostring(alerted))
+                return true
+            end
+        end
+        return false -- steps and other quiet actor sounds: suspicion only
     end
     if t == danger_object.bullet_ricochet then
         if npc:best_enemy() then
@@ -1584,6 +1991,9 @@ function bolt_react(npc, plan, ms)
         end_episode(st, npc, now, "reset")
     end
     st.temper = st.temper or temperament_of(npc)
+    if plan == "chase" and (scene_guarded(npc) or not may_move_local(npc)) then
+        plan = "face" -- 21.19: a post or a scene NPC only turns
+    end
     st.worried, st.stage, st.plan = true, 1, plan
     st.point = vector():set(db.actor:position())
     st.stage_until = now + (ms or 3000)

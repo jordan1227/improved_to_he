@@ -200,6 +200,10 @@ void CSoundMemoryManager::feel_sound_new(CObject* object, int sound_type, CSound
                                       shot && !nlc_fake_hit_ok);
     }
 
+    // NLC 21.9: step exposure, a decaying sum of heard actor step power (base threshold, not the adaptive one; off by default)
+    if (m_stalker && g_actor && object == g_actor && sound_power >= m_min_sound_threshold && is_sound_type(sound_type, SOUND_TYPE_MONSTER_STEP))
+        nlc_stealth::stalker_step_exposure(m_stalker, sound_power);
+
     // NLC M4: faint actor footsteps are concern, not danger (nlc_stealth step_alert_pow; off by default)
     if (m_stalker && g_actor && object == g_actor && nlc_stealth::g_step_alert_pow > 0.f && sound_power >= m_sound_threshold &&
         sound_power < nlc_stealth::g_step_alert_pow && is_sound_type(sound_type, SOUND_TYPE_MONSTER_STEP))

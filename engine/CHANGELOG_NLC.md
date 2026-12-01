@@ -5,6 +5,42 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.256 (2026-12-01)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `AF7EF0AD4E82CAF6A20B75AA8FE53D52CD6C811A313F4866A223B195A2534114` (archived with its PDB in `nlc_tools/builds/20261201_061213_af7ef0ad`).
+- **Status:** runtime pending. Built on `nlc-3.589.255`. Design: `docs/STEALTH_DESIGN.md` 21.18-21.19.
+- Diagnostics (nlc_stealth `log_events`): combat registration changes (`combat_reg`, via engine or script), the actor taken as enemy from sound or hit memory (`enemy_src`), `reg=` in the `enemy` line.
+
+## nlc-3.589.255 (2026-12-01)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `CD437CD2C36B3C0BD8EE2A2DE24CEA6AC2B7E5EE357AD6AF5FBA29247F40F1D9` (archived with its PDB in `nlc_tools/builds/20261201_053050_cd437cd2`).
+- **Status:** runtime pending. Built on `nlc-3.589.254`. Design: `docs/STEALTH_DESIGN.md` 21.15-21.17.
+- Shot, impact and explosion sounds send only the first `psSoundAiImpulsePulses` AI pulses (nlc_stealth `shot_pulses`); the echo tail no longer re-announces the shot.
+- `CCustomMonster::nlc_reveal_enemy_at(enemy, pos, level_vertex_id)` (Lua): reveal the enemy to a stalker at a guessed point; returns false when nothing was revealed.
+
+## nlc-3.589.254 (2026-12-01)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `60CFB123B804C7B45A567BA8B4DC3F4857F3EA5606FD459342563C81B6A7B562` (archived with its PDB in `nlc_tools/builds/20261201_044556_60cfb123`).
+- **Status:** runtime pending. Built on `nlc-3.589.253`. Design: `docs/STEALTH_DESIGN.md` 21.11-21.14.
+- 2D AI sounds with an owner are registered and delivered at the owner (were at the camera: free camera / demo_record moved the actor's sounds).
+- The visible-body puppet plays no step sounds (AI heard them as a monster at full step power).
+- `nlc_stealth` `surface_range`: the `[nlc_step_surface]` factor also scales the actor's step AI range.
+- Bullet impact sounds play as `SOUND_TYPE_WEAPON_BULLET_HIT` (own clone; impact files tagged as shots were heard as gunshots with a fake hit at the shooter).
+- Missile `snd_throw` is `SOUND_TYPE_ITEM_USING` (was WEAPON_SHOOTING).
+- `aisnd` log line for every AI sound event of the current entity while `log_sound` / `log_events` is on (`nlc_aisnd_log_set`, xr_area.cpp).
+
+## nlc-3.589.253 (2026-12-01)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `4A02AAD92A3F7A4A1970417431BF03429E3BE3AA3FBDFAD12D66DA8B04DF622D` (archived with its PDB in `nlc_tools/builds/20261201_032155_4a02aad9`).
+- **Status:** runtime pending. Built on `nlc-3.589.252`. Design: `docs/STEALTH_DESIGN.md` section 21 (hearing pass).
+- **Sound:** `ref_sound_data::nlc_ai_dist` / `nlc_ai_noclip`: per-play AI range and no `ai_dist x volume` clip of the listener query, copied by `play_no_feedback`.
+- **Stealth:** actor footstep AI range by gait (`step_ai_crouch/walk/run/sprint/land`, `step_ai_noclip`), carried-weight step factor (`weight_noise*`), per-stalker step exposure (`step_exp_tau_ms`, Lua `nlc_stealth_step_exposure`), Lua `nlc_stealth_heard` and `nlc_stealth_monster_notice` (throttled like the engine's faint-shot notice). All new parameters default to identity.
+- **Required game data:** `sivol_stealth_cfg.script`, `sivol_stealth_suspicion.script`, `olr_protected.script`, `dsh_monster_attack.script`, `ogg_comments_overrides.ltx`, `m_dog/m_boar/m_rat/m_tushkano.ltx` (2026-12-01). Older exes ignore the new parameters (logged as unknown) and the scripts skip the missing exports.
+
 ## nlc-3.589.252 (2026-12-01)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

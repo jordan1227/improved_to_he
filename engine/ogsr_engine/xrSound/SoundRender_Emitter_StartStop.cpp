@@ -33,6 +33,8 @@ void CSoundRender_Emitter::start(ref_sound* _owner, BOOL _loop, float delay, u32
     p_source.volume = 1.f; // 1.f
     p_source.freq = 1.f;
     p_source.max_ai_distance = source()->m_fMaxAIDist; // 300.f;
+    if (owner_data->nlc_ai_dist > 0.f) // NLC: per-play AI range (actor steps, docs/STEALTH_DESIGN.md 21.2)
+        p_source.max_ai_distance = owner_data->nlc_ai_dist;
 
     // NLC: 2D before the emitter is visible to the sound task (the caller's switch_to_2D came after set_position, so a
     // 2D play_at_pos could be taken for a distant 3D sound and get a speed-of-sound delay)
@@ -55,6 +57,7 @@ void CSoundRender_Emitter::start(ref_sound* _owner, BOOL _loop, float delay, u32
     }
     bStopping = FALSE;
     bRewind = FALSE;
+    nlc_ai_pulses = 0;
 }
 
 void CSoundRender_Emitter::i_stop()
@@ -89,6 +92,7 @@ void CSoundRender_Emitter::rewind()
     fTimeStarted += fDiff;
     fTimeToStop += fDiff;
     fTimeToPropagade = fTime;
+    nlc_ai_pulses = 0; // a replayed shot (rewind) is a new one
 
     set_cursor(0);
     bRewind = TRUE;

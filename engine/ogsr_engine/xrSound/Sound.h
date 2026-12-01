@@ -30,6 +30,7 @@ XRSOUND_API extern BOOL snd_enable_float_pcm;
 
 // NLC audio (docs/AUDIO_DESIGN.md)
 XRSOUND_API extern BOOL psSoundOccMode; // 0 legacy single ray, 1 thickness/material/leak model
+XRSOUND_API extern int psSoundAiImpulsePulses; // NLC 21.15: AI pulses of a shot / impact sound (0 = all, vanilla)
 XRSOUND_API extern float psSoundOccStrength; // dB loss multiplier
 XRSOUND_API extern int psSoundOccRays; // ray budget per sound update
 XRSOUND_API extern string64 psSoundOccLog; // substring of a sound name: log its occlusion paths
@@ -170,6 +171,10 @@ public:
     // NLC siege pass 4: script echo strength on the outdoor echo slot (sound_object:nlc_echo(k)); 0 = only the stock
     // loud sounds (shooting, explosions) get the echo, at strength 1
     float nlc_echo_k{};
+    // NLC hearing pass (docs/STEALTH_DESIGN.md 21.2): AI range for this play instead of the source's ai_dist (0 = source),
+    // and no "ai_dist x volume" clip of the listener query (the power formula alone decides). Copied by play_no_feedback.
+    float nlc_ai_dist{};
+    bool nlc_ai_noclip{};
 
 public:
     ref_sound_data();

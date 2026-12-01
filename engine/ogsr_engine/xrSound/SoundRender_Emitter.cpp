@@ -93,10 +93,20 @@ void CSoundRender_Emitter::Event_Propagade()
     if (0 == SoundRender->Handler)
         return;
 
+    // NLC (docs/STEALTH_DESIGN.md 21.15): a shot, an impact or an explosion is an instant event; its echo tail used to
+    // send a fresh "shot" to AI every pulse while it played, so a listener walking into range seconds later heard the
+    // shot (and got the fake hit at the shooter). Only the first psSoundAiImpulsePulses pulses of a non-looped play.
+    constexpr u32 nlc_impulse_bits = 0x00200000u | 0x00080000u; // SOUND_TYPE_WEAPON with SHOOTING or BULLET_HIT (ai_sounds.h)
+    const bool nlc_looped = m_current_state == stPlayingLooped || m_current_state == stSimulatingLooped || m_current_state == stStartingLooped ||
+        m_current_state == stStartingLoopedDelayed;
+    if (psSoundAiImpulsePulses > 0 && !nlc_looped && (u32(owner_data->g_type) & 0x80000000u) && (u32(owner_data->g_type) & nlc_impulse_bits) && nlc_ai_pulses >= u32(psSoundAiImpulsePulses))
+        return;
+    ++nlc_ai_pulses;
+
     VERIFY(_valid(p_source.volume));
     // Calculate range
     float clip = p_source.max_ai_distance * p_source.volume;
-    float range = _min(p_source.max_ai_distance, clip);
+    float range = owner_data->nlc_ai_noclip ? p_source.max_ai_distance : _min(p_source.max_ai_distance, clip); // NLC: no volume clip (21.2)
     if (range < 0.1f)
         return;
 

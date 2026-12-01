@@ -28,6 +28,7 @@ BOOL snd_enable_float_pcm{TRUE};
 
 // NLC audio (docs/AUDIO_DESIGN.md)
 BOOL psSoundOccMode = TRUE;
+int psSoundAiImpulsePulses = 0; // NLC 21.15: set by nlc_stealth (shot_pulses)
 float psSoundOccStrength = 1.f;
 int psSoundOccRays = 160;
 string64 psSoundOccLog{};
@@ -517,6 +518,8 @@ void CSoundRender_Core::play_no_feedback(ref_sound& S, CObject* O, u32 flags, fl
     S._p->fTimeTotal = orig->fTimeTotal;
     S._p->fn_attached[0] = orig->fn_attached[0];
     S._p->fn_attached[1] = orig->fn_attached[1];
+    S._p->nlc_ai_dist = orig->nlc_ai_dist; // NLC: per-play AI range (actor steps)
+    S._p->nlc_ai_noclip = orig->nlc_ai_noclip;
 
     i_play(&S, flags & sm_Looped, delay, flags);
 

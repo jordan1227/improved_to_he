@@ -24,6 +24,8 @@
 
 #include "agent_enemy_manager.h"
 #include "holder_custom.h"
+#include "nlc_stealth.h" // NLC 21.18 diagnostics
+#include <type_traits>
 
 CMemoryManager::CMemoryManager(CEntityAlive* entity_alive, CSound_UserDataVisitor* visitor)
 {
@@ -179,7 +181,13 @@ void CMemoryManager::update(const xr_deque<T>& objects, bool add_enemies)
                     entity_alive = smart_cast<const CEntityAlive*>(holder->Owner());
             }
             if (entity_alive && enemy().add(entity_alive))
+            {
+                // NLC 21.18 diagnostics: the actor taken as an enemy from sound or hit memory (log_events)
+                if constexpr (!std::is_same_v<T, MemorySpace::CVisibleObject>)
+                    if (m_stalker)
+                        nlc_stealth::on_enemy_from_memory(m_stalker, entity_alive, std::is_same_v<T, MemorySpace::CSoundObject> ? "sound" : "hit");
                 continue;
+            }
         }
 
         const CAI_Stalker* stalker = smart_cast<const CAI_Stalker*>((*I).m_object);

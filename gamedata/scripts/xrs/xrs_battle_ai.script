@@ -1098,6 +1098,19 @@ end
 local combat_situations_args  = {}
 local combat_situations_queue = {}
 
+-- NLC (docs/STEALTH_DESIGN.md 21.17): a stalker whose fight started from a guessed shooter point (near miss,
+-- ricochet: sivol_stealth_suspicion.guessed) fights the actor at the remembered point until he sees him
+local function nlc_be_pos( npc, be )
+  if npc:see( be ) or not ( sivol_stealth_suspicion and sivol_stealth_suspicion.guessed and sivol_stealth_suspicion.guessed( npc, be ) ) then
+    return be:position()
+  end
+  local p = npc:memory_position( be )
+  if p and ( p.x ~= 0 or p.y ~= 0 or p.z ~= 0 ) then
+    return p
+  end
+  return be:position()
+end
+
 function action_altcombat:execute_situation_later( be, bw )
   local npc = self.object
   if not combat_situations_args[ npc:id() ] then
@@ -1168,7 +1181,7 @@ function action_altcombat:execute_situation()
       lcp.alg       = last_algorythm
       lcp.be        = be:id()
       lcp.inertion  = self:get_npc_reaction_time()
-      lcp.pos       = be:position()
+      lcp.pos       = nlc_be_pos( npc, be )
       lcp.situation = cur_situation
       lcp.ttl       = nil
     else
@@ -1176,7 +1189,7 @@ function action_altcombat:execute_situation()
         alg       = last_algorythm,
         be        = be:id(),
         inertion  = self:get_npc_reaction_time(),
-        pos       = be:position(),
+        pos       = nlc_be_pos( npc, be ),
         situation = cur_situation,
       }
       last_choosed_path[ npc:id() ] = lcp
@@ -1231,7 +1244,7 @@ end
 
 function action_altcombat:process_situation( be, bw )
   local npc      = self.object
-  local be_pos   = be:position()
+  local be_pos   = nlc_be_pos( npc, be )
   local npc_pos  = npc:position()
   local distance = be_pos:distance_to( npc_pos ) - be:radius() - npc:radius()
   local npc_rank = get_obj_rank_name( npc )

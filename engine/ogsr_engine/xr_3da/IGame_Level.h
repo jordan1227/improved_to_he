@@ -47,6 +47,7 @@ public: // deferred sound events
         Feel::Sound* dest;
         ref_sound_data_ptr source;
         float power;
+        Fvector pos; // NLC 21.14: where the listener hears it (a 2D sound: at its owner, not at the camera)
     };
     xr_vector<_esound_delegate> snd_Events;
 
@@ -106,3 +107,6 @@ ENGINE_API void nlc_silence_clear();
 ENGINE_API float nlc_silence_pair_k(const Fvector& source, const Fvector& listener); // 1 = no silence zone involved
 ENGINE_API u32 nlc_silence_zones(); // registered now
 ENGINE_API u32 nlc_silence_muted(); // AI sound deliveries weakened by a silence zone since the level started
+// NLC hearing diagnostic (docs/STEALTH_DESIGN.md 21.14): > 0 logs every AI sound event of the current entity (the actor)
+// as an "aisnd" line (file, AI type, 2D, position from the actor, range, listeners reached). Set by nlc_stealth.
+ENGINE_API void nlc_aisnd_log_set(int on);

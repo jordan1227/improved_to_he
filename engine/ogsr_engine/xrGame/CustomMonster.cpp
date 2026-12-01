@@ -1238,6 +1238,28 @@ void CCustomMonster::nlc_reveal_enemy(CScriptGameObject* enemy)
     }
 }
 
+bool CCustomMonster::nlc_reveal_enemy_at(CScriptGameObject* enemy, const Fvector& position, u32 level_vertex_id)
+{
+    nlc_reveal_enemy(enemy);
+    CEntityAlive* e = enemy ? smart_cast<CEntityAlive*>(&enemy->object()) : nullptr;
+    if (!e || !smart_cast<CAI_Stalker*>(this))
+        return false;
+    MemorySpace::CVisibleObject* rec = memory().visual().visible_object(e);
+    if (!rec || rec->m_level_time != Device.dwTimeGlobal)
+        return false; // not revealed (dead, not in the agent manager, refused)
+    if (!_valid(position) || !ai().get_level_graph())
+        return true;
+    const CLevelGraph& graph = ai().level_graph();
+    u32 vid = level_vertex_id;
+    if (!graph.valid_vertex_id(vid))
+        vid = graph.vertex_id(position); // no full-graph nearest search: off the mesh keeps the true position
+    if (!graph.valid_vertex_id(vid))
+        return true;
+    rec->m_object_params.m_level_vertex_id = vid;
+    rec->m_object_params.m_position = graph.vertex_position(vid); // the vertex height (the same floor as the vertex)
+    return true;
+}
+
 LPCSTR CCustomMonster::nlc_controller_thralls()
 {
     xr_string ids;

@@ -348,6 +348,10 @@ public:
     // NLC: a stalker knows `enemy` and its current position at once, without line of sight (phantom awareness); the
     // stalker counterpart of nlc_add_enemy, does nothing for monsters
     void nlc_reveal_enemy(CScriptGameObject* enemy);
+    // NLC (docs/STEALTH_DESIGN.md 21.16): the same, but the record holds a guessed position (level vertex from the
+    // script, or the vertex under the point; neither valid: the true position) instead of the enemy's own: combat
+    // starts toward where the stalker thinks the shot came from. False when nothing was revealed.
+    bool nlc_reveal_enemy_at(CScriptGameObject* enemy, const Fvector& position, u32 level_vertex_id);
     // NLC: controller thralls for scripts (save/load): ids as "1,2,3", and re-taking one after a load
     LPCSTR nlc_controller_thralls();
     bool nlc_controller_take(CScriptGameObject* thrall);

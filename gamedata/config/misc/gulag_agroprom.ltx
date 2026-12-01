@@ -2,16 +2,18 @@
 ;-- AGROPROM. База военных на НИИ Агропром
 ;-------------------------------------------------------------------------------------------------
 
-; NLC stealth: a loud hit or kill identifies the actor: agr_mil_fire (permanent base alarm, quest
-; consequences) at once, as before. A silent one (knife, suppressor) raises only the temporary base alarm
-; (agr_nii_sniper_hit -> agr_nii_sniper_alarm for 20 game minutes, agr_space_restrictor_tower1), and only
-; when a soldier finds the body (sivol_stealth_alert.defer_infos): nobody knows who did it. Anyone seeing
-; the actor still raises the alarm through the gulag state (gulag_agroprom.load_states).
+; NLC stealth (STEALTH_DESIGN 21.20): a loud hit or kill identifies the actor: agr_mil_fire (permanent base
+; alarm, quest consequences) at once, as before. A silent one (knife, suppressor) only raises the temporary base
+; alarm (agr_nii_sniper_hit -> agr_nii_sniper_alarm for 20 game minutes, agr_space_restrictor_tower1): a survivor
+; reports the hit after 10-30 s (stealth_report_infos), a body when a soldier finds it or after 3 game hours on
+; the actor's level (stealth_defer_infos). The full consequences come only when a soldier catches the actor: sees
+; him make the hit, or sees him within 25 m of the found body / reported hit in the next 5 game minutes
+; (stealth_watch_infos). Anyone seeing the actor still raises the alarm through the gulag state.
 [hit@agr_nii]
-on_info = {=hit_by_actor =hit_by_actor_loud} %+agr_mil_fire +sherstuk_enemy%, {=hit_by_actor} %=stealth_defer_infos(agr_nii_sniper_hit)%
+on_info = {=hit_by_actor =hit_by_actor_loud} %+agr_mil_fire +sherstuk_enemy%, {=hit_by_actor} %=stealth_report_infos(agr_nii_sniper_hit) =stealth_watch_infos(agr_mil_fire:sherstuk_enemy)%
 
 [death@agr_nii]
-on_info = {=killed_by_actor =killed_by_actor_loud} %+agr_mil_fire +agr_nii_helicopter_atack%, {=killed_by_actor} %=stealth_defer_infos(agr_nii_sniper_hit)%
+on_info = {=killed_by_actor =killed_by_actor_loud} %+agr_mil_fire +agr_nii_helicopter_atack%, {=killed_by_actor} %=stealth_defer_infos(agr_nii_sniper_hit) =stealth_watch_infos(agr_mil_fire:agr_nii_helicopter_atack)%
 
 [meet@nii_day_commander]
 

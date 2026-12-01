@@ -87,6 +87,9 @@ float nlc_silence_pair_k(const Fvector& source, const Fvector& listener)
     return k;
 }
 
+static int s_nlc_aisnd_log = 0;
+void nlc_aisnd_log_set(int on) { s_nlc_aisnd_log = on; }
+
 u32 nlc_silence_zones() { return s_nlc_silence_count; }
 u32 nlc_silence_muted() { return s_nlc_silence_muted; }
 
@@ -114,7 +117,17 @@ void IGame_Level::SoundEvent_Register(ref_sound_data_ptr S, float range)
     Fvector snd_position = p->position;
     if (S->feedback->is_2D())
     {
-        snd_position.add(Sound->listener_position());
+        // NLC (docs/STEALTH_DESIGN.md 21.11): a 2D sound with an owner (the actor's HUD weapon, breathing, items) is heard by
+        // AI at the owner, not at the listener: in demo_record / free camera the listener flies away from the actor and
+        // NPCs used to hear the actor's sounds at the camera
+        if (S->g_object && !S->g_object->getDestroy())
+        {
+            Fvector owner_pos = S->g_object->Position();
+            owner_pos.y += 1.5f;
+            snd_position.add(owner_pos);
+        }
+        else
+            snd_position.add(Sound->listener_position());
     }
 
     VERIFY(p && _valid(range));
@@ -126,6 +139,11 @@ void IGame_Level::SoundEvent_Register(ref_sound_data_ptr S, float range)
     // Query objects
     Fvector bb_size = {range, range, range};
     g_SpatialSpace->q_box(snd_ER, 0, STYPE_REACTTOSOUND, snd_position, bb_size);
+
+    // NLC 21.14: "aisnd" diagnostic for the current entity's sounds (the actor)
+    const bool nlc_log = s_nlc_aisnd_log > 0 && S->g_object && S->g_object == CurrentEntity();
+    u32 nlc_heard = 0;
+    float nlc_max_pow = 0.f;
 
     // Iterate
     xr_vector<ISpatial*>::iterator it = snd_ER.begin();
@@ -166,12 +184,26 @@ void IGame_Level::SoundEvent_Register(ref_sound_data_ptr S, float range)
             }
             if (Power > EPS_S)
             {
-                _esound_delegate D = {L, S, Power};
+                _esound_delegate D = {L, S, Power, snd_position};
                 snd_Events.push_back(D);
+                if (nlc_log)
+                {
+                    ++nlc_heard;
+                    nlc_max_pow = _max(nlc_max_pow, Power);
+                }
             }
         }
     }
     snd_ER.clear();
+
+    if (nlc_log)
+    {
+        Fvector rel;
+        rel.sub(snd_position, S->g_object->Position());
+        Msg("[nlc_stealth] aisnd %s type=%08x %s rel=%.1f,%.1f,%.1f (%.1f m) range=%.1f ai_dist=%.1f vol=%.2f heard=%u max_pow=%.3f",
+            S->handle ? S->handle->file_name() : "?", u32(S->g_type), S->feedback->is_2D() ? "2D" : "3D", rel.x, rel.y, rel.z,
+            rel.magnitude(), range, p->max_ai_distance, p->volume, nlc_heard, nlc_max_pow);
+    }
 }
 
 void IGame_Level::SoundEvent_Dispatch()
@@ -184,8 +216,8 @@ void IGame_Level::SoundEvent_Dispatch()
         VERIFY(D.dest && D.source);
         if (D.source->feedback && D.source->g_object)
         {
-            D.dest->feel_sound_new(D.source->g_object, D.source->g_type, D.source->g_userdata,
-                                   D.source->feedback->is_2D() ? Device.vCameraPosition : D.source->feedback->get_params()->position, D.power);
+            // NLC 21.14: the position computed at registration (2D sounds at their owner, see above; was the camera)
+            D.dest->feel_sound_new(D.source->g_object, D.source->g_type, D.source->g_userdata, D.pos, D.power);
         }
         snd_Events.pop_back();
     }

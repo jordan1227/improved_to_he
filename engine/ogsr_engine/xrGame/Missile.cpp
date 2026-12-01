@@ -102,7 +102,9 @@ void CMissile::Load(LPCSTR section)
         HUD_SOUND::LoadSound(section, "snd_throw_start", sndThrowStart, SOUND_TYPE_WEAPON_EMPTY_CLICKING);
 
     if (pSettings->line_exist(section, "snd_throw"))
-        HUD_SOUND::LoadSound(section, "snd_throw", sndThrow, SOUND_TYPE_WEAPON_SHOOTING);
+        // NLC (docs/STEALTH_DESIGN.md 21.14): a throw is not a gunshot for AI (was WEAPON_SHOOTING: a bolt throw gave
+        // listeners a fake hit and a shot-at memory at the thrower); the landing and the explosion carry their own sounds
+        HUD_SOUND::LoadSound(section, "snd_throw", sndThrow, SOUND_TYPE_ITEM_USING);
 
     if (pSettings->line_exist(section, "snd_throw_end"))
         HUD_SOUND::LoadSound(section, "snd_throw_end", sndThrowEnd, SOUND_TYPE_WEAPON_EMPTY_CLICKING);

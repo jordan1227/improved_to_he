@@ -37,6 +37,8 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "script_game_object.h"
 #include "enemy_manager.h"
+#include "agent_manager.h" // 21.18 diagnostics: combat registration
+#include "agent_member_manager.h"
 
 #include <mutex>
 #include <atomic>
@@ -125,6 +127,19 @@ float p_foliage_k = 1.f; // partly see-through materials: vis^foliage_k (> 1 den
 float p_flash_reveal = 0.f; // unsuppressed actor shot: one-time sum bump, x visibility threshold x darkness (0 = off)
 float p_flash_reveal_range = 18.f;
 float p_flash_reveal_gap_ms = 2000.f; // per observer: no new reveal before this gap (full-auto)
+// 21: hearing pass (actor footsteps by gait, step exposure, carried weight)
+float p_step_ai_crouch = 0.f; // AI range of the actor's steps by gait, metres (0 = the step sound's own ai_dist)
+float p_step_ai_walk = 0.f;
+float p_step_ai_run = 0.f;
+float p_step_ai_sprint = 0.f;
+float p_step_ai_land = 0.f;
+float p_step_ai_noclip = 0.f; // > 0: the actor's step query is not clipped to ai_dist x step power
+float p_step_exp_tau_ms = 0.f; // > 0: stalkers keep a decaying sum of heard actor step power (0 = off)
+float p_weight_noise = 0.f; // > 0: carried weight scales the actor's footstep power
+float p_weight_noise_from = 0.6f; // load share (carry weight / max) where the factor starts rising
+float p_weight_noise_max = 1.25f; // factor at full load and over
+float p_surface_range = 0.f; // > 0: [nlc_step_surface] factors also scale the actor's step AI range (21.14)
+float p_shot_pulses = 0.f; // > 0: AI pulses of a shot / impact / explosion sound, the echo tail is not heard again (21.15)
 
 struct ParamDef
 {
@@ -208,6 +223,18 @@ ParamDef s_params[] = {
     {"flash_reveal", &p_flash_reveal, 0.f, 1.f, 0.f},
     {"flash_reveal_range", &p_flash_reveal_range, 1.f, 60.f, 18.f},
     {"flash_reveal_gap_ms", &p_flash_reveal_gap_ms, 0.f, 10000.f, 2000.f},
+    {"step_ai_crouch", &p_step_ai_crouch, 0.f, 100.f, 0.f},
+    {"step_ai_walk", &p_step_ai_walk, 0.f, 100.f, 0.f},
+    {"step_ai_run", &p_step_ai_run, 0.f, 100.f, 0.f},
+    {"step_ai_sprint", &p_step_ai_sprint, 0.f, 100.f, 0.f},
+    {"step_ai_land", &p_step_ai_land, 0.f, 100.f, 0.f},
+    {"step_ai_noclip", &p_step_ai_noclip, 0.f, 1.f, 0.f},
+    {"step_exp_tau_ms", &p_step_exp_tau_ms, 0.f, 20000.f, 0.f},
+    {"weight_noise", &p_weight_noise, 0.f, 1.f, 0.f},
+    {"weight_noise_from", &p_weight_noise_from, 0.f, 0.99f, 0.6f},
+    {"weight_noise_max", &p_weight_noise_max, 1.f, 3.f, 1.25f},
+    {"surface_range", &p_surface_range, 0.f, 1.f, 0.f},
+    {"shot_pulses", &p_shot_pulses, 0.f, 10.f, 0.f},
 };
 
 constexpr u32 MAX_WATCH = 4;
@@ -320,10 +347,12 @@ void refresh()
     g_actor_rate_factor = g_actor_rate_factor || p_outfit_vis > 0.f || p_rain_k > 0.f;
     g_memory_decay = p_mem_hold_ms > 0.f || p_mem_decay_s > 0.f;
     g_monster_memory_decay = p_monster_mem_hold_ms > 0.f || p_monster_mem_decay_s > 0.f;
-    g_actor_sound_factor = p_outfit_noise > 0.f || p_surface_noise > 0.f || p_rain_mask > 0.f || p_wall_mute > 0.f;
+    g_actor_sound_factor = p_outfit_noise > 0.f || p_surface_noise > 0.f || p_rain_mask > 0.f || p_wall_mute > 0.f || p_weight_noise > 0.f;
     g_actor_light_bonus = g_actor_light_bonus || p_lamp_k > 0.f;
     g_squad_dying_block = p_squad_dying_share <= 0.f;
     g_vis_mtl = s_mtl_any || p_foliage_k != 1.f;
+    nlc_aisnd_log_set(p_log_sound > 0.f || p_log_events > 0.f ? 1 : 0); // 21.14: "aisnd" lines (xr_area.cpp)
+    psSoundAiImpulsePulses = iFloor(p_shot_pulses + 0.5f); // 21.15 (SoundRender_Emitter.cpp)
 }
 
 float outfit_k()
@@ -1194,6 +1223,75 @@ bool wall_between(const Fvector& from, const Fvector& to)
     return solid_hit(to, back, len);
 }
 
+// 21.2: carried weight (incl. a dragged body) over the max carry weight; x1 up to weight_noise_from, rising to
+// weight_noise_max at full load and over
+float weight_noise_k()
+{
+    const CActor* a = Actor();
+    if (!a)
+        return 1.f;
+    const float max_w = a->MaxCarryWeight();
+    if (max_w <= 0.f)
+        return 1.f;
+    const float load = a->GetCarryWeight() / max_w;
+    const float t = std::clamp((load - p_weight_noise_from) / _max(0.01f, 1.f - p_weight_noise_from), 0.f, 1.f);
+    return 1.f + (p_weight_noise_max - 1.f) * t;
+}
+
+float actor_step_ai_dist(const CActor* actor, bool& noclip)
+{
+    noclip = p_step_ai_noclip > 0.f;
+    if (!actor)
+        return 0.f;
+    const u32 m = actor->MovingState();
+    float r;
+    if (m & (mcLanding | mcLanding2))
+        r = (m & mcCrouch) ? p_step_ai_crouch : p_step_ai_land;
+    else if (m & mcSprint)
+        r = p_step_ai_sprint;
+    else if (m & mcCrouch)
+        r = p_step_ai_crouch;
+    else
+        r = isActorAccelerated(m, actor->IsZoomAimingMode()) ? p_step_ai_run : p_step_ai_walk;
+    // 21.14: soft ground shortens the reach, hard and loud ground lengthens it (the power factor alone barely moved it)
+    if (r > 0.f && p_surface_range > 0.f)
+        r *= surface_k();
+    return r;
+}
+
+// 21.9: per-stalker decaying sum of heard actor step power. Written from the sound event dispatch (a secondary task,
+// serialised after FrameMove and awaited) and read from Lua: never at the same time. Counts AI pulses: a step sample
+// longer than the 0.5 s propagation period adds twice (tune step_reveal_e from the step_exp log lines).
+struct StepExposure
+{
+    float e = 0.f;
+    u32 t = 0;
+};
+xr_unordered_map<u16, StepExposure> s_step_exp;
+
+float step_exposure_now(StepExposure& x, u32 now)
+{
+    if (p_step_exp_tau_ms <= 0.f || now <= x.t)
+        return p_step_exp_tau_ms > 0.f ? x.e : 0.f;
+    x.e *= expf(-float(now - x.t) / p_step_exp_tau_ms);
+    x.t = now;
+    return x.e;
+}
+
+void stalker_step_exposure(const CAI_Stalker* stalker, float weighted_power)
+{
+    if (p_step_exp_tau_ms <= 0.f || !stalker)
+        return;
+    const u32 now = Device.dwTimeGlobal;
+    StepExposure& x = s_step_exp[stalker->ID()];
+    step_exposure_now(x, now);
+    x.e += weighted_power;
+    x.t = now;
+    if (tracked(stalker->ID()))
+        Msg("~ [stealth] step_exp obs=%s p=%.2f E=%.2f d=%.1f", stalker->cName().c_str(), weighted_power, x.e,
+            Actor() ? stalker->Position().distance_to(Actor()->Position()) : -1.f);
+}
+
 float actor_sound_factor(int sound_type, const CCustomMonster* listener, const Fvector& position)
 {
     const u32 t = u32(sound_type);
@@ -1209,6 +1307,8 @@ float actor_sound_factor(int sound_type, const CCustomMonster* listener, const F
                 k *= outfit_noise_k();
             if (p_surface_noise > 0.f)
                 k *= surface_k();
+            if (p_weight_noise > 0.f)
+                k *= weight_noise_k();
         }
         const bool quiet = step || (t & SOUND_TYPE_ITEM) || (t & SOUND_TYPE_WEAPON_RECHARGING) == SOUND_TYPE_WEAPON_RECHARGING;
         if (quiet && p_rain_mask > 0.f)
@@ -1975,6 +2075,32 @@ void on_monster_sound(const CBaseMonster* observer, int sound_type, float distan
         actor_weapon(sound_type, wpn));
 }
 
+LPCSTR g_combat_reg_via = "engine";
+
+void on_combat_reg(const CAI_Stalker* stalker, bool on)
+{
+    if (!stalker || p_log_events <= 0.f)
+        return;
+    string128 n;
+    Msg("~ [stealth] combat_reg t=%u obs=%s %s via=%s enemy=%s", Device.dwTimeGlobal, obj_name(stalker, n), on ? "on" : "off", g_combat_reg_via,
+        stalker->memory().enemy().selected() ? stalker->memory().enemy().selected()->cName().c_str() : "-");
+}
+
+void on_enemy_from_memory(const CAI_Stalker* stalker, const CEntityAlive* enemy, LPCSTR source)
+{
+    if (!stalker || p_log_events <= 0.f || !enemy || enemy != Actor())
+        return;
+    static xr_unordered_map<u16, u32> s_next;
+    std::scoped_lock lock(s_lock);
+    u32& next = s_next[stalker->ID()];
+    if (Device.dwTimeGlobal < next)
+        return;
+    next = Device.dwTimeGlobal + 3000;
+    string128 n;
+    Msg("~ [stealth] enemy_src t=%u obs=%s from=%s memory (registered in combat) d=%.1f", Device.dwTimeGlobal, obj_name(stalker, n), source,
+        stalker->Position().distance_to(enemy->Position()));
+}
+
 void on_enemy_selected(const CCustomMonster* observer)
 {
     if (!g_track || !observer || ignored(observer))
@@ -2020,8 +2146,10 @@ void on_enemy_selected(const CCustomMonster* observer)
 
     string128 n;
     string32 a_vis, a_seen, a_snd, a_hit, a_scr, a_heard;
-    Msg("~ [stealth] enemy t=%u obs=%s rank=%d d=%.1f ctx: vis_now=%d vis_mem=%s seen=%s(after %.2fs) snd_mem=%s %s pow=%.3f heard=%s%s hit_mem=%s script=%s st=%s",
-        Device.dwTimeGlobal, obj_name(observer, n), obj_rank(observer), observer->Position().distance_to(a->Position()), vis_now ? 1 : 0, age(vis_time, a_vis),
+    const CAI_Stalker* st_obs = smart_cast<const CAI_Stalker*>(observer);
+    const int reg = st_obs ? (st_obs->agent_manager().member().registered_in_combat(st_obs) ? 1 : 0) : -1;
+    Msg("~ [stealth] enemy t=%u obs=%s rank=%d d=%.1f reg=%d ctx: vis_now=%d vis_mem=%s seen=%s(after %.2fs) snd_mem=%s %s pow=%.3f heard=%s%s hit_mem=%s script=%s st=%s",
+        Device.dwTimeGlobal, obj_name(observer, n), obj_rank(observer), observer->Position().distance_to(a->Position()), reg, vis_now ? 1 : 0, age(vis_time, a_vis),
         age(t.seen_time, a_seen), float(t.seen_after) / 1000.f, age(snd_time, a_snd), snd_time ? sound_kind(snd_type) : "-", snd_power, age(t.snd_time, a_heard),
         t.snd_fake_hit ? "(fakehit)" : "", age(hit_time, a_hit), age(t.script_time, a_scr), actor_state());
 }
@@ -2360,6 +2488,56 @@ int lua_ray(lua_State* L)
     lua_pushstring(L, mtl < GMLib.CountMaterial() ? GMLib.GetMaterialByIdx(mtl)->m_Name.c_str() : "-");
     return 4;
 }
+// 21.9: step exposure of a stalker toward the actor (decayed to now; 0 when off or never heard)
+int lua_step_exposure(lua_State* L)
+{
+    if (!lua_isnumber(L, 1))
+        return 0;
+    const auto it = s_step_exp.find(u16(lua_tointeger(L, 1)));
+    lua_pushnumber(L, it == s_step_exp.end() ? 0.f : step_exposure_now(it->second, Device.dwTimeGlobal));
+    return 1;
+}
+
+// 21.6: script far-shot ring for stalkers: heard concern at a point, like a faint heard shot
+// nlc_stealth_heard(id, x, y, z, value[, kind = 1]); value 0..1 (notice / investigate band), kind as heard_kind
+int lua_heard(lua_State* L)
+{
+    CAI_Stalker* s = lua_stalker(L, 1);
+    if (!s || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5))
+        return 0;
+    Fvector p;
+    p.set(float(lua_tonumber(L, 2)), float(lua_tonumber(L, 3)), float(lua_tonumber(L, 4)));
+    const u32 kind = lua_isnumber(L, 6) ? std::clamp(u32(lua_tointeger(L, 6)), 1u, 4u) : 1u;
+    set_heard(s->memory().visual(), p, std::clamp(float(lua_tonumber(L, 5)), 0.f, 1.f), kind);
+    return 0;
+}
+
+// 21.6: script far-shot ring for monsters: investigate a point like a faint heard shot (monster_notice "shot_far")
+// nlc_stealth_monster_notice(id, x, y, z) -> true when the monster took it
+int lua_monster_notice(lua_State* L)
+{
+    if (!lua_isnumber(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4))
+        return 0;
+    CBaseMonster* m = smart_cast<CBaseMonster*>(Level().Objects.net_Find(u16(lua_tointeger(L, 1))));
+    if (!m || !m->g_Alive() || is_visible_body(m) || m->EnemyMan.get_enemy())
+    {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    // same throttle as the engine's own faint-shot path (monster_notice_ms): bursts do not stack escalation
+    CVisualMemoryManager& v = m->memory().visual();
+    if (Device.dwTimeGlobal < v.m_nlc_notice_next)
+    {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    v.m_nlc_notice_next = Device.dwTimeGlobal + u32(p_monster_notice_ms);
+    Fvector p;
+    p.set(float(lua_tonumber(L, 2)), float(lua_tonumber(L, 3)), float(lua_tonumber(L, 4)));
+    monster_notice(m, p, "shot_far");
+    lua_pushboolean(L, 1);
+    return 1;
+}
 } // namespace
 
 void script_register(lua_State* L)
@@ -2382,5 +2560,8 @@ void script_register(lua_State* L)
     lua_register(L, "nlc_stealth_actor_light", lua_actor_light);
     lua_register(L, "nlc_stealth_actor_surface", lua_actor_surface);
     lua_register(L, "nlc_stealth_ray", lua_ray);
+    lua_register(L, "nlc_stealth_step_exposure", lua_step_exposure);
+    lua_register(L, "nlc_stealth_monster_notice", lua_monster_notice);
+    lua_register(L, "nlc_stealth_heard", lua_heard);
 }
 } // namespace nlc_stealth

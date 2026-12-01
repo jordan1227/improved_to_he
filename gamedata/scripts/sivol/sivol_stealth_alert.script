@@ -28,6 +28,13 @@ radio_voice = "fight_backup"
 radio_max_search = 4           -- per call: the nearest free recipients that go and search (the rest only go on alert)
 
 death_keep_s = 172800          -- game seconds a death record is kept (two game days)
+-- 21.20 quest consequences of silent attacks (xr_effects stealth_report_infos / stealth_watch_infos)
+report_delay_s = { 50, 150 }   -- game seconds (10-30 real s): a silently hit survivor radios the hit in
+caught_range = 25              -- metres: the actor this close to a found body (or a reported hit) is caught there
+caught_window_s = 300          -- game seconds after the find / the report
+witness_range = 60             -- metres: a soldier of the victim's side seeing the actor as he hits
+witness_ms = 3000              -- real ms after the hit a witness still counts
+found_away_s = 10800           -- game seconds: an unfound silent kill on the actor's level is found by then
 psy_push_ms = 1000
 
 local RADIO = { military = true, monolith = true, killer = true, dolg = true }
@@ -38,6 +45,10 @@ local deaths = {}      -- corpse id -> { t, k, x, y, z, r, c, s }
 local checked = {}     -- corpse id -> { [camp key] = true }
 local claims = {}      -- corpse id -> npc id (runtime)
 local deferred = {}    -- npc id -> "info1,info2": quest alarm infos waiting for a found body (saved)
+local watches = {}     -- victim id -> { i, t, l, c, x, y, z, f }: full consequences once the actor is caught (saved)
+local reports = {}     -- victim id -> { i, at, l }: a survivor's delayed alarm (saved, game seconds)
+local witness_until = {} -- victim id -> real ms: witnesses of the hit itself still count (runtime)
+local next_watch = 0
 local loaded = false
 local next_tick, next_psy = 0, 0
 
@@ -70,6 +81,8 @@ local function load_state()
     deaths = tbl("nlc_stealth_deaths")
     checked = tbl("nlc_stealth_checked")
     deferred = tbl("nlc_stealth_deferred")
+    watches = tbl("nlc_stealth_watches")
+    reports = tbl("nlc_stealth_reports")
     local saved = tbl("nlc_stealth_alerts")
     local now = time_global()
     alerts = {}
@@ -98,6 +111,11 @@ local function on_save()
             deferred[id] = nil
         end
     end
+    for id, w in pairs(watches) do
+        if type(w) ~= "table" or now_g - (w.t or 0) > death_keep_s or (w.f and now_g - w.f > caught_window_s) then
+            watches[id] = nil
+        end
+    end
     local now, saved = time_global(), {}
     for key, a in pairs(alerts) do
         if a.until_t > now then
@@ -107,6 +125,8 @@ local function on_save()
     set_value("nlc_stealth_deaths", deaths)
     set_value("nlc_stealth_checked", checked)
     set_value("nlc_stealth_deferred", deferred)
+    set_value("nlc_stealth_watches", watches)
+    set_value("nlc_stealth_reports", reports)
     set_value("nlc_stealth_alerts", saved)
 end
 
@@ -364,7 +384,7 @@ function defer_infos(npc, p)
 end
 
 -- a soldier of the victim's side saw the body (sivol_stealth_suspicion.corpse_seen)
-function body_found(corpse_id, finder)
+function body_found(corpse_id, finder, why)
     load_state()
     local e = deferred[corpse_id]
     if not (type(e) == "table" and db.actor) then
@@ -383,7 +403,201 @@ function body_found(corpse_id, finder)
     for info in string.gmatch(infos, "[^,]+") do
         db.actor:give_info_portion(info)
     end
-    say("t=%d body found by %s: %s", time_global(), finder and finder:name() or "?", infos)
+    -- 21.20: the actor seen near this body in the next minutes is caught (stealth_watch_infos)
+    local w = watches[corpse_id]
+    if type(w) == "table" and w.l == level.name() then
+        w.f = game_s()
+    end
+    say("t=%d body found by %s: %s", time_global(), why or (finder and finder:name()) or "?", infos)
+end
+
+-- ---------------------------------------------------------------------------
+-- 21.20 silent attacks on quest NPCs: a delayed report, and full consequences only when the actor is caught
+-- ---------------------------------------------------------------------------
+local function stealth_on()
+    return sivol_stealth_suspicion and sivol_stealth_suspicion.enabled and sivol_stealth_suspicion.corpse_investigate
+end
+
+local function give_list(infos)
+    for info in string.gmatch(infos or "", "[^,]+") do
+        db.actor:give_info_portion(info)
+    end
+end
+
+-- merges info names into a "a,b" list, skipping those already set
+local function merge_infos(old, p)
+    local list, seen = {}, {}
+    for info in string.gmatch(old or "", "[^,]+") do
+        list[#list + 1], seen[info] = info, true
+    end
+    for _, info in ipairs(p) do
+        info = tostring(info)
+        if not seen[info] and not has_alife_info(info) then
+            list[#list + 1], seen[info] = info, true
+        end
+    end
+    return table.concat(list, ",")
+end
+
+-- a living, online soldier of the victim's community within witness_range that sees the actor (nil = none);
+-- a surviving victim who turns and sees the actor counts too (not in the hit callback itself: skip_id, the hit may
+-- be lethal and the victim still alive there)
+local function witness_of(comm, skip_id)
+    local actor = db.actor
+    local ap, aid = actor:position(), actor:id()
+    for id in pairs(db.storage) do
+        local o = id ~= aid and id ~= skip_id and level.object_by_id(id)
+        if o and IsStalker(o) and o:alive() and o:character_community() == comm
+            and o:position():distance_to(ap) <= witness_range and o:see(actor) then
+            return o
+        end
+    end
+    return nil
+end
+
+local function caught(id, w, witness, why)
+    watches[id], witness_until[id] = nil, nil
+    give_list(w.i)
+    say("t=%d caught (%s) by %s: %s", time_global(), why, witness and witness:name() or "?", w.i or "")
+end
+
+-- xr_effects.stealth_report_infos: the survivor of a silent hit reports it after a delay, if he is still alive
+function report_infos(npc, p)
+    load_state()
+    if not (npc and p and db.actor) then
+        return
+    end
+    if not stealth_on() then
+        for _, info in ipairs(p) do
+            db.actor:give_info_portion(tostring(info))
+        end
+        return
+    end
+    local r = reports[npc:id()]
+    local list = merge_infos(type(r) == "table" and r.i or nil, p)
+    if list == "" then
+        return
+    end
+    -- a later hit does not postpone the first report
+    local at = (type(r) == "table" and r.at) or (game_s() + rand_range(report_delay_s))
+    reports[npc:id()] = { i = list, at = at, l = level.name() }
+    say("t=%d report of %s due in %.0f game s: %s", time_global(), npc:name(), at - game_s(), list)
+end
+
+-- xr_effects.stealth_watch_infos: given only when a soldier of the victim's community catches the actor: seeing him
+-- make the hit, or seeing him near the found body / the reported hit in the next caught_window_s
+function watch_infos(npc, p)
+    load_state()
+    if not (npc and p and db.actor) then
+        return
+    end
+    if not stealth_on() then
+        for _, info in ipairs(p) do
+            db.actor:give_info_portion(tostring(info))
+        end
+        return
+    end
+    local id = npc:id()
+    local w = watches[id]
+    local list = merge_infos(type(w) == "table" and w.i or nil, p)
+    if list == "" then
+        return
+    end
+    local pos = npc:position()
+    if type(w) == "table" then
+        w.i = list
+    else
+        w = { i = list, t = game_s(), l = level.name(), c = npc:character_community(), x = pos.x, y = pos.y, z = pos.z }
+        watches[id] = w
+    end
+    witness_until[id] = time_global() + witness_ms
+    local o = witness_of(w.c, id)
+    if o then
+        caught(id, w, o, "witness")
+        return
+    end
+    say("t=%d watching %s: %s", time_global(), npc:name(), list)
+end
+
+-- table keys first: giving infos can run logic that adds entries (no inserts while traversing)
+local function keys_of(t)
+    local k = {}
+    for id in pairs(t) do
+        k[#k + 1] = id
+    end
+    return k
+end
+
+local function update_quest_alarms(now)
+    if now < next_watch then
+        return
+    end
+    next_watch = now + 1000
+    local g, lvl = game_s(), level.name()
+    -- survivors' reports (delivered on any level: the delay is short)
+    for _, id in ipairs(keys_of(reports)) do
+        local r = reports[id]
+        if type(r) ~= "table" then
+            reports[id] = nil
+        elseif g >= (r.at or 0) then
+            reports[id] = nil
+            local se = alife():object(id)
+            local o = level.object_by_id(id)
+            local alive = (o and o:alive()) or (not o and se and se.alive and se:alive())
+            if alive then
+                give_list(r.i)
+                local w = watches[id]
+                if type(w) == "table" and w.l == lvl then
+                    w.f = g
+                    if o then
+                        local p = o:position()
+                        w.x, w.y, w.z = p.x, p.y, p.z
+                    end
+                end
+                say("t=%d report by %s: %s", now, o and o:name() or tostring(id), r.i or "")
+            else
+                say("t=%d report of %d dropped: dead (the body rules apply)", now, id)
+            end
+        end
+    end
+    -- bodies nobody walked past: found by now (also after the actor left the level and came back)
+    for _, id in ipairs(keys_of(deferred)) do
+        local e = deferred[id]
+        if type(e) == "table" and e.l == lvl and g - (e.t or 0) >= found_away_s then
+            local se = alife():object(id)
+            local d = deaths[id]
+            if se and d and IsStalker(se) and not (se.alive and se:alive()) and math.abs((d.t or 0) - (e.t or 0)) <= 60 then
+                body_found(id, nil, "found_away")
+            elseif not se then
+                deferred[id] = nil -- the body is gone (cleaned, skeleton): nothing to find
+            end
+        end
+    end
+    -- the actor caught: at the hit, or near a found body / reported hit
+    local ap = db.actor:position()
+    for _, id in ipairs(keys_of(watches)) do
+        local w = watches[id]
+        if type(w) == "table" and w.f and g - w.f > caught_window_s then
+            watches[id], witness_until[id] = nil, nil -- the caught window is over
+        elseif type(w) == "table" and w.l == lvl then
+            local o
+            if witness_until[id] and now <= witness_until[id] then
+                o = witness_of(w.c)
+                if o then
+                    caught(id, w, o, "witness")
+                end
+            else
+                witness_until[id] = nil
+            end
+            if not o and w.f and g - w.f <= caught_window_s and w.x
+                and ap:distance_to(vector():set(w.x, w.y, w.z)) <= caught_range then
+                o = witness_of(w.c)
+                if o then
+                    caught(id, w, o, "near_scene")
+                end
+            end
+        end
+    end
 end
 
 -- death record of a corpse, age in game seconds (nil = unknown)
@@ -467,6 +681,7 @@ local function on_update()
             deliver(id, call)
         end
     end
+    update_quest_alarms(now)
     if now >= next_psy and type(nlc_stealth_set) == "function" then
         next_psy = now + psy_push_ms
         local ok, k = pcall(psy_gear)
@@ -479,7 +694,7 @@ end
 local function on_first_update()
     loaded = false
     load_state()
-    radio_calls, claims, secondhand = {}, {}, {} -- ids from the previous session are meaningless now
+    radio_calls, claims, secondhand, witness_until = {}, {}, {}, {} -- ids from the previous session are meaningless now
 end
 
 function attach(sm)

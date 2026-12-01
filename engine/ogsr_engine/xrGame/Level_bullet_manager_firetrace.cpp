@@ -5,6 +5,7 @@
 
 #include "stdafx.h"
 #include "Level_Bullet_Manager.h"
+#include "../COMMON_AI/ai_sounds.h" // NLC 21.14: impact sound type
 #include "entity.h"
 #include "../xr_3da/gamemtllib.h"
 #include "level.h"
@@ -238,7 +239,10 @@ void CBulletManager::FireShotmark(SBullet* bullet, const Fvector& vDir, const Fv
     if (pSound && ShowMark)
     {
         CObject* O = Level().Objects.net_Find(bullet->parent_id);
-        bullet->m_mtl_snd = *pSound;
+        // NLC (docs/STEALTH_DESIGN.md 21.14): an own copy typed as a bullet hit. The material sounds take their AI type
+        // from each .ogg comment, and some impact files are tagged as shots: AI heard the impact as a gunshot (fake hit
+        // and shot-at memory at the shooter). The shared material sound keeps its data.
+        bullet->m_mtl_snd.clone(*pSound, st_Effect, SOUND_TYPE_WEAPON_BULLET_HIT);
         bullet->m_mtl_snd.play_at_pos(O, vEnd, 0);
     }
 

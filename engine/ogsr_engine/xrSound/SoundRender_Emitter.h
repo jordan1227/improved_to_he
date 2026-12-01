@@ -58,6 +58,7 @@ public:
     float fTimeStarted; // time of "Start"
     float fTimeToStop; // time to "Stop"
     float fTimeToPropagade;
+    u32 nlc_ai_pulses{}; // NLC 21.15: AI events sent since this play started (rewind restarts the count)
     float fTimeToRewind; // --#SM+#--
 
     u32 marker;

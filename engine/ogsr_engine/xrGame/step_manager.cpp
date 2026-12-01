@@ -11,6 +11,7 @@
 #include "actor.h"
 #include "game_object_space.h"
 #include "script_game_object.h"
+#include "nlc_stealth.h" // NLC: actor step AI range (docs/STEALTH_DESIGN.md 21.2)
 
 bool nlc_visible_body_active(); // NLC .217: HUDManager.cpp
 
@@ -149,7 +150,11 @@ void CStepManager::update()
 
                 auto actor = smart_cast<CActor*>(m_object);
 
-                if (mtl_pair->StepSounds.empty())
+                // NLC (docs/STEALTH_DESIGN.md 21.12): the visible-body puppet (section actor_legs) is cosmetic: no step sounds
+                // (the actor plays its own; the puppet's were heard by AI as a monster at full step power)
+                const bool nlc_puppet = nlc_stealth::is_visible_body(m_object);
+
+                if (!nlc_puppet && mtl_pair->StepSounds.empty())
                 {
                     if (actor)
                     {
@@ -159,10 +164,27 @@ void CStepManager::update()
                     return;
                 }
 
+                if (!nlc_puppet)
+                {
                 Fvector sound_pos = m_object->Position();
                 sound_pos.y += 0.5;
                 float step_vol = m_step_info.params.step[i].power * step_volume_k(); // NLC: the actor callback below keeps the original power
-                GET_RANDOM(mtl_pair->StepSounds).play_no_feedback(m_object, 0, 0, &sound_pos, &step_vol);
+                ref_sound& step_snd = GET_RANDOM(mtl_pair->StepSounds);
+                // NLC hearing pass (docs/STEALTH_DESIGN.md 21.2): the actor's steps carry an AI range by gait (0 = the sound's own)
+                bool ai_noclip = false;
+                const float ai_dist = actor ? nlc_stealth::actor_step_ai_dist(actor, ai_noclip) : 0.f;
+                if (ai_dist > 0.f && step_snd._p)
+                {
+                    step_snd._p->nlc_ai_dist = ai_dist;
+                    step_snd._p->nlc_ai_noclip = ai_noclip;
+                }
+                step_snd.play_no_feedback(m_object, 0, 0, &sound_pos, &step_vol);
+                if (ai_dist > 0.f && step_snd._p)
+                {
+                    step_snd._p->nlc_ai_dist = 0.f;
+                    step_snd._p->nlc_ai_noclip = false;
+                }
+                }
 
                 if (actor)
                     actor->callback(GameObject::eOnActorFootStep)(actor->lua_game_object(), m_step_info.params.step[i].power);
