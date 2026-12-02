@@ -356,12 +356,42 @@ local SUPPORTED_ARTIFACT_HELP = {
     af_glassbeads = true,
 }
 
-local function artifact_help_supported(item)
+local function artifact_help_supported(self, item)
     if not item then return false end
     local ok_artifact, is_artifact = pcall(item.is_artefact, item)
     if not ok_artifact or not is_artifact then return false end
     local ok_section, section = pcall(item.section, item)
-    return ok_section and SUPPORTED_ARTIFACT_HELP[section] == true
+    if not ok_section then return false end
+    if SUPPORTED_ARTIFACT_HELP[section] == true then return true end
+    -- NLC: an artifact showing a bleeding rate explains the unit (ShowAfParams records which one)
+    local ok_id, id = pcall(item.id, item)
+    return ok_id and self.bleed_note_id == id
+end
+
+-- NLC (bleed tooltips): an artifact / outfit bleeding rate in the watch's units per minute; nil when it rounds to 0.
+-- A positive restore speed slows the bleeding.
+local BLEED_ICON = "ui_inv_icon_bleeding_restore_speed_hd"
+local function bleed_rate_text(speed)
+    local rate = sivol_bleed_fx.belt_watch_per_min(speed)
+    if math.abs(rate) < 0.05 then return nil, 0 end
+    return (rate > 0 and "%c[green]-" or "%c[red]+") .. sivol_bleed_fx.watch_text(rate) .. translate("ui_inv_bleed_min_unit"), rate
+end
+
+-- NLC (bleed tooltips): the bleeding rows of a consumable follow the body parts option
+local function bleed_item_rows(t, section, val)
+    if body_health and body_health.is_body_item(section) and sys_ini:line_exist(section, "body_wounds_heal_perc") then
+        -- body parts on: the dressed part closes, a bandage's spare strength goes to the others (engine UseItem)
+        local rows = {{t.tex, t.text, "%c[green]" .. translate("ui_inv_bleed_one_part")}}
+        local share = get_float(section, "body_spill_share", 0)
+        if share > 0 then
+            table.insert(rows, {t.tex, translate("ui_inv_bleed_spare"),
+                "%c[green]" .. string.format(translate("ui_inv_bleed_spare_value"), math.floor(share * 100 + 0.5))})
+        end
+        return rows
+    end
+    -- a flat amount off every open wound
+    return {{t.tex, t.text, "%c[green]" .. string.format(translate("ui_inv_bleed_up_to"),
+        sivol_bleed_fx.watch_text(sivol_bleed_fx.watch_units(val)))}}
 end
 
 local function safe_is_knife(item)
@@ -1304,7 +1334,7 @@ function CUIDescriptionWnd:ShowInteractionHints(item)
     elseif is_weapon and is_stat_weapon(item, self.section) then
         table.insert(hints, translate("ui_inv_hint_weapon_compare"))
         table.insert(hints, translate("ui_inv_hint_weapon_characteristics"))
-    elseif artifact_help_supported(item) then
+    elseif artifact_help_supported(self, item) then
         table.insert(hints, translate("ui_inv_hint_artifact_notes"))
     end
     if self.context == "inventory" then
@@ -1742,7 +1772,7 @@ function CUIDescriptionWnd:ShowDescription(item, update_native_header)
 		self:ShowPropsHeader(translate("ui_inv_weapon_help_header") .. ":")
 		description = "%c[default]" .. table.concat(self.weapon_info_lines, lalt_help_separator)
 	end
-    if artifact_help_supported(item) and self.lalt
+    if artifact_help_supported(self, item) and self.lalt
         and self.artifact_info_lines and #self.artifact_info_lines > 0 then
         self:ShowPropsHeader(translate("ui_inv_artifact_notes") .. ":")
         description = "%c[default]" .. table.concat(self.artifact_info_lines, lalt_help_separator)
@@ -1844,13 +1874,22 @@ function CUIDescriptionWnd:ShowEatableParams()
     end
     for _, t in ipairs(eatable_params) do
         local val = get_float(self.section, t.prop, 0)
-        if val ~= 0 then
+        if t.prop == "wounds_heal_perc" and val > 0 then
+            for _, row in ipairs(bleed_item_rows(t, self.section, val)) do
+                table.insert(immediate, row)
+            end
+        elseif val ~= 0 then
             table.insert(immediate, {
                 t.tex,
                 t.text,
                 format_effect_percent(val, t.good_when_positive, t.display_multiplier)
             })
         end
+    end
+    -- NLC: with body parts off a bandage gives its small health back (allcore_hide.apply_item_prop)
+    local nobody_health = get_float(self.section, "nobody_eat_health", 0)
+    if nobody_health ~= 0 and not (body_health and body_health.enabled()) then
+        table.insert(immediate, 1, {"health", translate("ui_inv_health"), format_effect_percent(nobody_health, true)})
     end
 
     local thirst_value = thirst.get_item_effect(self.section, self.condition)
@@ -2504,16 +2543,20 @@ function get_af_stat_rows(target, condition, custom_data)
             local eff_strength = get_effective_strength_raw(condition, sect, is_buff, t.prop)
             val = base_val * eff_strength
 
+            -- NLC: bleeding is a rate in the watch's units, not a percentage of the config clotting rate
+            if t.prop == "bleeding_restore_speed" then
+                local rate_text = bleed_rate_text(val)
+                if rate_text then table.insert(params, {t.tex, t.text, rate_text}) end
+                val = 0 -- no percentage row below
+            end
+
             val = val * 100 / denom
             -- round first: a value that rounds to 0 gets no "+0%" row
             local shown = t.prop == "radiation_restore_speed" and math.floor(math.abs(val) * 10 + 0.5) or math.round(val)
             if shown ~= 0 then
                 txt = ""
 
-                if t.prop == "bleeding_restore_speed" then
-                    txt = txt .. (val > 0 and "%c[green]" or "%c[red]+")
-                    val = -val
-                elseif t.prop == "radiation_restore_speed" then
+                if t.prop == "radiation_restore_speed" then
                     txt = txt .. (val > 0 and "%c[red]+" or "%c[green]")
                 else
                     txt = txt .. (val > 0 and "%c[green]+" or "%c[red]")
@@ -2677,12 +2720,20 @@ end
 -- Показываем параметры артефактов
 function CUIDescriptionWnd:ShowAfParams(item)
     self.artifact_info_lines = nil
+    self.bleed_note_id = nil
     local handling_params = {}
     local sect = item:section()
 
     if string.find(sect, "dyn6d") then return end
 
     local params = get_af_stat_rows(item)
+    for _, row in ipairs(params) do
+        if row[1] == BLEED_ICON then
+            self.bleed_note_id = item:id()
+            add_artifact_note(self, "ui_inv_bleeding", "ui_inv_bleed_rate_help")
+            break
+        end
+    end
     if type(sivol_pudding_outfit) == "table"
         and type(sivol_pudding_outfit.get_reduction) == "function" then
         local ok, reduction = pcall(
@@ -2811,6 +2862,22 @@ function CUIDescriptionWnd:ShowOutfitParams()
     for i, t in ipairs(conditions_params) do
         local denom = conditions[t.prop] -- nil for thirst ( no actor baseline )
         val = (denom and denom ~= 0) and get_float(self.section, t.prop, 0) * 100 / denom or 0
+        -- NLC: bleeding is a rate in the watch's units per minute (get_af_stat_rows)
+        if t.prop == "bleeding_restore_speed" then
+            val = 0
+            local rate_text, rate = bleed_rate_text(get_float(self.section, t.prop, 0))
+            if rate_text then
+                local diff_text = nil
+                if outfit_flag then
+                    -- a larger rate (more bleeding stopped) is better
+                    local diff = rate - sivol_bleed_fx.belt_watch_per_min(get_float(aoutfit:section(), t.prop, 0))
+                    if math.abs(diff) >= 0.05 then
+                        diff_text = (diff > 0 and "%c[green]> " or "%c[red]< ") .. sivol_bleed_fx.watch_text(diff)
+                    end
+                end
+                table.insert(params, {t.tex, t.text, rate_text, nil, diff_text})
+            end
+        end
         if math.round(val) ~= 0 then
             txt = ""
             comparison = nil
@@ -2824,10 +2891,7 @@ function CUIDescriptionWnd:ShowOutfitParams()
                 end
             end
             
-            if t.prop == "bleeding_restore_speed" then
-                txt = txt .. (val > 0 and "%c[green]" or "%c[red]+")
-                val = -val
-            elseif t.prop == "radiation_restore_speed" then
+            if t.prop == "radiation_restore_speed" then
                 txt = txt .. (val > 0 and "%c[red]+" or "%c[green]")
             else
                 txt = txt .. (val > 0 and "%c[green]+" or "%c[red]")
@@ -3217,7 +3281,7 @@ function CUIDescriptionWnd:OnKeyPress(dik, bind)
     elseif dik == DIK_keys.DIK_LMENU then -- LALT
 		local live_item = get_panel_item(self)
 		local is_weapon, is_outfit, is_artifact = safe_item_kind(live_item)
-        if artifact_help_supported(live_item) or is_outfit or (is_weapon and is_stat_weapon(live_item)) then
+        if artifact_help_supported(self, live_item) or is_outfit or (is_weapon and is_stat_weapon(live_item)) then
             self.lalt = (self.lalt == nil and true) or nil
             self:HideDescription()
             self:ShowDescription(live_item)

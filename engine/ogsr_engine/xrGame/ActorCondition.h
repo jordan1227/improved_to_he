@@ -126,6 +126,7 @@ protected:
 public:
     virtual CWound* ConditionHit(SHit* pHDS);
     virtual void UpdateCondition();
+    virtual bool NlcHealNeverRaises() const override { return true; } // NLC: EntityCondition.h CNlcBleedHeal
 
     virtual void ChangeAlcohol(float value);
     virtual void ChangeSatiety(float value);

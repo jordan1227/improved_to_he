@@ -72,6 +72,24 @@ public:
 
     void ChangeBleeding(float percent);
 
+    // NLC: healing never raises bleeding. wound_model 1 bleeds by the average wound size, so closing the small
+    // wounds could raise it. While a guard lives, wounds heal as before; when the outermost guard ends and the
+    // average of the open wounds is higher than at its start, the open wounds shrink to bring it back.
+    // Only where NlcHealNeverRaises() is true (the player). New hits are not guarded.
+    class CNlcBleedHeal
+    {
+    public:
+        CNlcBleedHeal(CEntityCondition& condition, bool healing);
+        ~CNlcBleedHeal();
+        CNlcBleedHeal(const CNlcBleedHeal&) = delete;
+        CNlcBleedHeal& operator=(const CNlcBleedHeal&) = delete;
+
+    private:
+        CEntityCondition* m_condition{};
+    };
+    virtual bool NlcHealNeverRaises() const { return false; }
+    float NlcOpenWoundsBleeding(); // average over the wounds still open (closed ones wait for UpdateWounds)
+
     void ChangeEntityMorale(float value);
 
     virtual CWound* ConditionHit(SHit* pHDS);
@@ -100,6 +118,7 @@ public:
 
 protected:
     void UpdateHealth();
+    void NlcCloseWounds(float percent); // NLC: ChangeBleeding without the never-raise guard, for natural closing
     void UpdateSatiety(float k = 1.0f);
     void UpdateRadiation(float k = 1.0f);
     void UpdatePsyHealth(float k = 1.0f);
@@ -164,6 +183,8 @@ protected:
     // average wound size and wounds heal by a fixed amount. 2 = bleeding sums the wounds and
     // wounds heal in proportion to their size, so total bleed is proportional to the damage.
     u8 m_wound_model{1};
+    u32 m_nlc_heal_depth{}; // NLC: CNlcBleedHeal nesting and the bleeding when the outermost one started
+    float m_nlc_heal_before{};
 
     //части хита, затрачиваемые на уменьшение здоровья и силы
     float m_fHealthHitPart[ALife::eHitTypeMax]{};

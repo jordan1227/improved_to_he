@@ -218,6 +218,27 @@ function bleed_reading()
 	return rate, L, clamp(tonumber(actor.health) or 1, 0, 1) * t_full
 end
 
+-- NLC (bleed tooltips, docs/BLEED_TOOLTIP_SETTINGS_DESIGN.md): the watch's bleeding unit is % of full health lost per
+-- real minute (sivol_hand_status number_text), here at the level's own time factor
+-- a wound size (item wounds_heal_perc) as a watch reading
+function watch_units(size)
+	return size * system_ini():r_float("actor_condition", "bleeding_v") * sak.level_time_factor() * 6000
+end
+
+-- the share of a configured restore speed the belt update applies at 60-90 FPS (engine CActor::UpdateArtefactsOnBelt
+-- drops one frame per 0.1 s cycle). Set to 1 if that is fixed without scaling the effects down.
+BELT_EFFECT_K = 2 / 3
+
+-- artifact / outfit bleeding_restore_speed (per game second, off every wound) as watch units per real minute
+function belt_watch_per_min(speed)
+	return watch_units(speed * BELT_EFFECT_K * sak.level_time_factor() * 60)
+end
+
+-- "10.5", "12": one decimal, none when it is .0; unsigned
+function watch_text(v)
+	return (string.format("%.1f", math.abs(v)):gsub("%.0$", ""))
+end
+
 -- bpm added by bleeding; sivol_psy_vision adds it to its heart rate
 function bpm_add()
 	return cfg.enabled and cfg.bpm_bleed * math.max(L_s, D_s) or 0

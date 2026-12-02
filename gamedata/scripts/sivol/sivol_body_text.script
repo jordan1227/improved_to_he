@@ -9,7 +9,7 @@
 -- green ("the artifact holds it"). With body health on, a first line names the part and its health
 -- ("Left leg: 64%") and a row for its temporary (green) health. part 0 = the armoured figure left of the
 -- skeleton (engine nlc-3.589.114+): total, temporary health and pain, then how injuries, temporary health and
--- pain work (design 29, 30). Colour codes (%c[a,r,g,b]): health by band, injuries amber / red, bleeding red,
+-- pain work (design 29, 30; only what the ticked options do). Colour codes (%c[a,r,g,b]): health by band, injuries amber / red, bleeding red,
 -- temporary health green. item_rows(section): the injury / body block of item descriptions (ui_inv_descr).
 
 local KIND = { [1] = "head", [2] = "body", [3] = "arm", [4] = "arm", [5] = "leg", [6] = "leg" }
@@ -28,6 +28,11 @@ local function tr(key)
 	return game.translate_string("st_body_hint_" .. key)
 end
 
+-- the injury option (injuries from hits) is on
+local function injuries_on()
+	return sivol_actor_crit ~= nil and sivol_actor_crit.active() and game_options.AdditionalMobHits ~= false
+end
+
 local function band(h)
 	if h >= 0.9 then return "fine" end
 	if h >= 0.6 then return "sore" end
@@ -36,7 +41,7 @@ local function band(h)
 end
 
 local function injury_of(kind)
-	if not (sivol_actor_crit and sivol_actor_crit.active() and game_options.AdditionalMobHits ~= false) then return 0 end
+	if not injuries_on() then return 0 end
 	if kind == "arm" or kind == "leg" or kind == "head" then
 		return sivol_actor_crit.injury_level(kind)
 	end
@@ -71,10 +76,57 @@ local function figure_text()
 		text = text .. "\\n" .. C_TEXT .. tr("name_pain") .. ": " .. pain_colour(p) .. pct(p) .. "%"
 	end
 	text = text .. "\\n"
-	for _, k in ipairs({ "explainer_light", "explainer_fracture", "explainer_temp", "explainer_pain" }) do
+	-- only the rules of the ticked options
+	local body_on = body_health ~= nil and body_health.enabled()
+	local inj, keys = injuries_on(), {}
+	if inj then
+		table.insert(keys, body_on and "explainer_light" or "explainer_light_total")
+		table.insert(keys, "explainer_fracture")
+	end
+	if body_on then
+		table.insert(keys, "explainer_temp")
+		table.insert(keys, inj and "explainer_pain" or "explainer_pain_noinj")
+	end
+	for _, k in ipairs(keys) do
 		text = text .. "\\n" .. C_DIM .. tr(k)
 	end
 	return text
+end
+
+-- PDA article variants: a learned topic shows only what the ticked options do. Each variant has a switch info
+-- portion nlc_pda_<topic>_<variant> (info_known_objects.xml) that removes the topic's other variants; the held one
+-- names the variant shown (none held: the base article the learn info gave). "none": the topic is hidden.
+local ARTICLE_TOPICS = {
+	{ name = "wound", learned = "encyclopedy_tutorial_wound", variants = { "base", "nobody" },
+		pick = function(body) return body and "base" or "nobody" end },
+	{ name = "injury", learned = "encyclopedy_tutorial_nlc_injury", variants = { "base", "total", "none" },
+		pick = function(body, inj) return not inj and "none" or body and "base" or "total" end },
+	{ name = "temp_health", learned = "encyclopedy_tutorial_nlc_temp_health", variants = { "base", "noinj", "none" },
+		pick = function(body, inj) return not body and "none" or inj and "base" or "noinj" end },
+	{ name = "pain", learned = "encyclopedy_tutorial_nlc_pain", variants = { "base", "noinj", "none" },
+		pick = function(body, inj) return not body and "none" or inj and "base" or "noinj" end },
+	{ name = "adrenaline", learned = "encyclopedy_tutorial_nlc_adrenaline", variants = { "base", "nopain", "none" },
+		pick = function(body, inj) return not inj and "none" or body and "base" or "nopain" end },
+}
+
+-- once a second (he_body_health.on_update) and right after a topic is learned
+function sync_articles()
+	if not db.actor then return end
+	local body = body_health ~= nil and body_health.enabled()
+	local inj = injuries_on()
+	for _, t in ipairs(ARTICLE_TOPICS) do
+		if has_alife_info(t.learned) then
+			local want = t.pick(body, inj)
+			local held = nil
+			for _, v in ipairs(t.variants) do
+				if has_alife_info("nlc_pda_" .. t.name .. "_" .. v) then held = v end
+			end
+			if want ~= (held or "base") then
+				if held then db.actor:disable_info_portion("nlc_pda_" .. t.name .. "_" .. held) end
+				db.actor:give_info_portion("nlc_pda_" .. t.name .. "_" .. want)
+			end
+		end
+	end
 end
 
 -- PDA "Training" articles of the body systems (encyclopedia_tutorial.xml, info_known_objects.xml), once each:
@@ -84,6 +136,7 @@ function unlock_article(name)
 	local info = "encyclopedy_tutorial_nlc_" .. name
 	if db.actor and not has_alife_info(info) then
 		db.actor:give_info_portion(info)
+		sync_articles()
 		sak.send_tip_local(string.format(game.translate_string("nlc_tut_new_article"), game.translate_string("nlc_tut_" .. name)),
 			game.translate_string("tutorial"), 0, 8, "g_g", "sak", "yellow")
 	end
@@ -171,7 +224,7 @@ end
 
 function item_rows(section)
 	local rows = {}
-	local crit_on = sivol_actor_crit and sivol_actor_crit.active() and game_options.AdditionalMobHits ~= false
+	local crit_on = injuries_on()
 	local body_on = body_health ~= nil and body_health.enabled()
 	if crit_on and sivol_actor_crit.item_cure then
 		local c = sivol_actor_crit.item_cure(section)

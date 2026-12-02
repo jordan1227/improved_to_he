@@ -110,6 +110,10 @@ public:
 
     float Bleeding(u8 part) const;
     void ChangeBleeding(u8 part, float percent);
+    // NLC: bandage spare strength (item key body_spill_share): the largest damage-type size among the part's wounds
+    // (what a flat heal needs to close it), and a pool spent on the other bleeding parts, the most bleeding first
+    float HeaviestWound(u8 part);
+    void SpillBleedHeal(u8 skip, float pool);
 
     float Pain() const { return m_pain; }
     float PainMax() const { return m_pain_max; }

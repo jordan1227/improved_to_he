@@ -75,6 +75,11 @@ function apply_item_prop( sect, id, part )
 			func(val)
 		end
 	end
+	-- NLC: with body parts off a bandage gives its small health back (item key nobody_eat_health)
+	local nobody_health = get_float( sect, "nobody_eat_health", 0 )
+	if nobody_health ~= 0 and not (body_health and body_health.enabled()) then
+		db.actor.health = nobody_health
+	end
 	-- [HE-PORT]
 	he_body_health.item_used(sect)
 	sivol_psy_vision.on_psy_medicine( math.max( get_float( sect, "eat_psy_health", 0 ), get_float( sect, "eat_alcohol", 0 ) ) ) -- NLC: alcohol restores psy (sak.script, health tick) and clears the head for a while
@@ -319,9 +324,9 @@ local function on_actor_before_use(obj, sobj)
     st.restore_mask = masked
     local outfit = db.actor:item_in_slot(6)
     st.restore_outfit_id = outfit and outfit:id()
-    -- Preserve native consumption; only the direct branch historically zeroes
-    -- native effects. Mask/full-backpack paths retain their existing semantics.
-    if not masked and not full then obj:zero_effects() end
+    -- Preserve native consumption, but zero the native effects on every path: commit_item applies them from the
+    -- config (NLC: the mask and full-backpack paths kept the native ones too and applied every effect twice)
+    obj:zero_effects()
     slot_keeper.remember(owner_token)
     slot_keeper.hold(owner_token)
     local function begin_use()

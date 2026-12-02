@@ -145,7 +145,54 @@ void CEntityCondition::ChangeRadiation(float value) { m_fDeltaRadiation += value
 
 void CEntityCondition::ChangePsyHealth(float value) { m_fDeltaPsyHealth += value; }
 
+// NLC: healing never raises bleeding (EntityCondition.h CNlcBleedHeal)
+float CEntityCondition::NlcOpenWoundsBleeding()
+{
+    float sum = 0.f;
+    u32 n = 0;
+    for (CWound* w : m_WoundVector)
+    {
+        const float size = w->TotalSize();
+        if (size > 0.f)
+        {
+            sum += size;
+            ++n;
+        }
+    }
+    return n ? sum / float(n) : 0.f;
+}
+
+CEntityCondition::CNlcBleedHeal::CNlcBleedHeal(CEntityCondition& condition, bool healing)
+{
+    if (!healing || condition.m_wound_model == 2 || !condition.NlcHealNeverRaises())
+        return;
+    m_condition = &condition;
+    if (condition.m_nlc_heal_depth++ == 0)
+        condition.m_nlc_heal_before = condition.NlcOpenWoundsBleeding();
+}
+
+CEntityCondition::CNlcBleedHeal::~CNlcBleedHeal()
+{
+    if (!m_condition || --m_condition->m_nlc_heal_depth != 0)
+        return;
+    const float after = m_condition->NlcOpenWoundsBleeding();
+    if (after <= m_condition->m_nlc_heal_before * 1.0001f)
+        return;
+    const float keep = m_condition->m_nlc_heal_before / after;
+    for (CWound* w : m_condition->m_WoundVector)
+    {
+        if (w->TotalSize() > 0.f)
+            w->IncarnationProportional(keep, 0.f); // no minimum size here: removing another wound could raise it again
+    }
+}
+
 void CEntityCondition::ChangeBleeding(float percent)
+{
+    const CNlcBleedHeal heal(*this, percent > 0.f); // NLC
+    NlcCloseWounds(percent);
+}
+
+void CEntityCondition::NlcCloseWounds(float percent)
 {
     //затянуть раны
     for (WOUND_VECTOR_IT it = m_WoundVector.begin(); m_WoundVector.end() != it; ++it)
@@ -451,7 +498,7 @@ void CEntityCondition::UpdateHealth()
         }
     }
     else
-        ChangeBleeding(m_change_v.m_fV_WoundIncarnation * m_fDeltaTime);
+        NlcCloseWounds(m_change_v.m_fV_WoundIncarnation * m_fDeltaTime); // NLC: natural closing is not guarded
 }
 
 void CEntityCondition::UpdatePower() {}

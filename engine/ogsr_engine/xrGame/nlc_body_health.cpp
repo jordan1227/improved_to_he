@@ -677,6 +677,7 @@ float CActorBodyHealth::Bleeding(u8 part) const
 
 void CActorBodyHealth::ChangeBleeding(u8 part, float percent)
 {
+    const CEntityCondition::CNlcBleedHeal heal(*m_owner, percent > 0.f); // NLC: healing never raises bleeding
     const float v = part == all ? percent / m_blood_parts_coef : percent;
     for (CWound* w : m_owner->wounds())
     {
@@ -685,6 +686,41 @@ void CActorBodyHealth::ChangeBleeding(u8 part, float percent)
         w->Incarnation(v, m_owner->m_fMinWoundSize);
         if (0 == w->TotalSize())
             w->SetDestroy(true);
+    }
+}
+
+float CActorBodyHealth::HeaviestWound(u8 part)
+{
+    float heaviest = 0.f;
+    for (CWound* w : m_owner->wounds())
+    {
+        if (PartByBone(w->GetBoneNum()) != part)
+            continue;
+        for (int i = 0; i < ALife::eHitTypeMax; ++i)
+            heaviest = std::max(heaviest, w->TypeSize(ALife::EHitType(i)));
+    }
+    return heaviest;
+}
+
+void CActorBodyHealth::SpillBleedHeal(u8 skip, float pool)
+{
+    u8 order[count]{};
+    float bleed[count]{};
+    u8 n = 0;
+    for (u8 i = head; i < count; ++i)
+    {
+        bleed[i] = i == skip ? 0.f : Bleeding(i);
+        if (bleed[i] > 0.f)
+            order[n++] = i;
+    }
+    std::stable_sort(order, order + n, [&](u8 a, u8 b) { return bleed[a] > bleed[b]; });
+    for (u8 k = 0; k < n && pool > 0.f; ++k)
+    {
+        const float used = std::min(pool, HeaviestWound(order[k]));
+        if (used <= 0.f)
+            continue;
+        ChangeBleeding(order[k], used);
+        pool -= used;
     }
 }
 
@@ -1174,6 +1210,7 @@ void CActorBodyHealth::UseItem(LPCSTR section, u8 part)
     const float wounds = READ_IF_EXISTS(pSettings, r_float, section, "body_wounds_heal_perc", READ_IF_EXISTS(pSettings, r_float, section, "wounds_heal_perc", 0.f));
     if (wounds > 0.f)
     {
+        const CEntityCondition::CNlcBleedHeal heal(*m_owner, true); // NLC: one never-raise check for the whole item
         if (READ_IF_EXISTS(pSettings, r_bool, section, "wounds_heal_all", false))
         {
             for (CWound* w : m_owner->wounds())
@@ -1184,7 +1221,15 @@ void CActorBodyHealth::UseItem(LPCSTR section, u8 part)
             }
         }
         else
+        {
+            // NLC: spare strength (a bandage): of its wounds_heal_perc, what the dressed part's heaviest wound did not
+            // need, times body_spill_share, goes to the other bleeding parts. Only when the dressed part was bleeding
+            const float share = READ_IF_EXISTS(pSettings, r_float, section, "body_spill_share", 0.f);
+            const float need = share > 0.f && part != all ? HeaviestWound(part) : 0.f;
             ChangeBleeding(part, wounds);
+            if (need > 0.f)
+                SpillBleedHeal(part, share * (READ_IF_EXISTS(pSettings, r_float, section, "wounds_heal_perc", 0.f) - need));
+        }
     }
 
     const float fracture = READ_IF_EXISTS(pSettings, r_float, section, "fracture_heal_perc", 0.f);
