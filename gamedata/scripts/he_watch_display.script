@@ -85,6 +85,13 @@ local function reset()
     write_page()
 end
 
+-- NLC (docs/WATCH_DISPLAY_DESIGN.md 7.9): page 2 is the body page; without the injury system and body health there is
+-- none, so the watch has one page and the wheel does nothing (page 1 already shows the radiation row)
+local function has_body_page()
+    if not (ogsr_shaders_control and ogsr_shaders_control.watch_body_page) then return true end
+    return ogsr_shaders_control.watch_body_page() == true
+end
+
 local function active_session()
     if not (db.actor and db.actor:alive()) then return nil end
     if device():is_paused() or level.main_input_receiver() then return nil end
@@ -98,13 +105,13 @@ local function sync_session()
     -- Preserve the selected screen even when the wrist is visible outside a raise.
     -- The alarm editor temporarily overrides it without changing the saved choice.
     local selected = get_value(PAGE_KEY, 0) == 1 and 1 or 0
-    if he_watch_ui.is_active() then selected = 0 end
+    if he_watch_ui.is_active() or not has_body_page() then selected = 0 end
     if current ~= session then
         remove_hint()
         session = current
         target, progress, start_progress, started_at = selected, selected, selected, 0
         write_page()
-        if session then show_hint() end
+        if session and has_body_page() then show_hint() end
     elseif not current and (target ~= selected or progress ~= selected) then
         target, progress, start_progress, started_at = selected, selected, selected, 0
         write_page()
@@ -128,7 +135,7 @@ local function on_update()
 end
 
 local function on_wheel_rotation(vol)
-    if not vol or vol == 0 or not sync_session() then return end
+    if not vol or vol == 0 or not sync_session() or not has_body_page() then return end
     animate() -- reverse from the current position, never jump on fast scrolling
     start_progress, started_at = progress, time_global()
     target = 1 - target
@@ -136,6 +143,11 @@ local function on_wheel_rotation(vol)
     write_page()
     show_hint()
     mark_hint_done() -- the player has used the gesture; the visible hint finishes its time
+end
+
+-- NLC: the page the watch view is on or heading to (0 = time / radiation, 1 = body); read by sivol_hand_status
+function current_page()
+    return target
 end
 
 function attach(sm)

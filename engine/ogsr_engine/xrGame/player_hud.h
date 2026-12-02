@@ -11,6 +11,7 @@ class player_hud;
 class CHudItem;
 class CMotionDef;
 struct attachable_hud_item;
+class CNlcHudAnchors; // NLC: nlc_hud_anchors.h
 
 struct motion_descr
 {
@@ -457,6 +458,19 @@ public:
     u32 nlc_script_stop_frame{}; // frame the last main clip was stopped (LOOT_INTERACTION_DESIGN 22)
     bool nlc_hand_drawn(u8 hand) const;
     bool nlc_hand_was_drawn(u8 hand) const;
+
+    // NLC (WATCH_DISPLAY_DESIGN 7.15): empty-hand inertia for the left arm, a copy of CHudItem::UpdateInertion (hip,
+    // default inertion_data, power factor 0.5), so a left-hand clip with nothing in the hands sways like one with a weapon
+    Fvector nlc_inert_last_dir{};
+    u32 nlc_inert_frame{};
+    Fvector nlc_empty_inertion(const Fmatrix& cam);
+    // NLC (WATCH_DISPLAY_DESIGN 7.19): CHudItem::CWeaponBobbing::NlcPsyShake for empty hands (wpn_bobbing_effector values)
+    void nlc_empty_psy_shake(Fmatrix& m, Fmatrix& m2);
+    bool nlc_was_empty{}; // 7.19: last collision pass had no items (the first empty frame primes the stance)
+
+    // NLC: HUD anchors (docs/HAND_STATUS_DESIGN.md 3.4), UI roots locked to arm bones
+    CNlcHudAnchors* m_nlc_anchors{};
+    CNlcHudAnchors* nlc_anchors() const { return m_nlc_anchors; }
 
 public:
     u32 script_anim_play_free_hand(u8 hand, LPCSTR hud_section, LPCSTR anm_name, bool bMixIn, float speed);

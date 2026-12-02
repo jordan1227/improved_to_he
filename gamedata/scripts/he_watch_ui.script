@@ -119,7 +119,13 @@ local function help_text()
 	return template
 end
 
+local hint_on_arm
+
 local function release_overlay()
+	if hint_on_arm then
+		hint_on_arm = false
+		if sivol_hand_status and sivol_hand_status.show_hints then sivol_hand_status.show_hints(nil) end
+	end
 	if overlay then
 		local wnd = overlay
 		overlay = nil
@@ -130,8 +136,28 @@ local function release_overlay()
 	end
 end
 
+-- 7.20: the editor's controls as hint rows for the arm (sivol_hand_status.show_hints)
+function hint_rows()
+	local key = sivol_hand_status and sivol_hand_status.hint_key_text
+	if not key then return nil end
+	local use, clock = key(key_label(key_bindings.kUSE)), key(key_label(key_bindings.kPDA_CLOCK))
+	return {
+		{ items = { { "icon", "wheel" } }, action = "minutes" },
+		{ items = { { "key", "SHIFT" }, { "plus" }, { "icon", "wheel" } }, action = "hours" },
+		{ items = { { "key", use } }, action = "set" },
+		{ items = { { "key", use }, { "icon", "hold" } }, action = "off" },
+		{ items = { { "key", clock } }, action = "cancel" },
+	}
+end
+
 local function show_overlay()
 	release_overlay()
+	-- 7.20: on the arm when the pods can draw it; the screen text stays the fallback
+	local rows = hint_rows()
+	if rows and sivol_hand_status and sivol_hand_status.show_hints and sivol_hand_status.show_hints(rows) then
+		hint_on_arm = true
+		return
+	end
 	local ok, err = pcall(function()
 		local s = CUIStatic()
 		s:Init(192, 680, 640, 48)

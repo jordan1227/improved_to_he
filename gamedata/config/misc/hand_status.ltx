@@ -1,0 +1,227 @@
+; NLC: hand status pods (docs/HAND_STATUS_DESIGN.md). Included from system.ltx.
+; Lists use commas, no spaces inside values (the ini parser mangles unquoted spaces).
+
+;------------------------------------------------------------------------------------------------------------------
+; Engine HUD anchors (nlc_hud_anchors.cpp): UI roots locked to arm bones, drawn in the 3D HUD UI stage.
+; arm = left (m_model_2) | right (m_model); pos in m and rot in deg (heading, pitch, bank) in bone space;
+; scale = UI unit -> m per axis (0.001 = 1 mm); size = root size in UI units.
+; Per hands section override (actor_hud_*): anchor_<name>_pos, anchor_<name>_rot.
+; Bones of the left arm point along -X (the hand is at -X of the forearm); l_forearm_twist sits ~4 cm from the wrist,
+; so +X goes back toward the elbow. Tune live: fl sivol_hand_status.show(true), face(1..4), nudge("x", 0.005), dump().
+[nlc_hud_anchors]
+list = forearm,hand
+
+[nlc_hud_anchor_forearm]
+arm   = left
+bone  = l_forearm_twist
+pos   = 0.04,-0.03,-0.045   ; tuned in game 2026-12-02 (fl sivol_hand_status.dump)
+rot   = 0,0,0
+scale = -0.001,0.001,0.001
+size  = 120,60
+
+[nlc_hud_anchor_hand]
+arm   = left
+bone  = l_hand
+pos   = -0.04,0,0.035
+rot   = 0,0,0
+scale = 0.001,-0.001,0.001
+size  = 60,60
+
+;------------------------------------------------------------------------------------------------------------------
+; Pods (sivol/sivol_hand_status.script)
+[hand_status]
+enabled          = true
+groups           = needs,body
+pod_size         = 14       ; UI units (mm)
+passive_band     = 2        ; without raising the hand, pods at this level or worse show (1 noticeable, 2 bad, 3 critical)
+raise_k          = 0.6      ; pods start fading in at this share of the raise clip
+fade_in          = 0.3      ; s, after the raise
+stagger          = 0.04     ; s between pods of a group on the way in
+fade_out         = 0.18     ; s, on release (before the arm swings down)
+fade_abort       = 0.1      ; s, hit / interruption / PDA
+passive_in       = 0.4
+passive_out      = 0.6
+colour_time      = 0.3      ; s, colour cross-fade on a level change
+dim_segment      = 0.18     ; alpha share of an unlit segment
+pulse_hz         = 1        ; critical pulse
+pulse_min        = 0.4
+glow_alpha       = 0.25     ; glow disc behind the pod in the watch look
+halo_alpha       = 0.45     ; dark soft disc behind the pod in the perception look (contrast on light sleeves)
+halo_colour      = 20,18,16
+look_time        = 0.4      ; s, perception <-> watch look
+light_min        = 0.85     ; brightness floor in the dark (perception); 1 = no dimming
+light_min_watch  = 0.9      ; brightness floor in the dark (watch look, self-lit)
+light_gain       = 1.5      ; scene light -> brightness
+facing           = 0.15,0.45 ; |cos| view vs plane normal: fade start, full
+breathe          = 0.08     ; perception alpha breathing depth
+hide_passive_ads = true
+; watch-look numbers (docs/WATCH_DISPLAY_DESIGN.md 7.10): glyph height and gap under the pod, advance per glyph (x height),
+; numbers on passive warnings too, fade time, interference from which the digits glitch
+num_height       = 5
+num_gap          = 1.2
+num_advance      = 0.42
+numbers_passive  = false
+num_fade         = 0.15
+glitch_from      = 0.3
+seg_blink_hz     = 2        ; the three segments show the value in thirds; the top lit one blinks past its middle (7.11)
+acquire_ms       = 100      ; watch look: the digits run through half of fade_in plus this, then settle (7.15)
+pulse_heart      = true     ; critical pods (and pulse = true pods) beat with the heart; false = the sine at pulse_hz
+heart_base       = 0.55     ; share of the brightness between beats
+tick_sound       = device\watch_start_beep  ; soft tick when the watch numbers settle
+tick_volume      = 0.3      ; 0 = no tick
+; control hints (7.20): key caps + action icons on the arm (the alarm editor). UI units (mm). Tune live:
+; fl sivol_hand_status.hint_test(true), hint_pos(x, y), hint_size(glyph, icon, row), dump()
+hint_anchor      = forearm
+hint_pos         = -10,0    ; left end of the first row's centre line (tuned in game 2026-12-02)
+hint_row         = 8        ; row spacing
+hint_glyph       = 6        ; glyph cell height (letters are 60% of it)
+hint_icon        = 6
+hint_gap         = 1.5
+hint_key_colour  = 238,153,26
+hint_icon_colour = 220,225,215
+hint_fade        = 0.2      ; s
+; palette: alpha 0..1, r, g, b. Levels: fine (check view only), noticeable, bad, critical
+perception_fine        = 0.55,216,210,196
+perception_noticeable  = 0.85,232,224,204
+perception_bad         = 0.9,233,184,114
+perception_critical    = 1,232,130,110
+watch_fine             = 0.4,190,225,235
+watch_noticeable       = 0.9,205,238,248
+watch_bad              = 0.95,240,184,70
+watch_critical         = 1,255,96,80
+
+; Groups: anchor, pos (group origin in the anchor plane, UI units), layout row | column | arc (row with curve),
+; spacing between slots, curve (UI units per slot^2). Slots never reflow.
+; pos_watch (optional) = group origin in the watch look; without it the watch look uses pos. Pods slide between the
+; two placements when the look changes. Tune: fl sivol_hand_status.group("body", "forearm", x, y, true)
+[hand_status_group_needs]
+anchor  = forearm
+pos     = 10,14
+layout  = row
+spacing = 17
+pods    = satiety,thirst,sleep,battery
+
+[hand_status_group_body]
+anchor  = forearm
+pos     = 10,34
+pos_watch = 10,40       ; the watch look leaves room for the numbers under the first row (7.10)
+layout  = row
+spacing = 17
+pods    = health,power,radiation,bleeding,pain
+
+; Pods: source (script source table), icon (ui_hand_status.xml node), mode reserve (lower is worse) | dose (higher
+; is worse), fine = edge between fine and noticeable, bands = bad edge, critical edge, hysteresis, optional
+; passive_band, watch_twin = hidden while the watch view shows the same stat.
+; requires = watch (only with a working watch display) | has_watch (only when a watch is owned); min_band = shown
+; only from this band up; number = percent | bleed: a reading under the pod in the watch look (check view only unless
+; [hand_status] numbers_passive). docs/WATCH_DISPLAY_DESIGN.md 7.10.
+; Placement (all optional, UI units): pos = x,y places the pod itself (ignores the group layout), offset = dx,dy
+; shifts it from its slot. pos_watch / offset_watch are the same for the watch look; without them the watch look
+; uses pos / offset. Tune: fl sivol_hand_status.pod_pos("radiation", x, y, true), pod_offset(...), dump()
+[hand_status_pod_satiety]
+enabled    = true
+source     = satiety
+icon       = icon_satiety
+mode       = reserve
+fine       = 0.6666     ; actor_condition satiety_light_limit (classic icon threshold)
+bands      = 0.4,0.15
+hysteresis = 0.02
+number     = percent
+;watch_twin = satiety  ; off: not on the watch face (docs/WATCH_DISPLAY_DESIGN.md 7.7, the body feels)
+
+[hand_status_pod_thirst]
+enabled    = true
+source     = hydration
+icon       = icon_thirst
+mode       = reserve
+fine       = 0.9        ; classic icon: thirst > 0.1
+bands      = 0.55,0.25
+hysteresis = 0.02
+number     = percent
+;watch_twin = hydration  ; off: not on the watch face (docs/WATCH_DISPLAY_DESIGN.md 7.7, the body feels)
+
+[hand_status_pod_sleep]
+enabled    = true
+source     = alertness  ; 1 - sleepiness; 0 = falls asleep on the move
+icon       = icon_sleep
+mode       = reserve
+fine       = 0.4        ; classic icon: sleepiness > 0.6
+bands      = 0.25,0.12
+hysteresis = 0.02
+number     = percent
+watch_twin = alertness
+offset_watch = -51,0    ; tuned in game 2026-12-02: off the watch face while a watch is worn (7.17)
+
+[hand_status_pod_health]
+enabled    = true
+source     = health
+icon       = icon_health
+mode       = reserve
+fine       = 0.92       ; classic icon threshold
+bands      = 0.55,0.25
+hysteresis = 0.02
+number     = percent
+watch_twin = health
+offset_watch = -18,0    ; tuned in game 2026-12-02 (watch worn)
+
+[hand_status_pod_power]
+enabled    = true       ; temporary until breathing / visual stamina feedback exists
+source     = power
+icon       = icon_power
+mode       = reserve
+fine       = 0.8
+bands      = 0.45,0.2
+hysteresis = 0.03
+number     = percent
+;watch_twin = power  ; off: not on the watch face (docs/WATCH_DISPLAY_DESIGN.md 7.7, the body feels)
+
+[hand_status_pod_radiation]
+enabled    = true       ; temporary until the radiation symptoms design (silent killer)
+source     = radiation
+icon       = icon_radiation
+mode       = dose
+fine       = 0.02
+bands      = 0.25,0.55
+hysteresis = 0.01
+watch_twin = radiation  ; only when the watch's ring is shown (radiation detector in a slot)
+offset_watch = -34,0    ; tuned in game 2026-12-02: off the watch face while a watch is worn
+
+; 7.10: the bleeding with a precise reading, a watch advantage (the body has the bleed film on the screen edge)
+[hand_status_pod_bleeding]
+enabled    = true
+source     = bleeding   ; sivol_bleed_fx log level L (0.05 papercut .. 1 arterial)
+icon       = icon_bleeding
+mode       = dose
+fine       = 0.01
+bands      = 0.45,0.75
+hysteresis = 0.02
+passive_band = 1
+requires   = watch
+min_band   = 1
+number     = bleed      ; % of full health lost per minute
+pulse      = true       ; beats with the heart whenever shown (7.15)
+offset_watch = 4,0      ; tuned in game 2026-12-02
+
+; 7.10: low watch battery (the old face icon was too small); flavour, the charge is in the inventory tooltip
+[hand_status_pod_battery]
+enabled    = true
+source     = battery
+icon       = icon_battery
+mode       = reserve
+fine       = 0.15       ; he_watch_status LOW_CHARGE
+bands      = 0.05,0.001
+hysteresis = 0.005
+passive_band = 1
+passive_max_band = 2    ; empty (dead watch): only when the hand is raised, no endless pulse on the arm
+requires   = has_watch
+min_band   = 1
+number     = percent
+
+[hand_status_pod_pain]
+enabled    = false      ; the inventory body figure shows it
+source     = pain
+icon       = icon_pain
+mode       = dose
+fine       = 0.05
+bands      = 0.35,0.7
+hysteresis = 0.02

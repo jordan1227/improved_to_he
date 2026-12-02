@@ -1,0 +1,42 @@
+#include "common.h"
+
+// NLC: hand status pods (docs/HAND_STATUS_DESIGN.md 3.4 d, 3.8). Texture alpha carries the shape, the vertex colour
+// (static colour, set by sivol_hand_status.script) carries tint and per-pod alpha.
+uniform float4 m_hand_status;   // x = global alpha, y = brightness (0 = not set: 1), z = look 0 perception .. 1 watch,
+                                // w = seconds since the look last changed (boot sweep)
+uniform float4 m_hand_status_2; // x/y = facing fade (vertex shader), z = perception breathing depth, w reserved
+
+struct hs_vert_out
+{
+    float2 tc0 : TEXCOORD0;
+    float4 c : COLOR0;
+    float2 info : TEXCOORD1;
+    float4 P : SV_Position;
+};
+
+float4 main(hs_vert_out I) : SV_Target
+{
+    float4 t = s_base.Sample(smp_base, I.tc0);
+
+    float look = saturate(m_hand_status.z);
+    float bright = m_hand_status.y > 0.f ? m_hand_status.y : 1.f;
+
+    // perception: soft strokes that breathe slowly; watch: crisper edges with a faint scanline shimmer and flicker
+    float soft_a = t.a;
+    float crisp_a = smoothstep(0.18f, 0.7f, t.a);
+    float a = lerp(soft_a, crisp_a, look);
+
+    float breathe_depth = m_hand_status_2.z > 0.f ? m_hand_status_2.z : 0.08f;
+    float breathe = 1.f - breathe_depth * (0.5f + 0.5f * sin(timers.x * 1.3f + I.info.y * 3.f));
+    float scan = 0.88f + 0.12f * sin(I.info.y * 800.f - timers.x * 6.f);
+    float flicker = 0.96f + 0.04f * sin(timers.x * 37.f);
+    float motion = lerp(breathe, scan * flicker, look);
+
+    // the look change (watch picked up, switched on or off) flashes once and settles over 0.6 s
+    float sweep = 1.f + 0.6f * (1.f - saturate(m_hand_status.w / 0.6f));
+
+    float3 rgb = t.rgb * I.c.rgb * bright * sweep;
+    float alpha = a * I.c.a * saturate(m_hand_status.x) * I.info.x * motion;
+
+    return float4(rgb, saturate(alpha));
+}

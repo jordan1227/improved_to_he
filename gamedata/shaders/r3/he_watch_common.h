@@ -20,6 +20,8 @@ uniform float4 m_he_watch_green;     // green health: head, torso, left arm, rig
 uniform float4 m_he_watch_green2;    // left leg, right leg, reserved, reserved
 uniform float4 m_he_watch_adrenaline; // x = meter 0..1, y = state (0 ready, 1 rush, 2 crash, 3 cooldown), z = meter shown 1/0
 uniform float4 m_he_watch_body_rect; // figure rect in the frame (watch_ui.dds) UV: x, y, w, h
+// NLC (docs/WATCH_DISPLAY_DESIGN.md 7.7): precise radiation number on page 1, across the bottom row; box in clock UV
+uniform float4 m_he_watch_rad_box;   // x, y, w, h; w = 0 (not written yet) = the default below
 
 // 0 on page 1 .. 1 on page 2 for the meshes the body figure replaces; 0 without the figure or while editing the alarm
 float he_watch_body_hide()
@@ -76,11 +78,65 @@ float2 he_watch_distort_uv(float2 uv)
     return saturate(uv); // stay in this icon BEFORE its atlas remapping
 }
 
+// NLC display power states (docs/WATCH_DISPLAY_DESIGN.md 3.2 A1-A4, 7.10). Writer: he_watch_status.script, per frame.
+// x reserved, y = state (0 on, 1 low battery, 2 dead battery, 3 EMP outage, 4 boot), z = seconds in the state,
+// w = charge 0..1. All zero (not written) = on, so an old script keeps the old behaviour.
+uniform float4 m_he_watch_power;
+// NLC (WATCH_DISPLAY_DESIGN 7.17): x = heartbeat 0..1 (sivol_hand_status, shared heart), y = 1 drive the heart icon
+uniform float4 m_he_watch_heart;
+
+// a coarse cell of the piece's own UV: pieces drop out / come back cell by cell, in a fixed (hashed) order
+float he_watch_cell_hash(float2 uv)
+{
+    return he_watch_hash(floor(saturate(uv) * float2(6.0, 3.0)) + float2(3.7, 1.3));
+}
+
+// brightness multiplier of the power state (1 = normal; may exceed 1 for the overload flash)
+float he_watch_power_k(float2 uv)
+{
+    float st = m_he_watch_power.y;
+    float age = m_he_watch_power.z;
+    if (st < 0.5)
+        return 1.0;
+    if (st < 1.5) // low battery: dimmer, more so below 5% (no dropouts: they read like EMP glitching; 7.11)
+        return lerp(0.7, 0.5, step(m_he_watch_power.w, 0.05));
+    if (st < 2.5) // dead battery: fades over 0.5 s, cells going out in hash order as it falls
+    {
+        float env = 1.0 - saturate(age / 0.5);
+        if (env <= 0.0)
+            return 0.0;
+        return step(he_watch_cell_hash(uv), env) * lerp(0.45, 1.0, env);
+    }
+    if (st < 3.5) // EMP outage: overload flash, garbage, then dark with failed restarts
+    {
+        if (age < 0.15)
+            return 1.6;
+        if (age < 0.4)
+            return 1.2 * step(0.45, he_watch_hash(float2(floor(timers.x * 30.0), he_watch_cell_hash(uv) * 53.0)));
+        float win = floor(age / 1.5);
+        float t0 = 0.2 + 0.9 * he_watch_hash(float2(win, 5.0));
+        float in_win = age - win * 1.5;
+        float flash = step(he_watch_hash(float2(win, 9.0)), 0.6) * step(t0, in_win) * step(in_win, t0 + 0.08);
+        return flash * 0.35 * step(0.3, he_watch_cell_hash(uv));
+    }
+    // boot (0.6 s): each piece lights top-down with an overshoot, then settles
+    float t = saturate(age / 0.6);
+    float reveal = step(saturate(uv.y), t * 1.25);
+    return reveal * (1.0 + 0.5 * (1.0 - t));
+}
+
 float he_watch_signal(float2 uv)
 {
-    if (m_he_watch_effects.y > 0.5) return 0.0;
+    float pk = 1.0;
+    if (m_he_watch_power.y > 0.5)
+    {
+        pk = he_watch_power_k(uv); // the power state owns on / off (the fade needs it while gameplay is already off)
+        if (pk <= 0.0) return 0.0;
+    }
+    else if (m_he_watch_effects.y > 0.5)
+        return 0.0;
     float strength = saturate(m_he_watch_effects.x);
-    if (strength <= 0.0) return 1.0;
+    if (strength <= 0.0) return pk;
     float frame = floor(timers.x * 24.0);
     // Shared temporal pulse makes separate mesh surfaces fail together.
     float pulse = he_watch_hash(float2(frame, 71.0));
@@ -88,7 +144,7 @@ float he_watch_signal(float2 uv)
     float dropout = step(strength * 0.10, pulse);
     float row = floor(uv.y * 48.0);
     float strip = step(strength * 0.30, he_watch_hash(float2(row, frame + 31.0)));
-    return flicker * dropout * lerp(0.12, 1.0, strip);
+    return pk * flicker * dropout * lerp(0.12, 1.0, strip);
 }
 
 float3 he_watch_apply_signal(float3 color, float2 uv)
@@ -118,7 +174,12 @@ Texture2D s_he_body; // act\\watch\\icon_body, 128x128: R part index (32 head ..
 Texture2D s_he_rad;  // addon glyph atlas: 14 columns, 12 rows (not 14x14)
 
 static const float3 he_watch_page2_bg = float3(16.0, 18.0, 20.0) / 255.0; // the frame's background
-static const float4 he_watch_rad_box = float4(0.233, 1.956, 0.46, 0.46);  // radiation number box in clock UV: x, y, w, h
+// radiation number box in clock UV (x, y, w, h); the bottom row is u 0.032..0.968, v 1.917..2.455
+static const float4 he_watch_rad_box_default = float4(0.25, 1.936, 0.5, 0.5);
+float4 he_watch_rad_box()
+{
+    return m_he_watch_rad_box.z > 0.001 ? m_he_watch_rad_box : he_watch_rad_box_default;
+}
 
 // 0..1 how much of page 2 is shown (also 1 in the placement debug)
 float he_watch_page2_k()
@@ -179,14 +240,34 @@ float4 he_watch_rad_digit(float2 uv, int digit)
     return s_he_rad.SampleLevel(smp_base, (uv + float2(digit, 0)) / float2(14.0, 12.0), 0);
 }
 
+// NLC (docs/WATCH_DISPLAY_DESIGN.md 7.10): dim outlined trefoil with a slash, centred in the number box. The clock UV
+// is 1.83 : 1 wide, so x is scaled to keep the icon round. rgb + a
+float4 he_watch_rad_nosensor(float2 cuv, float4 box)
+{
+    float2 c = box.xy + box.zw * 0.5;
+    float r = box.w * 0.42;
+    float2 p = float2((cuv.x - c.x) * 1.83, cuv.y - c.y) / r; // -1..1 inside the icon
+    float d = length(p);
+    float ang = atan2(p.x, -p.y); // 0 = up, clockwise
+    float sector = abs(frac(ang / 2.0943951 + 0.5) - 0.5) * 2.0943951; // distance to the nearest blade centre (rad)
+    float blade = step(sector, 0.5236) * step(0.28, d) * step(d, 0.86);
+    float dot_ = step(d, 0.16);
+    float slash = step(abs(p.x * 0.7071 + p.y * 0.7071), 0.07) * step(d, 1.0);
+    float a = saturate((blade + dot_) * 0.45 + slash);
+    return float4(float3(0.55, 0.62, 0.55) * 0.75 * a, a);
+}
+
 // the clock's radiation readout (model_clock.ps), drawn in he_watch_rad_box; rgb + a (glyph coverage)
 float4 he_watch_rad_number(float2 cuv)
 {
-    float2 uv = (cuv - he_watch_rad_box.xy) / he_watch_rad_box.zw;
+    float4 box = he_watch_rad_box();
+    float2 uv = (cuv - box.xy) / box.zw;
     if (any(uv < 0.0) || any(uv > 1.0))
         return float4(0, 0, 0, 0);
-    int value = int(floor(saturate(m_he_watch_ring.x) * 1000.0 + 0.5));
     bool available = m_he_watch_ring.y > 0.5;
+    if (!available) // NLC (7.10): no detector, no reading: a dim "no sensor" radiation icon instead of dashes
+        return he_watch_rad_nosensor(cuv, box);
+    int value = int(floor(saturate(m_he_watch_ring.x) * 1000.0 + 0.5));
     int d0 = available ? (value >= 1000 ? 1 : 11) : 14;
     int d1 = available ? (value / 100) % 10 : 14;
     int d2 = available ? (value / 10) % 10 : 14;
@@ -213,7 +294,20 @@ float3 he_watch_page2(float3 base, float2 cuv, bool keep)
     float4 fig = he_watch_body_figure(cuv);
     if (fig.a > 0.5)
         col = fig.rgb;
+    // NLC (7.7): page 2 is the body page only; the radiation number lives on page 1 (he_watch_rad_row)
+    return lerp(base, col, k);
+}
+
+// NLC (docs/WATCH_DISPLAY_DESIGN.md 7.7): page 1 bottom row = the precise radiation readout. A tile piece shows the
+// background with its share of the number (keep = false); the frame keeps its artwork under the glyphs (keep = true).
+// Fades out as page 2 comes in (with the body figure; without it the row stays on both pages).
+float3 he_watch_rad_row(float3 base, float2 cuv, bool keep)
+{
+    float k = 1.0 - he_watch_page2_k();
+    if (k <= 0.0)
+        return base;
     float4 num = he_watch_rad_number(cuv);
+    float3 col = keep ? base : he_watch_page2_bg;
     col = lerp(col, num.rgb, num.a);
     return lerp(base, col, k);
 }

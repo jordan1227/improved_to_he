@@ -5,6 +5,37 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.261 (2026-12-02)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `08E58E68B729D07B8FD0FD1D6CE1D4EACD6BA845B4B03D364993009240390677` (archived with its PDB in `nlc_tools/builds/20261202_071014_08e58e68`).
+- **Status:** runtime pending. Built on `nlc-3.589.260`. Design: `docs/HAND_STATUS_DESIGN.md` 3.7.
+- `psHUD_Flags` default without `HUD_SHOW_STATUS_ICONS`: the classic status icons start off on a fresh install (no `user.ltx`); the hand display replaces them.
+
+## nlc-3.589.260 (2026-12-02)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `C17A0B6566EE0CD320A4A0F68BAD693A6F8564E9036AED7844D3A5473B7CDB6E` (archived with its PDB in `nlc_tools/builds/20261202_064155_c17a0b65`).
+- **Status:** runtime pending. Built on `nlc-3.589.259`. Design: `docs/WATCH_DISPLAY_DESIGN.md` 7.19.
+- Empty hands: every drawn arm of a script clip (the watch raise plays on both) gets the inertia copy and the authored HUD clips (crouch, flinch); `player_hud` feeds `nlc_gunplay::on_stance` while the hands are empty (`prime_stance` on the first empty frame, so no late clip); psy hand shake for empty hands (`player_hud::nlc_empty_psy_shake`, `wpn_bobbing_effector` values).
+- Weapon held, left-hand clip: the arm also keeps its share of the weapon's HUD clip transform (`CHudItem::NlcClipXform`).
+
+## nlc-3.589.259 (2026-12-02)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `6F2EF3560E0143D7370059286A340CBCAE70D2CAAA9879E6B1C2B0FE6CD39D1F` (archived with its PDB in `nlc_tools/builds/20261202_062315_6f2ef356`).
+- **Status:** runtime pending. Built on `nlc-3.589.258`. Design: `docs/WATCH_DISPLAY_DESIGN.md` 7.15-7.18.
+- Left-hand HUD inertia: `CHudItem::NlcInertDelta()` records the origin shift `UpdateInertion` gives the HUD transform; while a left-hand script clip blends that arm toward the camera, `player_hud::update` adds the blend's share of it back (from the item that produced `trans_2`), so the arm keeps the weapon's sway. With empty hands a left-hand clip gets its own copy of `UpdateInertion` (default `inertion_*`, power factor 0.5, `player_hud::nlc_empty_inertion`).
+
+## nlc-3.589.258 (2026-12-02)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `95ABD506F85BDC770650F98FB0FADF20AC75998062C4A3E31F55D39F55EE4956` (archived with its PDB in `nlc_tools/builds/20261202_023514_95abd506`).
+- **Status:** runtime pending. Built on `nlc-3.589.257`. Design: `docs/HAND_STATUS_DESIGN.md` 3.4, 7.
+- HUD anchors (`xrGame/nlc_hud_anchors.h/.cpp`): named UI roots locked to arm bones of the hands models (`[nlc_hud_anchors]`, `[nlc_hud_anchor_<name>]` in `config/misc/hand_status.ltx`, per hands section `anchor_<name>_pos/rot`), drawn in the 3D HUD UI stage after the attached items. Each attached item now draws its 3D UI only when its own query is true.
+- Lua: `level.nlc_hud_anchor(name)` (engine-owned `CUIWindow`), `nlc_hud_anchor_epoch()`, `nlc_hud_anchor_enable(name, on)`, `nlc_hud_anchor_drawn(name)`, `nlc_hud_anchor_offset(name, x, y, z, h, p, b)`, `nlc_hud_anchor_scale(name, x, y, z)`, `nlc_view_luminocity()`.
+- Required game data: `config/misc/hand_status.ltx` (+ include in `system.ltx`), shaders `hud_hand_status.*`, `config/ui/ui_hand_status.xml`, `textures/ui/ui_hand_status.dds`, `scripts/sivol/sivol_hand_status.script`.
+
 ## nlc-3.589.257 (2026-12-01)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

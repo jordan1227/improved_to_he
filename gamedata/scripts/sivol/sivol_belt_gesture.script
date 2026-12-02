@@ -129,6 +129,134 @@ local function hand_off(force)
 	stop_set(HAND_POS_ANMS, HAND_ROT_ANMS, force)
 end
 
+-- sivol: empty left hand held below the frame (same part 1 position layers). allcore_hide uses it for the bare-hand
+-- check with nothing in the hands (docs/HAND_STATUS_DESIGN.md 7.5-7.6):
+--   hand_below(true)   offset at full; the engine ramps the layer in over LAYER_FADE_MS while the arm is not drawn yet
+--   hand_rise(ms)      the offset glides to 0 over ms (ease-out), driven per frame; the layer then stays active at 0
+--   hand_sink(ms)      the offset glides back to full (ease-in) from wherever it is
+--   hand_below(false, force)   stop the glide and the layer
+-- The glide writes the layer power every frame (no_restart keeps the engine fade at full), so its length and curve
+-- follow the clip instead of the engine's fixed 0.4 s min-jerk fade (that fade stopped the hand early in the draw).
+-- Tune: fl sivol_belt_gesture.tune_below(x, y, z), fl sivol_belt_gesture.tune_glide(rise_share, sink_ms)
+-- Own copies of the axis files (layers are keyed by file name): he_watch_trim drives he_watch\left_hand_* every
+-- frame while the view is live, and sharing them made the two overwrite each other (snaps, 7.8). They add up now.
+local BELOW_ANMS = { [[sivol_hud\hand_below_x.anm]], [[sivol_hud\hand_below_y.anm]], [[sivol_hud\hand_below_z.anm]] }
+local below_pos = { -0.06, -0.36, 0 }
+local below_k = 0
+local rise_share = 0.85 -- part of the draw clip the rise takes
+local sink_ms = 450
+local glide = nil
+local glide_sig = nil
+
+local function below_power(k)
+	below_k = k
+	for i = 1, 3 do
+		game.play_hud_anm(BELOW_ANMS[i], PART_LEFT, 1.0, below_pos[i] * k / POS_UNIT, true, true)
+	end
+end
+
+local function glide_stop()
+	if glide_sig then
+		ogse_signals.get_mgr():unsubscribe(glide_sig)
+		glide_sig = nil
+	end
+	glide = nil
+end
+
+local function ease_out(t)
+	local u = 1 - t
+	return 1 - u * u * u
+end
+
+local function ease_in(t)
+	return 1 - math.cos(t * math.pi * 0.5)
+end
+
+local function glide_update()
+	local g = glide
+	if not g then glide_stop() return end
+	local t = g.ms > 0 and math.min(1, (time_global() - g.t0) / g.ms) or 1
+	below_power(g.k0 + (g.k1 - g.k0) * g.ease(t))
+	if t >= 1 then glide_stop() end
+end
+
+local function glide_to(k1, ms, ease)
+	glide = { k0 = below_k, k1 = k1, t0 = time_global(), ms = ms, ease = ease }
+	if not glide_sig then
+		glide_sig = { signal = "on_update", fun = glide_update }
+		ogse_signals.get_mgr():subscribe(glide_sig)
+	end
+	glide_update()
+end
+
+function hand_below(on, force)
+	glide_stop()
+	if on then
+		below_power(1)
+	else
+		below_k = 0
+		for i = 1, 3 do game.stop_hud_anm(BELOW_ANMS[i], force == true) end
+	end
+end
+
+-- clip_ms: length of the draw clip the rise rides on
+function hand_rise(clip_ms)
+	glide_to(0, math.max(200, (clip_ms or 0) * rise_share), ease_out)
+end
+
+function hand_sink()
+	glide_to(1, sink_ms * math.max(0.1, 1 - below_k), ease_in)
+end
+
+function hand_layer_ms()
+	return LAYER_FADE_MS
+end
+
+function hand_sink_ms()
+	return sink_ms
+end
+
+function tune_below(x, y, z)
+	below_pos = { tonumber(x) or below_pos[1], tonumber(y) or below_pos[2], tonumber(z) or below_pos[3] }
+	log2("[belt_gesture] below_pos = %.3f, %.3f, %.3f (session only)", below_pos[1], below_pos[2], below_pos[3])
+end
+
+-- Per-frame trace of the left-hand view (allcore_hide.left_clip_info): clip and its time, phase, below offset, trim.
+-- fl sivol_belt_gesture.trace(true); raise/lower; fl sivol_belt_gesture.trace(false). Lines: [hand_trace]
+local trace_sig = nil
+local trace_last = nil
+
+local function trace_update()
+	local info = allcore_hide and allcore_hide.left_clip_info and allcore_hide.left_clip_info()
+	if not info then
+		if trace_last then log2("[hand_trace] -- view ended") trace_last = nil end
+		return
+	end
+	trace_last = true
+	log2("[hand_trace] f=%d clip=%s t=%d/%d phase=%s empty=%s trim=%s below_k=%.3f below_y=%.3f glide=%s", device().frame,
+		tostring(info.clip), info.elapsed or -1, info.len or -1, tostring(info.phase), tostring(info.empty), tostring(info.trim),
+		below_k, below_pos[2] * below_k, glide and "on" or "-")
+end
+
+function trace(on)
+	if on ~= false then
+		if not trace_sig then
+			trace_sig = { signal = "on_update", fun = trace_update }
+			ogse_signals.get_mgr():subscribe(trace_sig)
+		end
+	elseif trace_sig then
+		ogse_signals.get_mgr():unsubscribe(trace_sig)
+		trace_sig = nil
+	end
+	log2("[hand_trace] %s", trace_sig and "on" or "off")
+end
+
+function tune_glide(share, ms)
+	rise_share = tonumber(share) or rise_share
+	sink_ms = tonumber(ms) or sink_ms
+	log2("[belt_gesture] rise_share = %.2f, sink_ms = %d (session only)", rise_share, sink_ms)
+end
+
 -- Shake: the pitch/roll layer powers are rewritten every frame (no_restart keeps the
 -- layer's fade), adding one damped wobble and a slow sway on top of the static pose.
 local shake_sig = nil
@@ -292,6 +420,13 @@ local function begin_up(st)
 	dsh.timeout(up_ms, function()
 		if cur == st then finish(st, "complete") end
 	end)
+end
+
+-- 7.15: the gesture's sound, also used by allcore_hide for the bare-hand status check
+function gesture_sound()
+	if not db.actor then return end
+	local snd = xr_sound.get_safe_sound_object(SWAP_SOUND)
+	if snd then snd:play_no_feedback(db.actor, sound_object.s2d, 0, vector(), 1) end
 end
 
 local function begin_hidden(st)

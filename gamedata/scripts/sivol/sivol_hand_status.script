@@ -1,0 +1,1262 @@
+-- NLC hand status pods (docs/HAND_STATUS_DESIGN.md). Small status elements on the left forearm, built into the engine
+-- HUD anchors (level.nlc_hud_anchor, engine nlc_hud_anchors.cpp) and drawn with shaders/r3/hud_hand_status.*.
+--
+-- Bare hand: "perception" look, coarse levels (3 segments). With a working watch: the watch look (crisper, glow,
+-- shimmer). The arm stays clean until a stat is bad (passive) or the hand is raised (check, via the watch key; works
+-- without a watch). Config: config/misc/hand_status.ltx. Everything is read from there; pods are toggled, moved and
+-- grouped there.
+--
+-- Console (fl):
+--   sivol_hand_status.pod("radiation", false)          switch a pod on or off (session)
+--   sivol_hand_status.group("body", "forearm", x, y)   move a group (UI units = mm); group(..., x, y, true) = watch look
+--   sivol_hand_status.pod_pos("radiation", x, y[, true])     place one pod (absolute; true = watch look); no x = clear
+--   sivol_hand_status.pod_offset("radiation", dx, dy[, true]) shift one pod from its slot in the group layout
+--   sivol_hand_status.force_look("watch")              preview a look ("watch", "perception"); force_look() = auto
+--   sivol_hand_status.twin("satiety", false)           show the pod in the watch view too (ltx: remove watch_twin)
+--   sivol_hand_status.fake("satiety", 0.2)             override a source; fake("satiety") clears it
+--   sivol_hand_status.show(true)                       tuning view: every pod visible, no depth test
+--   sivol_hand_status.face(1..4)                       anchor orientation presets (which side of the arm)
+--   sivol_hand_status.nudge("x", 0.005)                move/rotate the anchor: x y z (m), h p b (deg)
+--   sivol_hand_status.tune("forearm", x, y, z, h, p, b) set the anchor offset directly
+--   sivol_hand_status.flip("y")                        mirror the anchor plane along x or y
+--   sivol_hand_status.dump()                           log state and the values to paste into the ltx
+
+local MAIN = "hand_status"
+local XML_FILE = "ui_hand_status.xml"
+-- icon nodes in ui_hand_status.xml (a missing node would fail inside the engine's XML init)
+local XML_ICONS = {
+	icon_satiety = true, icon_thirst = true, icon_sleep = true, icon_power = true,
+	icon_radiation = true, icon_health = true, icon_pain = true, icon_bleeding = true, icon_battery = true,
+}
+
+local DEBUG = true -- [hand_status] log lines; keep on until the feature is accepted (docs/HAND_STATUS_DESIGN.md 2.8)
+
+local function log_hs(fmt, ...)
+	if DEBUG then log2("[hand_status] " .. fmt, ...) end
+end
+
+local function clamp(v, lo, hi)
+	if v < lo then return lo elseif v > hi then return hi end
+	return v
+end
+
+local function lerp(a, b, k) return a + (b - a) * k end
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- config
+
+local ini = nil
+local cfg = nil        -- [hand_status]
+local groups = {}      -- ordered list of groups
+local pods = {}        -- ordered list of pods
+local pods_by_name = {}
+local anchors = {}     -- name -> { pos, rot, scale } (tuning state, from [nlc_hud_anchor_<name>])
+
+local function r_str(sect, key, def)
+	if ini:section_exist(sect) and ini:line_exist(sect, key) then return ini:r_string(sect, key) end
+	return def
+end
+
+local function r_num(sect, key, def)
+	if ini:section_exist(sect) and ini:line_exist(sect, key) then return ini:r_float(sect, key) end
+	return def
+end
+
+local function r_bool(sect, key, def)
+	if ini:section_exist(sect) and ini:line_exist(sect, key) then return ini:r_bool(sect, key) end
+	return def
+end
+
+local function r_list(sect, key)
+	local t = {}
+	local s = r_str(sect, key, nil)
+	if not s then return t end
+	for item in string.gmatch(s, "[^,]+") do
+		item = item:gsub("^%s+", ""):gsub("%s+$", "")
+		if item ~= "" then table.insert(t, item) end
+	end
+	return t
+end
+
+local function r_nums(sect, key, def)
+	local t = {}
+	for _, v in ipairs(r_list(sect, key)) do table.insert(t, tonumber(v) or 0) end
+	if #t == 0 then return def end
+	return t
+end
+
+local function read_colour(sect, key, def)
+	local t = r_nums(sect, key, nil)
+	if not t or #t < 4 then return def end
+	return { a = t[1], r = t[2], g = t[3], b = t[4] }
+end
+
+local DEFAULT_PALETTE = {
+	perception = {
+		{ a = 0.55, r = 216, g = 210, b = 196 },
+		{ a = 0.85, r = 232, g = 224, b = 204 },
+		{ a = 0.90, r = 233, g = 184, b = 114 },
+		{ a = 1.00, r = 232, g = 130, b = 110 },
+	},
+	watch = {
+		{ a = 0.40, r = 190, g = 225, b = 235 },
+		{ a = 0.90, r = 205, g = 238, b = 248 },
+		{ a = 0.95, r = 240, g = 184, b = 70 },
+		{ a = 1.00, r = 255, g = 96, b = 80 },
+	},
+}
+
+local function load_config()
+	ini = system_ini()
+	if not ini:section_exist(MAIN) then
+		log2("! [hand_status] no [%s] section: hand status off", MAIN)
+		return false
+	end
+	cfg = {
+		enabled = r_bool(MAIN, "enabled", true),
+		pod_size = r_num(MAIN, "pod_size", 14),
+		passive_band = r_num(MAIN, "passive_band", 2),
+		raise_k = r_num(MAIN, "raise_k", 0.6),
+		fade_in = r_num(MAIN, "fade_in", 0.3),
+		stagger = r_num(MAIN, "stagger", 0.04),
+		fade_out = r_num(MAIN, "fade_out", 0.18),
+		fade_abort = r_num(MAIN, "fade_abort", 0.1),
+		passive_in = r_num(MAIN, "passive_in", 0.4),
+		passive_out = r_num(MAIN, "passive_out", 0.6),
+		colour_time = r_num(MAIN, "colour_time", 0.3),
+		dim_segment = r_num(MAIN, "dim_segment", 0.18),
+		pulse_hz = r_num(MAIN, "pulse_hz", 1),
+		pulse_min = r_num(MAIN, "pulse_min", 0.4),
+		glow_alpha = r_num(MAIN, "glow_alpha", 0.25),
+		-- perception: a soft dark disc behind each pod keeps it readable on light sleeves
+		halo_alpha = r_num(MAIN, "halo_alpha", 0.45),
+		halo = r_nums(MAIN, "halo_colour", { 20, 18, 16 }),
+		look_time = r_num(MAIN, "look_time", 0.4),
+		light_min = r_num(MAIN, "light_min", 0.85),
+		light_min_watch = r_num(MAIN, "light_min_watch", 0.9),
+		light_gain = r_num(MAIN, "light_gain", 1.5),
+		facing = r_nums(MAIN, "facing", { 0.15, 0.45 }),
+		breathe = r_num(MAIN, "breathe", 0.08),
+		hide_passive_ads = r_bool(MAIN, "hide_passive_ads", true),
+		-- watch-look numbers (docs/WATCH_DISPLAY_DESIGN.md 7.10)
+		num_height = r_num(MAIN, "num_height", 5),
+		num_gap = r_num(MAIN, "num_gap", 1.2),
+		num_advance = r_num(MAIN, "num_advance", 0.42),
+		numbers_passive = r_bool(MAIN, "numbers_passive", false),
+		num_fade = r_num(MAIN, "num_fade", 0.15),
+		seg_blink_hz = r_num(MAIN, "seg_blink_hz", 2),
+		-- 7.15 polish: acquiring readout, heartbeat pulse, number tick
+		acquire_ms = r_num(MAIN, "acquire_ms", 100),
+		pulse_heart = r_bool(MAIN, "pulse_heart", true),
+		heart_base = r_num(MAIN, "heart_base", 0.55),
+		tick_sound = r_str(MAIN, "tick_sound", "device\\watch_start_beep"),
+		tick_volume = r_num(MAIN, "tick_volume", 0.3),
+		-- control hints (7.20): key caps + action icons on an arm anchor, e.g. the alarm editor
+		hint_anchor = r_str(MAIN, "hint_anchor", "forearm"),
+		hint_pos = r_nums(MAIN, "hint_pos", { 10, 8 }),
+		hint_row = r_num(MAIN, "hint_row", 8),
+		hint_glyph = r_num(MAIN, "hint_glyph", 6),
+		hint_icon = r_num(MAIN, "hint_icon", 6),
+		hint_gap = r_num(MAIN, "hint_gap", 1.5),
+		hint_key_colour = r_nums(MAIN, "hint_key_colour", { 238, 153, 26 }),
+		hint_icon_colour = r_nums(MAIN, "hint_icon_colour", { 220, 225, 215 }),
+		hint_fade = r_num(MAIN, "hint_fade", 0.2),
+		glitch_from = math.min(r_num(MAIN, "glitch_from", 0.3), 0.99),
+		palette = {
+			perception = {
+				read_colour(MAIN, "perception_fine", DEFAULT_PALETTE.perception[1]),
+				read_colour(MAIN, "perception_noticeable", DEFAULT_PALETTE.perception[2]),
+				read_colour(MAIN, "perception_bad", DEFAULT_PALETTE.perception[3]),
+				read_colour(MAIN, "perception_critical", DEFAULT_PALETTE.perception[4]),
+			},
+			watch = {
+				read_colour(MAIN, "watch_fine", DEFAULT_PALETTE.watch[1]),
+				read_colour(MAIN, "watch_noticeable", DEFAULT_PALETTE.watch[2]),
+				read_colour(MAIN, "watch_bad", DEFAULT_PALETTE.watch[3]),
+				read_colour(MAIN, "watch_critical", DEFAULT_PALETTE.watch[4]),
+			},
+		},
+	}
+
+	groups, pods, pods_by_name = {}, {}, {}
+	for _, gname in ipairs(r_list(MAIN, "groups")) do
+		local gs = "hand_status_group_" .. gname
+		if not ini:section_exist(gs) then
+			log2("! [hand_status] group [%s]: section [%s] missing, skipped", gname, gs)
+		else
+			local pos = r_nums(gs, "pos", { 0, 0 })
+			local g = {
+				name = gname,
+				anchor = r_str(gs, "anchor", "forearm"),
+				pos = { pos[1] or 0, pos[2] or 0 },
+				pos_watch = r_nums(gs, "pos_watch", nil), -- watch look; nil = same as pos
+				layout = r_str(gs, "layout", "row"),
+				spacing = r_num(gs, "spacing", 16),
+				curve = r_num(gs, "curve", 0),
+				pods = {},
+			}
+			table.insert(groups, g)
+			for _, pname in ipairs(r_list(gs, "pods")) do
+				local ps = "hand_status_pod_" .. pname
+				if not ini:section_exist(ps) then
+					log2("! [hand_status] pod [%s]: section [%s] missing, skipped", pname, ps)
+				elseif pods_by_name[pname] then
+					log2("! [hand_status] pod [%s] listed twice, second ignored", pname)
+				elseif not XML_ICONS[r_str(ps, "icon", "icon_" .. pname)] then
+					log2("! [hand_status] pod [%s]: icon [%s] is not a node of %s, skipped", pname, r_str(ps, "icon", "icon_" .. pname), XML_FILE)
+				else
+					local edges = r_nums(ps, "bands", { 0.5, 0.25 })
+					local p = {
+						name = pname,
+						group = g,
+						slot = #g.pods + 1, -- among the valid pods, so a skipped one does not skew the layout
+						enabled = r_bool(ps, "enabled", true),
+						source = r_str(ps, "source", pname),
+						icon = r_str(ps, "icon", "icon_" .. pname),
+						mode = r_str(ps, "mode", "reserve"),
+						fine = r_num(ps, "fine", 0.66),
+						bad = edges[1] or 0.5,
+						critical = edges[2] or 0.25,
+						hysteresis = r_num(ps, "hysteresis", 0.02),
+						passive_band = r_num(ps, "passive_band", cfg.passive_band),
+						watch_twin = r_str(ps, "watch_twin", nil),
+						-- 7.10: requires = watch (working display) | has_watch; min_band = shown only from this band;
+						-- number = percent | bleed (watch look only)
+						requires = r_str(ps, "requires", nil),
+						min_band = r_num(ps, "min_band", 0),
+						passive_max_band = r_num(ps, "passive_max_band", 3),
+						number = r_str(ps, "number", nil),
+						pulse = r_bool(ps, "pulse", false), -- 7.15: pulse on the heartbeat at every band
+						-- placement overrides (nil = the group layout); *_watch for the watch look, nil = same as perception
+						pos = r_nums(ps, "pos", nil), pos_watch = r_nums(ps, "pos_watch", nil),
+						offset = r_nums(ps, "offset", nil), offset_watch = r_nums(ps, "offset_watch", nil),
+						-- runtime
+						band = 0, value = nil,
+						alpha = 0, target = 0, rate = 0, delay_until = 0,
+						rgb = nil,
+					}
+					table.insert(g.pods, p)
+					table.insert(pods, p)
+					pods_by_name[pname] = p
+				end
+			end
+		end
+	end
+
+	anchors = {}
+	if ini:section_exist("nlc_hud_anchors") then
+		for _, aname in ipairs(r_list("nlc_hud_anchors", "list")) do
+			local as = "nlc_hud_anchor_" .. aname
+			anchors[aname] = {
+				pos = r_nums(as, "pos", { 0, 0, 0 }),
+				rot = r_nums(as, "rot", { 0, 0, 0 }),
+				scale = r_nums(as, "scale", { 0.001, 0.001, 0.001 }),
+			}
+		end
+	end
+	log_hs("config: %d group(s), %d pod(s), enabled=%s", #groups, #pods, tostring(cfg.enabled))
+	return true
+end
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- sources (no new engine keys: the same reads as dsh_hud_icons and ogsr_shaders_control.watch_update)
+
+local fakes = {}
+
+local sources = {
+	satiety = function() return db.actor.satiety end,
+	hydration = function() return 1 - thirst.get_thirst() end,
+	alertness = function() return 1 - sleep_manager.get_sleepiness(108) / 250 end,
+	power = function() return db.actor.power end,
+	health = function() return db.actor.health end,
+	radiation = function() return db.actor.radiation end,
+	-- 7.10: the bleed film's log level L 0..1 (dose: higher is worse); the number is HP lost per minute
+	bleeding = function()
+		if not (sivol_bleed_fx and sivol_bleed_fx.bleed_reading) then return 0 end
+		local _, L = sivol_bleed_fx.bleed_reading()
+		return L
+	end,
+	battery = function()
+		if not (watch_gate and watch_gate.has_watch() and he_watch_battery) then return 1 end
+		return he_watch_battery.get_charge()
+	end,
+	pain = function()
+		if not (body_health and body_health.enabled and body_health.enabled()) then return 0 end
+		local mx = body_health.pain_max()
+		return (mx and mx > 0) and body_health.pain() / mx or 0
+	end,
+}
+
+local warned_source = {}
+
+local function read_source(name)
+	if fakes[name] ~= nil then return fakes[name] end
+	local fn = sources[name]
+	if not fn then
+		if not warned_source[name] then
+			warned_source[name] = true
+			log2("! [hand_status] unknown source [%s]: its pod stays off", tostring(name))
+		end
+		return nil
+	end
+	local v = fn()
+	if type(v) ~= "number" then return nil end
+	return v
+end
+
+-- band 0 fine, 1 noticeable, 2 bad, 3 critical
+local function raw_band(p, v)
+	if p.mode == "dose" then
+		if v <= p.fine then return 0 elseif v <= p.bad then return 1 elseif v <= p.critical then return 2 end
+		return 3
+	end
+	if v >= p.fine then return 0 elseif v >= p.bad then return 1 elseif v >= p.critical then return 2 end
+	return 3
+end
+
+local function update_band(p, v)
+	local raw = raw_band(p, v)
+	if raw >= p.band then
+		p.band = raw
+	else
+		-- improving: only as far as the value clears the edge by the hysteresis
+		local shifted = p.mode == "dose" and v + p.hysteresis or v - p.hysteresis
+		p.band = math.max(raw, math.min(p.band, raw_band(p, shifted)))
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- watch
+
+-- the watch look (precision, numbers) needs a working display: not dead, out (EMP) or booting (7.10)
+local function watch_working()
+	if not (watch_gate ~= nil and watch_gate.has_watch() and he_watch_status ~= nil) then return false end
+	if he_watch_status.display_working then return he_watch_status.display_working() end
+	return he_watch_status.is_operational()
+end
+
+-- docs/WATCH_DISPLAY_DESIGN.md 7.9: page 1 = time, health bar, tiredness bar, radiation row (number, or dashes without a
+-- detector: the watch still owns radiation); page 2 = body figure and health bar
+local function watch_page()
+	return he_watch_display ~= nil and he_watch_display.current_page ~= nil and he_watch_display.current_page() or 0
+end
+
+local twin_shown = {
+	satiety = function() return true end,
+	hydration = function() return true end,
+	alertness = function() return watch_page() == 0 end,
+	power = function() return true end,
+	health = function() return true end,
+	-- 7.10: the row shows the number only with a detector; without one it shows a "no sensor" icon and the pod stays
+	radiation = function()
+		return watch_page() == 0 and ogsr_shaders_control ~= nil and ogsr_shaders_control.radiation_ring_available ~= nil
+			and ogsr_shaders_control.radiation_ring_available() == true
+	end,
+}
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- UI
+
+local apply_anchor_now -- console helpers below
+local anchor_busy = {}
+local anchor_on = {} -- last value sent to level.nlc_hud_anchor_enable; reset with every build
+
+local epoch = nil
+local built = false
+local tuning = false
+local build_warned = false
+local look = 0         -- eased 0 perception .. 1 watch
+local place_k = 0      -- eased 0 bare arm .. 1 watch worn: placement follows the watch on the arm, not its display (7.17)
+local forced_look = nil -- force_look(): 0 or 1, nil = automatic
+
+-- watch: placement for the watch look (true) or the perception look (false)
+local function pod_centre(p, watch)
+	local ap = (watch and p.pos_watch) or p.pos
+	if ap then return ap[1] or 0, ap[2] or 0 end
+	local g = p.group
+	local i = p.slot - 1
+	local n = #g.pods
+	local gp = (watch and g.pos_watch) or g.pos
+	local x, y = gp[1] or 0, gp[2] or 0
+	if g.layout == "column" then
+		y = y + i * g.spacing
+		x = x + g.curve * (i - (n - 1) / 2) ^ 2
+	else -- row (arc = row with curve)
+		x = x + i * g.spacing
+		y = y + g.curve * (i - (n - 1) / 2) ^ 2
+	end
+	local off = (watch and p.offset_watch) or p.offset
+	if off then x, y = x + (off[1] or 0), y + (off[2] or 0) end
+	return x, y
+end
+
+local function place(st, cx, cy, size)
+	st:SetWndSize(size, size)
+	st:SetWndPos(cx - size / 2, cy - size / 2)
+end
+
+-- k: 0 bare-arm placement .. 1 watch placement (follows the eased place_k: a dead or failed watch still sits on the arm)
+local function place_pod(p, k)
+	local ui = p.ui
+	local x0, y0 = pod_centre(p, false)
+	local x1, y1 = pod_centre(p, true)
+	local cx, cy = lerp(x0, x1, k), lerp(y0, y1, k)
+	local s = cfg.pod_size
+	place(ui.glow, cx, cy, s * 1.6)
+	for _, st in ipairs(ui.segs) do place(st, cx, cy, s) end
+	place(ui.icon, cx, cy, s)
+	ui.placed_k = k
+	-- numbers centre under the icon (7.10); laid out by draw_number when the text or the placement changes
+	ui.num_cx, ui.num_cy = cx, cy + s / 2 + cfg.num_gap + cfg.num_height / 2
+	ui.num_layout = nil
+end
+
+-- control hints (7.20): rows from show_hints(); ui = statics in the hint anchor (rebuilt with the anchors)
+local hints = { rows = nil, ui = nil, alpha = 0, target = 0, test = false }
+
+local function drop_ui()
+	for _, p in ipairs(pods) do p.ui = nil end
+	hints.ui = nil
+	built = false
+end
+
+local function build_ui()
+	drop_ui()
+	if not cfg or not cfg.enabled then return false end
+	if not level.nlc_hud_anchor then
+		if not build_warned then
+			build_warned = true
+			log2("! [hand_status] engine has no level.nlc_hud_anchor (old xrEngine.exe): hand status off")
+		end
+		return false
+	end
+	local xml = CScriptXmlInit()
+	xml:ParseFile(XML_FILE)
+	local prefix = tuning and "nz_" or ""
+	local roots = {}
+	-- clear every anchor (a group moved off an anchor must not leave its old statics drawing there)
+	for name, a in pairs(anchors) do
+		local root = level.nlc_hud_anchor(name)
+		roots[name] = root or false
+		if root then root:DetachAll() end
+		if a.tuned then apply_anchor_now(name) end -- a new level starts the engine anchor untuned
+	end
+	for _, g in ipairs(groups) do
+		local root = roots[g.anchor]
+		if root == nil then
+			root = level.nlc_hud_anchor(g.anchor)
+			roots[g.anchor] = root or false
+			if root then root:DetachAll() end
+		end
+		if not root then
+			log2("! [hand_status] group [%s]: anchor [%s] not found (config/misc/hand_status.ltx [nlc_hud_anchors])", g.name, g.anchor)
+		else
+			for _, p in ipairs(g.pods) do
+				if p.enabled then
+					local ui = {}
+					ui.glow = xml:InitStatic(prefix .. "glow", root)
+					ui.segs = {
+						xml:InitStatic(prefix .. "seg_1", root),
+						xml:InitStatic(prefix .. "seg_2", root),
+						xml:InitStatic(prefix .. "seg_3", root),
+					}
+					ui.icon = xml:InitStatic(prefix .. p.icon, root)
+					if p.number then
+						ui.digits = {}
+						for i = 1, 4 do ui.digits[i] = xml:InitStatic(prefix .. "digit", root) end
+						ui.glyph = {}
+						ui.num_alpha = 0
+					end
+					p.ui = ui
+					place_pod(p, look)
+					ui.glow:SetColor(GetARGB(0, 255, 255, 255))
+					for _, st in ipairs(ui.segs) do st:SetColor(GetARGB(0, 255, 255, 255)) end
+					ui.icon:SetColor(GetARGB(0, 255, 255, 255))
+					p.ui = ui
+					p.alpha, p.target, p.rate, p.delay_until = 0, 0, 0, 0
+				end
+			end
+		end
+	end
+	anchor_on = {}
+	built = true
+	log_hs("built epoch=%s tuning=%s", tostring(epoch), tostring(tuning))
+	return true
+end
+
+local function rebuild()
+	epoch = nil -- next update rebuilds
+end
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- per-frame state
+
+local last_time = nil
+local last_tick = 0
+local view_was_live = false
+local view_live_since = 0
+local tick_at = nil -- 7.15: time the watch numbers settle (a soft tick), nil = none pending
+local look_target = 0
+local look_changed_at = 0
+local light = 1
+local shader_zeroed = false
+
+local function set_shader(alpha, bright, lk, age)
+	shader_set_custom_param("m_hand_status", alpha, bright, lk, age)
+	shader_set_custom_param("m_hand_status_2", cfg.facing[1] or 0.15, cfg.facing[2] or 0.45, cfg.breathe, 0)
+end
+
+local function zero_shader()
+	if shader_zeroed then return end
+	shader_set_custom_param("m_hand_status", 0, 1, 0, 10)
+	shader_set_custom_param("m_he_watch_heart", 0, 0, 0, 0)
+	shader_zeroed = true
+end
+
+-- "check" = hand raised (watch key, with or without a watch); "moving" = the arm is on its way up (before raise_k)
+-- or down: every pod is hidden then, so nothing rides the arm across the screen (docs/HAND_STATUS_DESIGN.md 2.8)
+-- returns check, moving, bare
+local function view_state()
+	if not (allcore_hide and allcore_hide.watch_view_info) then return false, false, false end
+	local phase, k, bare, closing = allcore_hide.watch_view_info()
+	if not phase then return false, false, false end
+	if closing or phase == "closing" then return false, true, bare end
+	if phase == "active" or (phase == "raising" and k >= cfg.raise_k) then return true, false, bare end
+	return false, true, bare
+end
+
+local function pda_in_hands()
+	local item = db.actor:active_item()
+	if not item then return false end
+	return string.find(item:section(), "device_pda", 1, true) ~= nil
+end
+
+local function aiming()
+	local item = db.actor:active_item()
+	local wpn = item and item:get_weapon()
+	return wpn ~= nil and wpn.zoom_mode == true
+end
+
+local function set_target(p, target, duration, delay)
+	if math.abs(target - p.target) < 0.001 then return end
+	p.target = target
+	local d = math.abs(target - p.alpha)
+	p.rate = duration > 0 and d / duration or 1000
+	p.delay_until = time_global() + (delay or 0) * 1000
+end
+
+local function update_values()
+	for _, p in ipairs(pods) do
+		if p.enabled then
+			local v = read_source(p.source)
+			p.value = v
+			if v then update_band(p, v) else p.band = 0 end
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- watch-look numbers (docs/WATCH_DISPLAY_DESIGN.md 7.10): glyphs from the atlas digit strip, one static per glyph
+
+local GLYPH_X0, GLYPH_W, GLYPH_Y, GLYPH_H = 128, 32, 384, 64
+local num_k_now = 0 -- eased 0..1: numbers shown (check view, or passive with numbers_passive)
+local GLYPH_INDEX = { ["0"] = 0, ["1"] = 1, ["2"] = 2, ["3"] = 3, ["4"] = 4, ["5"] = 5, ["6"] = 6, ["7"] = 7,
+	["8"] = 8, ["9"] = 9, ["%"] = 10, ["."] = 11 }
+
+local function number_text(p)
+	local v = p.value
+	if not v then return nil end
+	if p.number == "percent" then
+		return tostring(math.floor(clamp(v, 0, 1) * 100 + 0.5)) .. "%"
+	elseif p.number == "bleed" then
+		local rate = (sivol_bleed_fx and sivol_bleed_fx.bleed_reading) and sivol_bleed_fx.bleed_reading() or 0
+		local pm = rate * 6000 -- % of full health lost per real minute
+		if pm <= 0 then return nil end
+		if pm < 9.95 then return string.format("%.1f", pm) end
+		return tostring(math.min(999, math.floor(pm + 0.5)))
+	end
+	return nil
+end
+
+-- glitch state shared by all pods, re-rolled on a short clock
+local glitch = { intf = 0, now = 0, acquire_until = 0 }
+
+local function update_glitch(now)
+	glitch.now = now
+	local intf = (he_watch_status and he_watch_status.get_interference) and he_watch_status.get_interference() or 0
+	glitch.intf = intf > cfg.glitch_from and (intf - cfg.glitch_from) / (1 - cfg.glitch_from) or 0
+end
+
+local function set_glyph(ui, i, ch)
+	if ui.glyph[i] == ch then return end
+	ui.glyph[i] = ch
+	local gi = GLYPH_INDEX[ch]
+	if gi then ui.digits[i]:SetOriginalRect(GLYPH_X0 + GLYPH_W * gi, GLYPH_Y, GLYPH_W, GLYPH_H) end
+end
+
+local function draw_number(p, text, a, r, g, b, num_k)
+	local ui = p.ui
+	if not ui.digits then return end
+	local n = text and math.min(4, #text) or 0
+	local na = n > 0 and a * num_k or 0
+	if n > 0 and ui.num_layout ~= n then
+		ui.num_layout = n
+		local h = cfg.num_height
+		local w = h * 0.5
+		local adv = h * cfg.num_advance
+		local x0 = ui.num_cx - (adv * (n - 1) + w) / 2
+		for i = 1, 4 do
+			ui.digits[i]:SetWndSize(w, h)
+			ui.digits[i]:SetWndPos(x0 + adv * (i - 1), ui.num_cy - h / 2)
+		end
+	end
+	for i = 1, 4 do
+		local ch = i <= n and string.sub(text, i, i) or nil
+		local ga = ch and na or 0
+		if ch and glitch.now < glitch.acquire_until and GLYPH_INDEX[ch] and GLYPH_INDEX[ch] < 10 then
+			-- 7.15 acquiring readout: the digits run for a moment after the raise, then settle
+			ch = tostring(math.random(0, 9))
+		elseif ch and glitch.intf > 0 then
+			-- pre-critical interference: digits scramble and flicker, the reading survives
+			local rnd = math.random()
+			if rnd < glitch.intf * 0.5 then ch = tostring(math.random(0, 9)) end
+			ga = ga * (1 - glitch.intf * 0.5 * math.random())
+		end
+		if ch then set_glyph(ui, i, ch) end
+		ui.digits[i]:SetColor(GetARGB(math.floor(clamp(ga, 0, 1) * 255), r, g, b))
+	end
+end
+
+-- 7.15: lub-dub 0..1 from the shared heart (psy vision's clock while it runs, else an own one at a similar rate;
+-- as sivol_bleed_fx heart_pulse). nil = pulse_heart off: the old sine at pulse_hz.
+local heart = { phase = 0, frame = -1, v = 0 }
+
+local function heart_pulse(dt, now)
+	if not cfg.pulse_heart then return nil end
+	if heart.frame == now then return heart.v end
+	heart.frame = now
+	local ph
+	if sivol_psy_vision and sivol_psy_vision.heart then
+		local p, _, t = sivol_psy_vision.heart()
+		if p and t and now - t < 250 then ph = p end
+	end
+	if not ph then
+		local a = db.actor
+		local bpm = clamp(65 + 30 * (1 - clamp(a.power or 1, 0, 1)) + 25 * (1 - clamp(a.health or 1, 0, 1)), 40, 180)
+		heart.phase = heart.phase + dt * bpm / 60
+		ph = heart.phase
+	end
+	ph = ph - math.floor(ph)
+	local function g(x, c) return math.exp(-((x - c) / 0.07) ^ 2) end
+	heart.v = clamp(g(ph, 0) + 0.6 * g(ph, 0.28) + g(ph, 1), 0, 1)
+	return heart.v
+end
+
+local function draw_pod(p, dt, now, pal, look_k)
+	local ui = p.ui
+	if not ui then return end
+
+	if now >= p.delay_until and p.alpha ~= p.target then
+		local step = p.rate * dt
+		if p.alpha < p.target then p.alpha = math.min(p.target, p.alpha + step)
+		else p.alpha = math.max(p.target, p.alpha - step) end
+	end
+
+	local c = pal[p.band + 1]
+	if not p.rgb then p.rgb = { c.r, c.g, c.b } end
+	local k = cfg.colour_time > 0 and (1 - math.exp(-dt / (cfg.colour_time / 3))) or 1
+	p.rgb[1] = lerp(p.rgb[1], c.r, k)
+	p.rgb[2] = lerp(p.rgb[2], c.g, k)
+	p.rgb[3] = lerp(p.rgb[3], c.b, k)
+
+	local a = p.alpha * c.a
+	if p.band == 3 or (p.pulse and p.band > 0) then
+		local hp = heart_pulse(dt, now)
+		if hp then
+			a = a * lerp(cfg.heart_base, 1, hp)
+		else
+			local s = 0.5 + 0.5 * math.sin(now * 0.001 * cfg.pulse_hz * 2 * math.pi)
+			a = a * lerp(cfg.pulse_min, 1, s)
+		end
+	end
+	local r, g, b = math.floor(p.rgb[1] + 0.5), math.floor(p.rgb[2] + 0.5), math.floor(p.rgb[3] + 0.5)
+
+	-- number (watch look, check view) and the three segments share the job: the segments fade out as the number
+	-- comes in (docs/WATCH_DISPLAY_DESIGN.md 7.11)
+	local num_k = num_k_now * look_k
+	local text = (ui.digits and num_k > 0.001) and number_text(p) or nil
+	local seg_k = text and (1 - num_k) or 1
+	-- while the pod fades out (holster, abort) the number fades too; the segments must not come back for that moment
+	if p.target < p.alpha and ui.seg_k then seg_k = math.min(seg_k, ui.seg_k) end
+	ui.seg_k = seg_k
+	-- segments in proportion to the value: each is a third; the top lit one blinks once the value is below its middle
+	-- (reserve: running out) or above it (dose: rising toward the next third)
+	local f = clamp(p.value or 0, 0, 1)
+	local top = math.ceil(f * 3 - 1e-6)
+	local blink_on = (now * 0.001 * cfg.seg_blink_hz) % 1 < 0.5
+	local blink = top > 0 and ((p.mode == "dose" and f > (top - 0.5) / 3) or (p.mode ~= "dose" and f < (top - 0.5) / 3))
+	for i, st in ipairs(ui.segs) do
+		local sa = a * cfg.dim_segment
+		if i <= top and not (i == top and blink and not blink_on) then sa = a end
+		st:SetColor(GetARGB(math.floor(clamp(sa * seg_k, 0, 1) * 255), r, g, b))
+	end
+	ui.icon:SetColor(GetARGB(math.floor(clamp(a, 0, 1) * 255), r, g, b))
+	-- glow disc: dark halo in the perception look, light glow in the watch look
+	local gk = lerp(cfg.halo_alpha, cfg.glow_alpha, look_k)
+	local h = cfg.halo
+	local gr = math.floor(lerp(h[1] or 20, r, look_k) + 0.5)
+	local gg = math.floor(lerp(h[2] or 18, g, look_k) + 0.5)
+	local gb = math.floor(lerp(h[3] or 16, b, look_k) + 0.5)
+	ui.glow:SetColor(GetARGB(math.floor(clamp(p.alpha * gk, 0, 1) * 255), gr, gg, gb))
+	draw_number(p, text, p.alpha * c.a, r, g, b, num_k)
+end
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- control hints (docs/WATCH_DISPLAY_DESIGN.md 7.20): rows of [key caps / small icons] [action icon], drawn from the
+-- atlas (the 3D anchor path draws textures, not fonts). Row items: { "key", "E" } | { "plus" } | { "icon", name };
+-- action = icon name. Icons: wheel minutes hours set off cancel hold.
+
+local HINT_ICONS = { wheel = { 0, 768 }, minutes = { 128, 768 }, hours = { 256, 768 }, set = { 384, 768 },
+	off = { 0, 896 }, cancel = { 128, 896 }, hold = { 256, 896 } }
+local HINT_INDEX = {}
+do
+	local list = {}
+	for c = string.byte("A"), string.byte("Z") do table.insert(list, string.char(c)) end
+	for d = 0, 9 do table.insert(list, tostring(d)) end
+	for _, n in ipairs({ "+", "cap_l", "cap_m", "cap_r" }) do table.insert(list, n) end
+	for i, n in ipairs(list) do HINT_INDEX[n] = i - 1 end
+end
+local KEY_SHORT = { LSHIFT = "SHIFT", RSHIFT = "SHIFT", LCONTROL = "CTRL", RCONTROL = "CTRL", LMENU = "ALT",
+	RMENU = "ALT", RETURN = "ENTER", NUMPADENTER = "ENTER", BACK = "BKSP", CAPITAL = "CAPS", ESCAPE = "ESC",
+	DELETE = "DEL", INSERT = "INS", PRIOR = "PGUP", NEXT = "PGDN", GRAVE = "TILDE", LWIN = "WIN", RWIN = "WIN" }
+
+-- a key name (dik_to_keyname without "k") as drawable text, nil = cannot be drawn
+function hint_key_text(name)
+	if not name then return nil end
+	local n = string.upper(name)
+	n = KEY_SHORT[n] or n
+	n = string.gsub(n, "^MOUSE", "M")
+	n = string.gsub(n, "^NUMPAD", "N")
+	if #n > 5 or #n == 0 then return nil end
+	for i = 1, #n do
+		if not HINT_INDEX[string.sub(n, i, i)] then return nil end
+	end
+	return n
+end
+
+local function hint_glyph_rect(st, name)
+	local i = HINT_INDEX[name] or 0
+	st:SetOriginalRect(32 * (i % 16), 512 + 64 * math.floor(i / 16), 32, 64)
+end
+
+local function build_hints(root, xml)
+	local ui = { keys = {}, icons = {} }
+	local H = cfg.hint_glyph
+	local W = H * 0.5
+	local adv = W * 0.85
+	local I = cfg.hint_icon
+	local gap = cfg.hint_gap
+	local function glyph(name, x, cy, w)
+		local st = xml:InitStatic("hint_glyph", root)
+		hint_glyph_rect(st, name)
+		st:SetWndSize(w or W, H)
+		st:SetWndPos(x, cy - H / 2)
+		table.insert(ui.keys, st)
+		return st
+	end
+	local function icon(name, x, cy, list)
+		local st = xml:InitStatic("hint_icon", root)
+		local r = HINT_ICONS[name] or HINT_ICONS.cancel
+		st:SetOriginalRect(r[1], r[2], 128, 128)
+		st:SetWndSize(I, I)
+		st:SetWndPos(x, cy - I / 2)
+		table.insert(list, st)
+	end
+	local x0, y0 = cfg.hint_pos[1] or 0, cfg.hint_pos[2] or 0
+	for ri, row in ipairs(hints.rows) do
+		local cy = y0 + (ri - 1) * cfg.hint_row
+		local x = x0
+		for _, it in ipairs(row.items or {}) do
+			if it[1] == "key" then
+				local text = it[2]
+				local n = #text
+				local K = n * adv + W * 0.3
+				glyph("cap_l", x, cy)
+				glyph("cap_m", x + W * 0.5, cy, K)
+				glyph("cap_r", x + K, cy)
+				local centre = x + W * 0.5 + K / 2
+				for i = 1, n do
+					glyph(string.sub(text, i, i), centre - n * adv / 2 + (i - 1) * adv - (W - adv) / 2, cy)
+				end
+				x = x + K + W + gap
+			elseif it[1] == "plus" then
+				glyph("+", x, cy)
+				x = x + W + gap * 0.5
+			elseif it[1] == "icon" then
+				icon(it[2], x, cy, ui.keys)
+				x = x + I + gap
+			end
+		end
+		icon(row.action, x + gap, cy, ui.icons)
+	end
+	return ui
+end
+
+local function draw_hints(dt, root_ok)
+	local k = cfg.hint_fade > 0 and dt / cfg.hint_fade or 1
+	if hints.alpha < hints.target then hints.alpha = math.min(hints.target, hints.alpha + k)
+	else hints.alpha = math.max(hints.target, hints.alpha - k) end
+	if not hints.ui then return end
+	local a = math.floor(clamp(hints.alpha, 0, 1) * 255)
+	local kc, ic = cfg.hint_key_colour, cfg.hint_icon_colour
+	for _, st in ipairs(hints.ui.keys) do st:SetColor(GetARGB(a, kc[1] or 238, kc[2] or 153, kc[3] or 26)) end
+	for _, st in ipairs(hints.ui.icons) do st:SetColor(GetARGB(a, ic[1] or 220, ic[2] or 225, ic[3] or 215)) end
+end
+
+local function update_hints(dt)
+	local want = hints.rows ~= nil
+	hints.target = want and 1 or 0
+	if want and not hints.ui and built then
+		local root = level.nlc_hud_anchor(cfg.hint_anchor)
+		if root then
+			local xml = CScriptXmlInit()
+			xml:ParseFile(XML_FILE)
+			hints.ui = build_hints(root, xml)
+			draw_hints(0)
+		end
+	end
+	draw_hints(dt)
+	if hints.ui and not want and hints.alpha <= 0 then
+		-- faded out: take the statics off the anchor (they belong to the pods' root, so detach one by one)
+		local root = level.nlc_hud_anchor(cfg.hint_anchor)
+		if root then
+			for _, st in ipairs(hints.ui.keys) do root:DetachChild(st) end
+			for _, st in ipairs(hints.ui.icons) do root:DetachChild(st) end
+		end
+		hints.ui = nil
+	end
+end
+
+-- public: rows (see above) to show on the arm, nil to hide. false = cannot show (hand status off, old engine, a key
+-- that cannot be drawn): the caller keeps its own text hint.
+function show_hints(rows)
+	if rows == nil then
+		hints.rows = nil
+		return true
+	end
+	if not (cfg and cfg.enabled and level.nlc_hud_anchor and anchors[cfg.hint_anchor]) then return false end
+	for _, row in ipairs(rows) do
+		for _, it in ipairs(row.items or {}) do
+			if it[1] == "key" and not it[2] then return false end
+		end
+	end
+	if hints.ui then -- new rows: rebuild
+		local root = level.nlc_hud_anchor(cfg.hint_anchor)
+		if root then
+			for _, st in ipairs(hints.ui.keys) do root:DetachChild(st) end
+			for _, st in ipairs(hints.ui.icons) do root:DetachChild(st) end
+		end
+		hints.ui = nil
+	end
+	hints.rows = rows
+	return true
+end
+
+local function on_update()
+	local actor = db.actor
+	if not cfg or not cfg.enabled then zero_shader() return end
+	if not (actor and actor:alive()) then
+		zero_shader()
+		return
+	end
+
+	-- the engine anchors live as long as the level; rebuild when they are new
+	local e = level.nlc_hud_anchor_epoch and level.nlc_hud_anchor_epoch() or nil
+	if e == nil then
+		if not build_warned then
+			build_warned = true
+			log2("! [hand_status] engine has no HUD anchors (old xrEngine.exe): hand status off")
+		end
+		return
+	end
+	if e ~= epoch then
+		epoch = e
+		build_ui()
+	end
+	if not built then return end
+
+	local now = time_global()
+	local dt = last_time and clamp((now - last_time) * 0.001, 0, 0.25) or 0
+	last_time = now
+
+	if now - last_tick >= 200 then
+		last_tick = now
+		update_values()
+	end
+
+	local has_watch = watch_gate ~= nil and watch_gate.has_watch()
+	-- placement: the pods make room for the watch whenever it is on the arm, working or not (7.17)
+	local pt = has_watch and 1 or 0
+	if forced_look then pt = forced_look end
+	if cfg.look_time > 0 then
+		place_k = lerp(place_k, pt, 1 - math.exp(-dt / (cfg.look_time / 3)))
+	else
+		place_k = pt
+	end
+
+	-- look: the watch measures (watch look) or the body guesses (perception)
+	local lt = watch_working() and 1 or 0
+	if forced_look then lt = forced_look end
+	if lt ~= look_target then
+		look_target = lt
+		look_changed_at = now
+		log_hs("look -> %s", lt == 1 and "watch" or "perception")
+	end
+	if cfg.look_time > 0 then
+		look = lerp(look, look_target, 1 - math.exp(-dt / (cfg.look_time / 3)))
+	else
+		look = look_target
+	end
+
+	-- light: unlit strokes must not glow in the dark
+	local lum = level.nlc_view_luminocity and level.nlc_view_luminocity() or 1
+	local lmin = lerp(cfg.light_min, cfg.light_min_watch, look)
+	local want = clamp(lmin + (1 - lmin) * clamp(lum * cfg.light_gain, 0, 1), lmin, 1)
+	light = lerp(light, want, 1 - math.exp(-dt / 0.5))
+
+	local check, moving, bare = view_state()
+	local hidden = pda_in_hands()
+	local ads = cfg.hide_passive_ads and aiming()
+	local watch_view = check and not bare and watch_working()
+
+	-- gesture edges decide the fade timing
+	if check and not view_was_live then
+		view_live_since = now
+		log_hs("check view up (bare=%s)", tostring(bare))
+		if watch_view and not hidden then
+			-- the pods fade in over fade_in: the digits run through the first half of that, then acquire_ms more
+			glitch.acquire_until = now + cfg.fade_in * 500 + cfg.acquire_ms
+			tick_at = glitch.acquire_until
+		end
+	end
+	if tick_at and (not check or not watch_view or hidden) then tick_at = nil end
+	if tick_at and now >= tick_at then
+		tick_at = nil
+		if cfg.tick_volume > 0 and cfg.tick_sound ~= "" then
+			local snd = xr_sound.get_safe_sound_object(cfg.tick_sound)
+			if snd then snd:play_no_feedback(actor, sound_object.s2d, 0, vector(), cfg.tick_volume) end
+		end
+	end
+	local aborted = view_was_live and not check and not moving
+	view_was_live = check
+
+	local pal = look > 0.5 and cfg.palette.watch or cfg.palette.perception
+
+	-- 7.10: numbers in the check view (the hand raised to the watch), optionally on passive warnings too
+	local num_target = (tuning or check or (cfg.numbers_passive and not moving)) and not hidden and 1 or 0
+	if cfg.num_fade > 0 then
+		num_k_now = lerp(num_k_now, num_target, 1 - math.exp(-dt / (cfg.num_fade / 3)))
+	else
+		num_k_now = num_target
+	end
+	update_glitch(now)
+
+	for idx, p in ipairs(pods) do
+		if p.ui then
+			local target
+			-- 7.10 gates: requires (watch display / owning a watch), min_band (battery, bleeding: only when it matters)
+			local gated = (p.requires == "watch" and look_target < 1) or (p.requires == "has_watch" and not has_watch)
+				or p.band < p.min_band
+			if hidden or (gated and not tuning) then
+				target = 0
+			elseif tuning then
+				target = 1
+			elseif moving then
+				target = 0
+			elseif check then
+				local twin = watch_view and p.watch_twin and twin_shown[p.watch_twin] and twin_shown[p.watch_twin]()
+				target = twin and 0 or 1
+			elseif p.band >= p.passive_band and p.band <= p.passive_max_band and not ads then
+				target = 1
+			else
+				target = 0
+			end
+
+			if target ~= p.target then
+				local dur, delay
+				if hidden or aborted or (ads and not check and target < p.target) then
+					dur = cfg.fade_abort
+				elseif moving then
+					dur = cfg.fade_out
+				elseif check and target > p.target then
+					dur = cfg.fade_in
+					-- pods settle one by one after the raise (stagger by slot within the group)
+					local since = (now - view_live_since) * 0.001
+					delay = math.max(0, (p.slot - 1) * cfg.stagger - since)
+				elseif check then
+					dur = cfg.fade_out
+				elseif target > p.target then
+					dur = cfg.passive_in
+				else
+					dur = cfg.passive_out
+				end
+				set_target(p, target, dur, delay)
+			end
+			if math.abs(place_k - (p.ui.placed_k or -1)) > 0.002 then place_pod(p, place_k) end
+			draw_pod(p, dt, now, pal, look)
+		end
+	end
+
+	-- an anchor with only invisible pods is switched off, so the 3D HUD UI stage does not run for nothing
+	update_hints(dt)
+	for _, g in ipairs(groups) do anchor_busy[g.anchor] = false end
+	anchor_busy[cfg.hint_anchor] = false
+	for _, p in ipairs(pods) do
+		if p.ui and (p.alpha > 0.001 or p.target > 0.001) then anchor_busy[p.group.anchor] = true end
+	end
+	if hints.ui and (hints.alpha > 0.001 or hints.target > 0.001) then anchor_busy[cfg.hint_anchor] = true end
+	if level.nlc_hud_anchor_enable then
+		for name, busy in pairs(anchor_busy) do
+			if anchor_on[name] ~= busy then
+				anchor_on[name] = busy
+				level.nlc_hud_anchor_enable(name, busy)
+			end
+		end
+	end
+
+	set_shader(1, light, look, (now - look_changed_at) * 0.001)
+	-- 7.17: the watch's heart icon beats with the same heart (y = 1: drive it; 0: the old health blink)
+	local hv = has_watch and heart_pulse(dt, now) or nil
+	shader_set_custom_param("m_he_watch_heart", hv or 0, hv and 1 or 0, 0, 0)
+	shader_zeroed = false
+end
+
+local function on_first_update()
+	epoch = nil
+	last_time = nil
+	view_was_live = false
+	look_target = watch_working() and 1 or 0
+	look = look_target
+	look_changed_at = time_global() - 10000
+	for _, p in ipairs(pods) do p.band = 0 p.rgb = nil end
+	update_values()
+end
+
+local function on_stop()
+	drop_ui()
+	epoch = nil
+end
+
+-- read by allcore_hide: the bare-hand check needs the pods to be on
+function bare_check_allowed()
+	return cfg ~= nil and cfg.enabled == true and level.nlc_hud_anchor ~= nil
+end
+
+function attach(sm)
+	if not load_config() then return end
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_stop_modules", fun = on_stop })
+end
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- console helpers
+
+function pod(name, on)
+	local p = pods_by_name[name]
+	if not p then log2("[hand_status] no pod [%s]", tostring(name)) return end
+	p.enabled = on ~= false
+	rebuild()
+	log2("[hand_status] pod %s %s (session only; config/misc/hand_status.ltx enabled = ...)", name, p.enabled and "on" or "off")
+end
+
+local function nums_str(t)
+	return t and string.format("%g,%g", t[1] or 0, t[2] or 0) or "-"
+end
+
+local function group_line(g)
+	return string.format("[hand_status_group_%s] anchor = %s  pos = %s  pos_watch = %s", g.name, g.anchor, nums_str(g.pos),
+		g.pos_watch and nums_str(g.pos_watch) or "(same)")
+end
+
+local function pod_line(p)
+	return string.format("[hand_status_pod_%s] pos = %s  pos_watch = %s  offset = %s  offset_watch = %s", p.name,
+		nums_str(p.pos), nums_str(p.pos_watch), nums_str(p.offset), nums_str(p.offset_watch))
+end
+
+-- watch = true moves the watch-look placement (pos_watch); the perception placement stays as it is
+function group(name, anchor, x, y, watch)
+	for _, g in ipairs(groups) do
+		if g.name == name then
+			g.anchor = anchor or g.anchor
+			if watch then
+				local cur = g.pos_watch or g.pos
+				g.pos_watch = { tonumber(x) or cur[1], tonumber(y) or cur[2] }
+			else
+				g.pos = { tonumber(x) or g.pos[1], tonumber(y) or g.pos[2] }
+			end
+			rebuild()
+			log2("[hand_status] %s", group_line(g))
+			return
+		end
+	end
+	log2("[hand_status] no group [%s]", tostring(name))
+end
+
+-- absolute placement of one pod (UI units); no x = back to the group layout
+function pod_pos(name, x, y, watch)
+	local p = pods_by_name[name or ""]
+	if not p then log2("[hand_status] no pod [%s]", tostring(name)) return end
+	local v = x and { tonumber(x) or 0, tonumber(y) or 0 } or nil
+	if watch then p.pos_watch = v else p.pos = v end
+	rebuild()
+	log2("[hand_status] %s", pod_line(p))
+end
+
+-- shift of one pod from its slot in the group layout; no dx = clear
+function pod_offset(name, dx, dy, watch)
+	local p = pods_by_name[name or ""]
+	if not p then log2("[hand_status] no pod [%s]", tostring(name)) return end
+	local v = dx and { tonumber(dx) or 0, tonumber(dy) or 0 } or nil
+	if watch then p.offset_watch = v else p.offset = v end
+	rebuild()
+	log2("[hand_status] %s", pod_line(p))
+end
+
+-- watch_twin of one pod: false = the pod also shows while the watch view shows the same stat; true = back to the ltx
+function twin(name, on)
+	local p = pods_by_name[name or ""]
+	if not p then log2("[hand_status] no pod [%s]", tostring(name)) return end
+	if p.watch_twin_ltx == nil then p.watch_twin_ltx = p.watch_twin or false end
+	p.watch_twin = (on ~= false and p.watch_twin_ltx) or nil
+	log2("[hand_status] pod %s watch_twin = %s (session only; config/misc/hand_status.ltx watch_twin)", name, tostring(p.watch_twin))
+end
+
+-- preview a look without owning a watch: "watch" or "perception"; no argument = automatic again
+function force_look(which)
+	forced_look = (which == "watch" and 1) or (which == "perception" and 0) or nil
+	log2("[hand_status] look %s", which and ("forced: " .. tostring(which)) or "automatic")
+end
+
+function fake(source, v)
+	fakes[source] = tonumber(v)
+	log2("[hand_status] fake %s = %s", tostring(source), tostring(fakes[source]))
+end
+
+function show(on)
+	tuning = on ~= false
+	rebuild()
+	log2("[hand_status] tuning view %s", tuning and "on (all pods, no depth test)" or "off")
+end
+
+local function apply_anchor(name)
+	local a = anchors[name]
+	if not a or not level.nlc_hud_anchor_offset then return end
+	a.tuned = true
+	level.nlc_hud_anchor_offset(name, a.pos[1], a.pos[2], a.pos[3], a.rot[1], a.rot[2], a.rot[3])
+	if level.nlc_hud_anchor_scale then level.nlc_hud_anchor_scale(name, a.scale[1], a.scale[2], a.scale[3]) end
+end
+
+apply_anchor_now = apply_anchor
+
+local function anchor_line(name)
+	local a = anchors[name]
+	return string.format("[nlc_hud_anchor_%s] pos = %.4f,%.4f,%.4f  rot = %.1f,%.1f,%.1f  scale = %.5f,%.5f,%.5f", name,
+		a.pos[1], a.pos[2], a.pos[3], a.rot[1], a.rot[2], a.rot[3], a.scale[1], a.scale[2], a.scale[3])
+end
+
+function tune(name, x, y, z, h, p, b)
+	local a = anchors[name or ""]
+	if not a then log2("[hand_status] no anchor [%s]", tostring(name)) return end
+	a.pos = { tonumber(x) or a.pos[1], tonumber(y) or a.pos[2], tonumber(z) or a.pos[3] }
+	a.rot = { tonumber(h) or a.rot[1], tonumber(p) or a.rot[2], tonumber(b) or a.rot[3] }
+	apply_anchor(name)
+	log2("[hand_status] %s", anchor_line(name))
+end
+
+-- which side of the forearm the plane sits on: the plane normal sign does not matter (no culling, |facing|)
+local FACES = {
+	{ axis = 3, sign = 1, rot = { 0, 0, 0 } },   -- +Z
+	{ axis = 3, sign = -1, rot = { 0, 0, 0 } },  -- -Z
+	{ axis = 2, sign = 1, rot = { 0, 90, 0 } },  -- +Y
+	{ axis = 2, sign = -1, rot = { 0, 90, 0 } }, -- -Y
+}
+
+function face(n, name)
+	name = name or "forearm"
+	local a = anchors[name]
+	local f = FACES[tonumber(n) or 0]
+	if not a or not f then log2("[hand_status] face(1..4[, anchor])") return end
+	local out = math.max(math.abs(a.pos[2]), math.abs(a.pos[3]), 0.04)
+	a.pos = { a.pos[1], 0, 0 }
+	a.pos[f.axis] = out * f.sign
+	a.rot = { f.rot[1], f.rot[2], f.rot[3] }
+	apply_anchor(name)
+	log2("[hand_status] face %d: %s", n, anchor_line(name))
+end
+
+local NUDGE = { x = { "pos", 1 }, y = { "pos", 2 }, z = { "pos", 3 }, h = { "rot", 1 }, p = { "rot", 2 }, b = { "rot", 3 } }
+
+function nudge(axis, d, name)
+	name = name or "forearm"
+	local a = anchors[name]
+	local n = NUDGE[axis or ""]
+	if not a or not n then log2("[hand_status] nudge(\"x|y|z|h|p|b\", delta[, anchor])") return end
+	a[n[1]][n[2]] = a[n[1]][n[2]] + (tonumber(d) or 0)
+	apply_anchor(name)
+	log2("[hand_status] %s", anchor_line(name))
+end
+
+function flip(axis, name)
+	name = name or "forearm"
+	local a = anchors[name]
+	local i = ({ x = 1, y = 2 })[axis or ""]
+	if not a or not i then log2("[hand_status] flip(\"x|y\"[, anchor])") return end
+	a.scale[i] = -a.scale[i]
+	apply_anchor(name)
+	log2("[hand_status] %s", anchor_line(name))
+end
+
+-- console (7.20): fl sivol_hand_status.hint_test(true) shows the alarm editor's hints without the editor;
+-- hint_pos(x, y), hint_size(glyph, icon, row) move / size them live; dump() prints the ltx lines
+function hint_test(on)
+	if on and he_watch_ui and he_watch_ui.hint_rows then
+		hints.test = true
+		show_hints(he_watch_ui.hint_rows())
+	else
+		hints.test = false
+		show_hints(nil)
+	end
+end
+
+function hint_pos(x, y)
+	if not cfg then return end
+	cfg.hint_pos = { x or 0, y or 0 }
+	if hints.rows then show_hints(hints.rows) end
+end
+
+function hint_size(glyph, icon, row)
+	if not cfg then return end
+	cfg.hint_glyph = glyph or cfg.hint_glyph
+	cfg.hint_icon = icon or cfg.hint_icon
+	cfg.hint_row = row or cfg.hint_row
+	if hints.rows then show_hints(hints.rows) end
+end
+
+function dump()
+	log2("[hand_status] enabled=%s built=%s epoch=%s tuning=%s look=%.2f light=%.2f", tostring(cfg and cfg.enabled), tostring(built),
+		tostring(epoch), tostring(tuning), look, light)
+	for _, p in ipairs(pods) do
+		log2("[hand_status]   %-10s on=%s src=%s v=%s band=%d alpha=%.2f target=%.2f", p.name, tostring(p.enabled), p.source,
+			p.value and string.format("%.3f", p.value) or "nil", p.band, p.alpha, p.target)
+	end
+	for name in pairs(anchors) do
+		log2("[hand_status]   %s drawn=%s", anchor_line(name), tostring(level.nlc_hud_anchor_drawn and level.nlc_hud_anchor_drawn(name)))
+	end
+	for _, g in ipairs(groups) do log2("[hand_status]   %s", group_line(g)) end
+	for _, p in ipairs(pods) do
+		if p.pos or p.pos_watch or p.offset or p.offset_watch then log2("[hand_status]   %s", pod_line(p)) end
+	end
+	log2("[hand_status]   [hand_status] hint_pos = %s,%s  hint_glyph = %s  hint_icon = %s  hint_row = %s",
+		tostring(cfg.hint_pos[1]), tostring(cfg.hint_pos[2]), tostring(cfg.hint_glyph), tostring(cfg.hint_icon), tostring(cfg.hint_row))
+end

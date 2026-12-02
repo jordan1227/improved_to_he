@@ -11,8 +11,11 @@ local function actor_ok()
     return db.actor ~= nil and db.actor:alive()
 end
 
+local last_charge = 1 -- this frame's charge (one game-object read per frame; update_display reuses it)
+
 local function refresh()
-    local available = he_watch_battery.is_powered() and powered and time_global() >= outage_until
+    last_charge = he_watch_battery.get_charge()
+    local available = last_charge > 0 and powered and time_global() >= outage_until
     if available ~= operational then
         operational = available -- publish before callbacks; they may query us again
         if vergas_watch and vergas_watch.g_watch and actor_ok() then
@@ -62,12 +65,83 @@ function on_critical_event(severity)
     refresh() -- silence / invalidate wake-up immediately, not at the shader tick
 end
 
+-- NLC display power states (docs/WATCH_DISPLAY_DESIGN.md 3.2 A1-A4, 7.10): what the face shows, kept apart from
+-- `operational` (gameplay: alarm, page input). 0 on, 1 low battery, 2 dead battery, 3 EMP outage, 4 boot.
+-- Shader contract m_he_watch_power: x reserved, y state, z seconds in the state, w charge 0..1 (he_watch_common.h).
+-- Read by sivol_hand_status (numbers only while the display works, glitch, battery pod).
+local DS_ON, DS_LOW, DS_DEAD, DS_OUTAGE, DS_BOOT = 0, 1, 2, 3, 4
+local LOW_CHARGE = 0.15
+local BOOT_MS = 600
+local disp_state, disp_since, disp_init = DS_ON, 0, false
+local disp_charge = 1
+
+local function display_target(now)
+    if not (watch_gate.has_watch() and powered and disp_charge > 0) then return DS_DEAD end
+    if now < outage_until then return DS_OUTAGE end
+    return disp_charge < LOW_CHARGE and DS_LOW or DS_ON
+end
+
+local function update_display()
+    local now = time_global()
+    disp_charge = last_charge -- refresh() ran just before
+    local t = display_target(now)
+    if not disp_init then
+        disp_init = true
+        disp_state, disp_since = t, now - 10000 -- after a load or a new game: no fade or boot replay
+    elseif t == DS_DEAD or t == DS_OUTAGE then
+        if disp_state ~= t then disp_state, disp_since = t, now end
+    elseif disp_state == DS_DEAD or disp_state == DS_OUTAGE then
+        disp_state, disp_since = DS_BOOT, now -- power back (new battery) or the outage is over
+    elseif disp_state == DS_BOOT then
+        if now - disp_since >= BOOT_MS then disp_state, disp_since = t, now end
+    elseif disp_state ~= t then
+        disp_state, disp_since = t, now
+    end
+    shader_set_custom_param("m_he_watch_power", 0, disp_state, (now - disp_since) * 0.001, disp_charge)
+end
+
+-- state (0 on, 1 low, 2 dead, 3 outage, 4 boot), ms in it, charge 0..1
+function display_state()
+    return disp_state, time_global() - disp_since, disp_charge
+end
+
+-- the face shows readings (on or low battery; not while dead, out or booting)
+function display_working()
+    if not disp_init then return refresh() end
+    return disp_state == DS_ON or disp_state == DS_LOW
+end
+
 local function reset()
     outage_until, surge_until, surge_strength = 0, 0, 0
+    disp_state, disp_since, disp_init, disp_charge = DS_ON, 0, false, 1
     powered, operational, had_actor = true, true, false
     if vergas_watch and vergas_watch.g_watch then
         vergas_watch.g_watch:stop_alarm_output()
     end
+end
+
+-- NLC test helpers (docs/WATCH_DISPLAY_DESIGN.md 6, 7.10), console:
+--   fl he_watch_status.debug_charge(0.04)     set the worn watch's charge (condition) 0..1
+--   fl he_watch_status.debug_outage(6000)     EMP outage of N ms (the watch's critical malfunction)
+--   fl he_watch_status.debug_surge(0.6, 5000) pre-critical interference of this strength for N ms
+function debug_charge(v)
+    local watch = db.actor and db.actor:object("device_watch")
+    if not watch then log2("[he_watch_status] no device_watch") return end
+    he_watch_battery.refresh_charge(true)
+    watch:set_condition(math.max(0, math.min(1, tonumber(v) or 1)))
+    log2("[he_watch_status] charge -> %.3f", watch:condition())
+end
+
+function debug_outage(ms)
+    outage_until = time_global() + (tonumber(ms) or 6000)
+    refresh()
+    log2("[he_watch_status] outage %d ms", tonumber(ms) or 6000)
+end
+
+function debug_surge(strength, ms)
+    surge_strength = math.max(0, math.min(1, tonumber(strength) or 0.6))
+    surge_until = time_global() + (tonumber(ms) or 5000)
+    log2("[he_watch_status] surge %.2f for %d ms", surge_strength, tonumber(ms) or 5000)
 end
 
 function attach(sm)
@@ -75,6 +149,7 @@ function attach(sm)
         if actor_ok() then
             had_actor = true
             refresh()
+            update_display()
         elseif had_actor then
             reset()
         end

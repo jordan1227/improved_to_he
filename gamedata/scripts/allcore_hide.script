@@ -437,17 +437,25 @@ local function sprint_active()
 	return sivol ~= nil and sivol.sprint_is_active ~= nil and sivol.sprint_is_active() == true
 end
 
-local function left_hand_possible()
+-- sivol: the bare-hand check (no watch) with nothing in the hands also uses the one-hand clip (it has the
+-- wrist turn); its own section places the empty arm, and the hand comes up from below (hand_below)
+local LEFT_HUD_SECT_EMPTY = "he_watch_left_hud_empty"
+
+local function left_hand_possible(bare)
 	if not LEFT_HAND_ENABLED then return false end
-	if not db.actor:active_item() or sprint_active() then return false end
+	if sprint_active() then return false end
+	if not db.actor:active_item() then
+		return bare == true and game.get_motion_length(LEFT_HUD_SECT_EMPTY, "anm_draw", 1) > 0
+	end
 	return game.get_motion_length(LEFT_HUD_SECT, "anm_draw", 1) > 0
 end
 
 -- Plays a clip on the left hand and remembers when the engine ends it by itself, so
 -- a later stop is never sent to an already finished script motion.
 local function left_play(st, anm, speed)
-	local len = game.play_hud_motion(LEFT_HAND_PART, LEFT_HUD_SECT, anm, true, speed or 1) or 0
+	local len = game.play_hud_motion(LEFT_HAND_PART, st.empty and LEFT_HUD_SECT_EMPTY or LEFT_HUD_SECT, anm, true, speed or 1) or 0
 	st.motion_until = len > 0 and (time_global() + len) or math.huge
+	st.clip, st.clip_t0, st.clip_len = anm, time_global(), len -- sivol: left_clip_info (trace)
 	return len
 end
 
@@ -485,7 +493,32 @@ end
 -- the clip ends and drag the hand back to the weapon late.
 function is_left_view_live()
     local st = watch_presentation
-    return st ~= nil and st.left == true and st.phase ~= "closing" and st.phase ~= "done"
+    -- sivol: an empty-hand view keeps the trim while the hand sinks (no grip to return to); it went off at
+    -- "closing" and the hand jumped by the trim offset (docs/HAND_STATUS_DESIGN.md 7.8)
+    return st ~= nil and st.left == true and st.phase ~= "done" and (st.phase ~= "closing" or st.empty == true)
+end
+
+-- sivol: trace of the left-hand view (sivol_belt_gesture.trace): current clip, ms into it, its length, phase
+function left_clip_info()
+    local st = watch_presentation
+    if not st or not st.left or st.phase == "done" then return nil end
+    return { clip = st.clip, elapsed = st.clip_t0 and (time_global() - st.clip_t0) or nil, len = st.clip_len,
+        phase = st.phase, empty = st.empty == true, trim = is_left_view_live() }
+end
+
+-- sivol: read by sivol_hand_status (docs/HAND_STATUS_DESIGN.md 3.2) for the gesture-timed fades.
+-- Returns phase ("raising", "active", "closing"), raise progress 0..1, bare hand (no watch), close requested;
+-- nil when no watch view (or bare-hand check) is up. The alarm editor is not a view.
+function watch_view_info()
+	local st = watch_presentation
+	if not st or st.mode ~= "view" or st.phase == "done" then return nil end
+	local k = 0
+	if st.phase == "active" or st.phase == "closing" then
+		k = 1
+	elseif st.raise_t0 and st.raise_len and st.raise_len > 0 then
+		k = math.min(1, (time_global() - st.raise_t0) / st.raise_len)
+	end
+	return st.phase, k, st.bare == true, st.close_requested == true
 end
 
 local function restore_after_presentation(st)
@@ -495,6 +528,7 @@ local function restore_after_presentation(st)
 	if st.left then
 		stop_presentation_motion(st)
 		sivol_belt_gesture.sag_off(false) -- sivol: weapon sag of the left-hand view
+		if st.empty then sivol_belt_gesture.hand_below(false, true) end -- sivol: empty-hand raise layer
 	elseif db.actor and db.actor == st.actor and db.actor:alive() then
 		pcall(function() db.actor:activate_slot(st.prev_slot) end)
 	end
@@ -513,34 +547,38 @@ end
 local function discard_watch_presentation(st)
     if not st then return end
     if st.left then sivol_belt_gesture.sag_off(true) end -- sivol: weapon sag of the left-hand view
+    if st.empty then sivol_belt_gesture.hand_below(false, true) end -- sivol: empty-hand raise layer
     st.phase = "done"
     if watch_presentation == st then watch_presentation = nil end
     watch_is_active = nil
 end
 local function play_left_idle(st)
-	if st.phase ~= "active" or not watch_presentation_valid(st.session) then return end
+	-- sivol: with empty hands the idle keeps looping while the hand sinks (no holster clip; 7.7)
+	local live = st.phase == "active" or (st.empty and st.phase == "closing")
+	if not live or not watch_presentation_valid(st.session) then return end
 	local len = left_play(st, "anm_idle")
 	if len > LEFT_SEAM_MS * 2 then
 		dsh.timeout(len - LEFT_SEAM_MS, function() play_left_idle(st) end)
 	end
 end
 
-local function begin_left_raise(st, on_ready)
+local function finish_left_draw(st, on_ready)
 	local session = st.session
-	st.weapon_id = db.actor:active_item():id()
-	watch_is_active = true
-	if he_watch_status.is_operational() then
-		local snd = xr_sound.get_safe_sound_object("device\\watch_start_beep")
-		snd:play_no_feedback(db.actor, sound_object.s2d, 0, vector(), 1)
-	end
 	local len = left_play(st, "anm_draw")
+	st.raise_t0, st.raise_len = time_global(), len -- sivol: raise progress (watch_view_info)
 	if len <= 0 then
 		restore_after_presentation(st)
 		return false
 	end
-	-- sivol: the weapon sags a little while it is held one-handed (sivol_belt_gesture)
-	sivol_belt_gesture.sag_on("watch")
-	dsh.timeout(len, function()
+	if st.empty then
+		sivol_belt_gesture.hand_rise(len) -- sivol: the offset glides out over the clip, the empty hand rises from below (7.6)
+	else
+		-- sivol: the weapon sags a little while it is held one-handed (sivol_belt_gesture)
+		sivol_belt_gesture.sag_on("watch")
+	end
+	-- sivol: empty hands: the idle starts before the draw ends. A clip the engine has already stopped leaves empty
+	-- hands "hidden", and the next clip then starts without a blend (player_hud::script_anim_play): it snapped (7.7)
+	dsh.timeout(st.empty and math.max(0, len - LEFT_SEAM_MS) or len, function()
 		if not watch_entry_active(session) then return end
 		st.phase = "active"
 		play_left_idle(st)
@@ -549,11 +587,38 @@ local function begin_left_raise(st, on_ready)
 	return true
 end
 
+local function begin_left_raise(st, on_ready)
+	local session = st.session
+	local item = db.actor:active_item()
+	st.weapon_id = item and item:id() or nil
+	watch_is_active = true
+	if not st.bare and he_watch_status.is_operational() then
+		local snd = xr_sound.get_safe_sound_object("device\\watch_start_beep")
+		snd:play_no_feedback(db.actor, sound_object.s2d, 0, vector(), 1)
+	elseif st.bare and sivol_belt_gesture and sivol_belt_gesture.gesture_sound then
+		sivol_belt_gesture.gesture_sound() -- sivol 7.15: the bare-hand raise sounds like the belt gesture
+	end
+	if st.empty then
+		-- sivol: empty hands: hold the (not yet drawn) arm below the frame until the layer is at full, then start
+		-- the clip; the layer fades out while it plays, so the hand comes up from below (docs/HAND_STATUS_DESIGN.md 7.5)
+		sivol_belt_gesture.hand_below(true)
+		dsh.timeout(sivol_belt_gesture.hand_layer_ms(), function()
+			if not watch_entry_active(session) then return end
+			finish_left_draw(st, on_ready)
+		end)
+		return true
+	end
+	return finish_left_draw(st, on_ready)
+end
+
 -- [HE-PORT] Shared watch presentation. mode = "view" (kWATCH hold or toggle) or "alarm" (editor).
 -- Returns the presentation session id, or nil when the watch cannot be raised.
 function begin_watch_presentation(mode, on_ready)
 	if watch_presentation then return nil end
-	if not watch_gate.has_watch() then return nil end
+	-- sivol: without a watch the watch key raises the bare hand to check the hand status pods
+	-- (sivol_hand_status, docs/HAND_STATUS_DESIGN.md 3.5); the alarm editor stays watch-only
+	local bare = not watch_gate.has_watch()
+	if bare and not ((mode or "view") == "view" and sivol_hand_status and sivol_hand_status.bare_check_allowed()) then return nil end
 	if not (db.actor and db.actor:alive()) then return nil end
 	if get_actor_obj():IsDetectorActive()
 		or db.actor:is_talking()
@@ -576,7 +641,9 @@ function begin_watch_presentation(mode, on_ready)
 		prev_slot = db.actor:active_slot(),
 		phase = "raising",
 		owner_token = owner_token,
-		left = (mode or "view") == "view" and left_hand_possible(),
+		bare = bare, -- sivol: bare-hand check, no watch
+		left = (mode or "view") == "view" and left_hand_possible(bare),
+		empty = db.actor:active_item() == nil, -- sivol: nothing in the hands (bare-hand check only)
 	}
 	watch_presentation = st
 	if st.left then
@@ -597,11 +664,14 @@ function begin_watch_presentation(mode, on_ready)
 				abort_watch_presentation(session)
 				return
 			end
-			if he_watch_status.is_operational() then
+			if not st.bare and he_watch_status.is_operational() then
 				local snd = xr_sound.get_safe_sound_object("device\\watch_start_beep")
 				snd:play_no_feedback(db.actor, sound_object.s2d, 0, vector(), 1)
+			elseif st.bare and sivol_belt_gesture and sivol_belt_gesture.gesture_sound then
+				sivol_belt_gesture.gesture_sound() -- sivol 7.15: the bare-hand raise sounds like the belt gesture
 			end
 			local anm_watch_time = game.play_hud_motion(2, "switch_watch", "anm_start", true, 1)
+			st.raise_t0, st.raise_len = time_global(), anm_watch_time -- sivol: raise progress (watch_view_info)
 			dsh.timeout(anm_watch_time, function()
 				if not watch_entry_active(session) then return end
 				if not (db.actor and db.actor:alive()) then
@@ -647,7 +717,7 @@ function end_watch_presentation(session, on_closed, speed)
 	end
 
 	if db.actor and db.actor:alive() then
-		if he_watch_status.is_operational() then
+		if not st.bare and he_watch_status.is_operational() then
 			local snd = xr_sound.get_safe_sound_object("device\\watch_end")
 			snd:play_no_feedback(db.actor, sound_object.s2d, 0, vector(), 1)
 		end
@@ -655,14 +725,23 @@ function end_watch_presentation(session, on_closed, speed)
 		local anm_watch_time
 		if st.left then
 			sivol_belt_gesture.sag_off(false) -- sivol: weapon settles as the hand returns
-			anm_watch_time = left_play(st, "anm_holster", speed)
+			if st.empty then
+				-- sivol: empty hands: no holster clip (it is made to end on a weapon grip); the idle keeps playing and the
+				-- hand sinks out of the frame (sivol_belt_gesture.hand_sink, docs/HAND_STATUS_DESIGN.md 7.6)
+				-- the idle loop keeps running (play_left_idle); a restart here jumped the hand to the idle start pose (7.7)
+				log2("[he_watch] empty lower: idle left %s ms", tostring(st.motion_until and (st.motion_until - time_global()) or nil))
+				sivol_belt_gesture.hand_sink()
+				anm_watch_time = sivol_belt_gesture.hand_sink_ms()
+			else
+				anm_watch_time = left_play(st, "anm_holster", speed)
+			end
 		else
 			-- sivol: no stop first; the end clip replaces the idle and blends from it (a stop left the hands "hidden" for a frame: blink, engine .231)
 			anm_watch_time = game.play_hud_motion(2, "switch_watch", "anm_end", true, speed)
 		end
 		log2("[he_watch] lower speed=%.2f duration=%s", speed, tostring(anm_watch_time))
 		local finish_in = anm_watch_time
-		if st.left then
+		if st.left and not st.empty then -- sivol: empty hands have no hand-off; finish once the hand has sunk
 			finish_in = finish_in - math.min(LEFT_HANDOFF_MS / speed, finish_in * 0.5)
 		end
 		dsh.timeout(finish_in, finish)
@@ -732,7 +811,8 @@ local view_keys_down = {}
 
 local function view_poll_list()
 	if not view_poll_binds then
-		view_poll_binds = { key_bindings.kWATCH, key_bindings.kWPN_FIRE, key_bindings.kWPN_ZOOM, key_bindings.kWPN_RELOAD }
+		view_poll_binds = { key_bindings.kWATCH, key_bindings.kWPN_FIRE, key_bindings.kWPN_ZOOM, key_bindings.kWPN_RELOAD,
+			key_bindings.kINVENTORY, key_bindings.kNEW_INVENTORY } -- sivol: the inventory keys work during the view
 		for bind in pairs(watch_close_slots) do table.insert(view_poll_binds, bind) end
 	end
 	return view_poll_binds
@@ -768,6 +848,28 @@ local function handle_view_key(st, bind)
 		request_view_close(st)
 		return true
 	end
+	-- sivol: an inventory key (engine "inventory" or the HE "new_inventory", Tab by default) lowers the hand fast;
+	-- the inventory opens once the hand is down (the HE inventory refuses while a HUD animation runs)
+	if bind == key_bindings.kINVENTORY or bind == key_bindings.kNEW_INVENTORY then
+		request_view_close(st, WATCH_FAST_LOWER_SPEED)
+		local session = st.session
+		local deadline = time_global() + 3000
+		dsh.wait_condition(function()
+			if time_global() > deadline then return true end
+			if watch_presentation and watch_presentation.session == session then return false end
+			return not (hud_animation_owner and hud_animation_owner.busy and hud_animation_owner.busy())
+		end, function()
+			if time_global() > deadline then return end
+			if not (db.actor and db.actor:alive()) or level.main_input_receiver() then return end
+			if bind == key_bindings.kNEW_INVENTORY and bind_stalker and bind_stalker.open_new_inventory then
+				bind_stalker.open_new_inventory()
+			else
+				local wnd = level.get_inventory_wnd()
+				if wnd and not wnd:IsShown() then level.start_stop_menu(wnd, true) end
+			end
+		end)
+		return true
+	end
 	return false
 end
 
@@ -776,7 +878,7 @@ end
 local function left_view_lost(st)
 	if not st.left then return false end
 	local wpn = db.actor:active_item()
-	if not wpn or wpn:id() ~= st.weapon_id then
+	if (st.empty and wpn) or (not st.empty and (not wpn or wpn:id() ~= st.weapon_id)) then
 		abort_watch_presentation(st.session)
 		return true
 	end

@@ -983,7 +983,10 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
     if (!need_update_collision)
         return;
 
+    const Fvector nlc_c0 = trans.c;
     UpdateInertion(trans);
+    m_nlc_inert_delta.sub(trans.c, nlc_c0); // NLC 7.15: UpdateInertion moves only the origin
+    m_nlc_clip_on = false; // NLC 7.19: set below when a HUD clip runs
 
     // NLC: gunplay springs advance once per frame even if the HUD transform is rebuilt twice
     const bool nlc_step = m_nlc_last_frame != Device.dwFrame;
@@ -1375,7 +1378,11 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
     {
         Fmatrix clip;
         if (nlc_gunplay::clip_xform(b_aiming, NlcItemK(false), clip))
+        {
             trans.mulB_43(clip);
+            m_nlc_clip = clip; // NLC 7.19
+            m_nlc_clip_on = true;
+        }
     }
 
     UpdateCollision(trans);

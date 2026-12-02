@@ -107,13 +107,15 @@ end
 
 -- [HE-PORT] Radiation ring availability: a proper rad-detecting, non-fake detector
 -- equipped in one of the known detector belt slots. Read-only inventory/config check.
-local function radiation_ring_available()
+-- public: sivol_hand_status hides its radiation pod while the watch shows this ring
+function radiation_ring_available()
 	local slots = {8, 13, 14, 15, 16}
 	for i = 1, #slots do
 		local item = db.actor:item_in_slot(slots[i])
 		if item then
 			local section = item:section()
-			if section and not string.find(section, "_fake", 1, true) then
+			-- NLC (WATCH_DISPLAY_DESIGN 7.17): a detector's condition is its charge; a dead one is no detector
+			if section and not string.find(section, "_fake", 1, true) and item:condition() > 0.002 then
 				if get_bool(section, "detect_actor_radiation", false) then
 					return true
 				end
@@ -141,7 +143,24 @@ function watch_body_rect(x, y, w, h)
 	log2("[ogsr_shaders_control] watch body rect %.3f %.3f %.3f %.3f", body_rect[1], body_rect[2], body_rect[3], body_rect[4])
 end
 
+-- NLC (docs/WATCH_DISPLAY_DESIGN.md 7.7): page-1 radiation number box in the clock UV (bottom row u 0.032..0.968,
+-- v 1.917..2.455): x, y, w, h. The glyphs keep their shape, so w scales with h; w > h spreads them wider.
+-- console placement: fl ogsr_shaders_control.watch_rad_box(0.25, 1.936, 0.5, 0.5)
+local rad_box = { 0.25, 1.936, 0.5, 0.5 }
+function watch_rad_box(x, y, w, h)
+	rad_box = { tonumber(x) or rad_box[1], tonumber(y) or rad_box[2], tonumber(w) or rad_box[3], tonumber(h) or rad_box[4] }
+	log2("[ogsr_shaders_control] watch rad box %.3f %.3f %.3f %.3f", rad_box[1], rad_box[2], rad_box[3], rad_box[4])
+end
+
 local BODY_PARTS = { "head", "body", "left_arm", "right_arm", "left_leg", "right_leg" }
+
+-- NLC (docs/WATCH_DISPLAY_DESIGN.md 7.9): the watch has a page 2 (body page) only with the injury system or body
+-- health on (watch_body mode > 0); read by he_watch_display (no wheel paging without it)
+function watch_body_page()
+	local crit_on = sivol_actor_crit ~= nil and sivol_actor_crit.active() and game_options.AdditionalMobHits ~= false
+	local body_on = body_health ~= nil and body_health.enabled()
+	return crit_on or body_on
+end
 
 -- NLC page-2 body figure and adrenaline meter (he_watch_common.h). mode 0 = page 2 as before (both systems off),
 -- 1 = injury system only (all parts show the total health), 2 = body health (white and green per part)
@@ -163,6 +182,7 @@ local function watch_body(psy)
 	if crit_on and sivol_adrenaline then fill, st = sivol_adrenaline.meter() end
 	shader_set_custom_param("m_he_watch_adrenaline", fill, st, crit_on and 1 or 0, 0)
 	shader_set_custom_param("m_he_watch_body_rect", body_rect[1], body_rect[2], body_rect[3], body_rect[4])
+	shader_set_custom_param("m_he_watch_rad_box", rad_box[1], rad_box[2], rad_box[3], rad_box[4])
 end
 
 local function watch_update()

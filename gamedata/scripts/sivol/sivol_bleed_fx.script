@@ -204,6 +204,20 @@ local function update_frame(dt)
 	if nvd_w < 0.002 then nvd_w = 0 end
 end
 
+-- NLC (docs/WATCH_DISPLAY_DESIGN.md 7.10): the bleeding for the watch-look bleed pod (sivol_hand_status): HP lost per
+-- real second, the log level L 0..1 (the film's scale), seconds of health left. Computed on call: works with the film off.
+function bleed_reading()
+	local actor = db.actor
+	if not (actor and actor:alive()) or not cfg.bleed_min then return 0, 0, 0 end -- cfg is filled on attach
+	local bleed = tonumber(actor:get_bleeding()) or 0
+	if bleed < cfg.bleed_min then return 0, 0, 0 end
+	local rate = bleed * bleeding_v * level.get_time_factor()
+	local t_full = 1 / math.max(rate, 1e-9)
+	local span = math.log(cfg.t_full_max / cfg.t_full_min)
+	local L = math.max(cfg.l_floor, clamp(math.log(cfg.t_full_max / t_full) / span, 0, 1))
+	return rate, L, clamp(tonumber(actor.health) or 1, 0, 1) * t_full
+end
+
 -- bpm added by bleeding; sivol_psy_vision adds it to its heart rate
 function bpm_add()
 	return cfg.enabled and cfg.bpm_bleed * math.max(L_s, D_s) or 0

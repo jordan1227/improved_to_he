@@ -448,6 +448,7 @@ void nlc_limp_mode_set(u32 mode); // NLC: stalker_animation_legs.cpp
 void nlc_limp_speed_set(float run, float walk); // NLC: stalker_animation_legs.cpp
 void nlc_limp_health_set(float enter, float exit); // NLC: stalker_animation_legs.cpp
 #include "player_hud.h" // NLC: actor weapon handling speed factors
+#include "nlc_hud_anchors.h" // NLC: HUD anchors
 
 float GetTargetDist() { return ((CHUDManager*)g_hud)->GetTarget()->GetDist(); }
 
@@ -1283,7 +1284,28 @@ void CLevel::script_register(lua_State* L)
             def("nlc_scramble_input", [](int group, u32 duration_ms) { Level().nlc_scramble_input(group, duration_ms); }), // NLC
             def("nlc_clear_input_scramble", [] { Level().nlc_clear_input_scramble(); }), // NLC
             def("nlc_mut_aim_param", [](LPCSTR name, float value) { return nlc_mutant_aim_param(name, value); }), // NLC: nlc_mutant_aim.h
-            def("nlc_mut_aim_get", [](LPCSTR name) { return nlc_mutant_aim_get(name); }) // NLC
+            def("nlc_mut_aim_get", [](LPCSTR name) { return nlc_mutant_aim_get(name); }), // NLC
+            // NLC: HUD anchors (nlc_hud_anchors.h, docs/HAND_STATUS_DESIGN.md 3.4). The root is engine-owned: never
+            // delete or re-parent it; drop every static built into it when the epoch changes.
+            def("nlc_hud_anchor", [](LPCSTR name) -> CUIWindow* { return (g_player_hud && g_player_hud->nlc_anchors()) ? g_player_hud->nlc_anchors()->root(name) : nullptr; }),
+            def("nlc_hud_anchor_epoch", [] { return CNlcHudAnchors::epoch(); }),
+            def("nlc_hud_anchor_enable",
+                [](LPCSTR name, bool on) { return g_player_hud && g_player_hud->nlc_anchors() && g_player_hud->nlc_anchors()->set_enabled(name, on); }),
+            def("nlc_hud_anchor_drawn", [](LPCSTR name) { return g_player_hud && g_player_hud->nlc_anchors() && g_player_hud->nlc_anchors()->drawn(name); }),
+            def("nlc_hud_anchor_offset",
+                [](LPCSTR name, float x, float y, float z, float h, float p, float b) {
+                    return g_player_hud && g_player_hud->nlc_anchors() &&
+                        g_player_hud->nlc_anchors()->set_offset(name, Fvector().set(x, y, z), Fvector().set(h, p, b));
+                }),
+            def("nlc_hud_anchor_scale",
+                [](LPCSTR name, float x, float y, float z) {
+                    return g_player_hud && g_player_hud->nlc_anchors() && g_player_hud->nlc_anchors()->set_scale(name, Fvector().set(x, y, z));
+                }),
+            // NLC: light on the view entity (hemi + sun + lamps, the value AI visibility uses), 0 when unknown
+            def("nlc_view_luminocity", [] {
+                CObject* E = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
+                return (E && E->renderable_ROS()) ? E->renderable_ROS()->get_luminocity() : 0.f;
+            })
     )],
 
         module(L, "actor_stats")[(def("add_points", &add_actor_points), def("add_points_str", &add_actor_points_str), def("get_points", &get_actor_points),

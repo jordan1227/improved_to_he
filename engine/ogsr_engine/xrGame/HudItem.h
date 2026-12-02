@@ -280,6 +280,18 @@ public:
     virtual float GetHudFov(); // Получить HUD FOV от текущего оружия игрока
     void UpdateHudAdditional(Fmatrix&, const bool need_update_collision = false);
     bool HudBobbingAllowed() const { return m_huditem_flags.test(fl_bobbing_allow); }
+    // NLC (WATCH_DISPLAY_DESIGN 7.15): the origin shift UpdateInertion gave the HUD transform on the last collision
+    // pass; player_hud keeps it on the left arm while a left-hand script clip pulls that arm to the camera
+    const Fvector& NlcInertDelta() const { return m_nlc_inert_delta; }
+    // NLC (WATCH_DISPLAY_DESIGN 7.19): the authored HUD clip transform (crouch, hit flinch) applied on the last collision
+    // pass; false = none. player_hud gives a left-hand clip's arm its share of it.
+    bool NlcClipXform(Fmatrix& out) const
+    {
+        if (!m_nlc_clip_on)
+            return false;
+        out = m_nlc_clip;
+        return true;
+    }
     bool AnmIdleMovingAllowed() const;
     void AllowHudBobbing(BOOL B) { m_huditem_flags.set(fl_bobbing_allow, B); }
     void GetBoneOffsetPosDir(const shared_str& bone_name, Fvector& dest_pos, Fvector& dest_dir, const Fvector& offset);
@@ -386,6 +398,9 @@ private:
         float m_tendto_speed_aim;
     } inertion_data{}; //--#SM+#--
     Fvector inert_st_last_dir{};
+    Fvector m_nlc_inert_delta{}; // NLC 7.15: see NlcInertDelta()
+    Fmatrix m_nlc_clip{}; // NLC 7.19: see NlcClipXform()
+    bool m_nlc_clip_on{};
     void UpdateInertion(Fmatrix& trans);
 
     // NLC: gunplay feel state

@@ -366,6 +366,12 @@ void on_stance(u8 stance, float power_k, float speed_k)
     clip_play(lower ? s_crouch_down.c_str() : s_crouch_up.c_str(), s_crouch_power * power_k, s_crouch_speed * speed_k, 1.f, s_crouch_aim_k);
 }
 
+void prime_stance(u8 stance)
+{
+    s_stance_frame = Device.dwFrame;
+    s_prev_stance = stance;
+}
+
 void hud_impulse(const Fvector& pos, const Fvector& rot)
 {
     const float g = param(eFxOmega) * 2.7182818f; // ~ authored peak (a bit more: under-damped)

@@ -1,0 +1,83 @@
+-- NLC (docs/WATCH_DISPLAY_DESIGN.md 7.17): first-use tip for the status check. The status pods and the watch are not
+-- on screen by default any more, so a player who has never raised the hand is told the key once, about 5 s after the
+-- start is calm (intro cutscene over, no dialogue, no menu). Raising the hand at any time first means no tip.
+-- The info portion sivol_watch_tip_given (info_portions_nlc30.xml) keeps it once per save.
+
+local INFO = "sivol_watch_tip_given"
+local CALM_MS = 5000        -- calm this long before the tip
+local AFTER_LOAD_MS = 10000 -- and not in the first seconds after a load
+local TIP_SHOW_S = 20
+
+local done = false
+local loaded_at = 0
+local calm_since = nil
+
+-- the key bound right now (read when the tip fires), without the engine's "k" prefix
+local function key_label(bind)
+	if not bind_to_dik or not dik_to_keyname then return "?" end
+	local dik = bind_to_dik(bind)
+	if not dik or dik <= 0 then return "?" end
+	local name = dik_to_keyname(dik)
+	if not name or name == "" then return "?" end
+	return (string.gsub(name, "^k", ""))
+end
+
+local function hand_raised()
+	if not (allcore_hide and allcore_hide.watch_view_info) then return false end
+	return allcore_hide.watch_view_info() ~= nil
+end
+
+local function calm(actor)
+	if level.main_input_receiver() then return false end
+	if actor:is_talking() then return false end
+	if level.game_indicators_shown and not level.game_indicators_shown() then return false end -- cutscenes hide the HUD
+	if level.is_wfx_playing and level.is_wfx_playing() then return false end
+	return true
+end
+
+local function on_update()
+	if done then return end
+	local actor = db.actor
+	if not (actor and actor:alive()) then return end
+	if has_alife_info(INFO) then
+		done = true
+		return
+	end
+	if hand_raised() then
+		-- found it on their own: never tell
+		actor:give_info_portion(INFO)
+		done = true
+		return
+	end
+	local now = time_global()
+	if now - loaded_at < AFTER_LOAD_MS or not calm(actor) then
+		calm_since = nil
+		return
+	end
+	calm_since = calm_since or now
+	if now - calm_since < CALM_MS then return end
+	done = true
+	actor:give_info_portion(INFO)
+	local id = (game_options and game_options.WatchToggleMode == true) and "sivol_watch_tip_toggle" or "sivol_watch_tip_hold"
+	sak.send_tip_local(string.format(game.translate_string(id), key_label(key_bindings.kWATCH)),
+		game.translate_string("thinking_out_loud"), 0, TIP_SHOW_S, "g_g", "no", "yellow") -- a thought, no sound
+end
+
+local function on_first_update()
+	done = false
+	calm_since = nil
+	loaded_at = time_global()
+end
+
+-- console: fl sivol_watch_tip.reset() forgets the tip (it fires again after the calm time)
+function reset()
+	if db.actor and has_alife_info(INFO) then db.actor:disable_info_portion(INFO) end
+	done = false
+	calm_since = nil
+	loaded_at = time_global() - AFTER_LOAD_MS
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+end

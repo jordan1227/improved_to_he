@@ -7,6 +7,8 @@
 #include "ui_base.h"
 #include "level.h"
 #include "weapon.h"
+#include "nlc_hud_anchors.h" // NLC
+#include "nlc_gunplay.h" // NLC 7.19: crouch clips for empty hands
 
 player_hud* g_player_hud{};
 
@@ -816,6 +818,7 @@ player_hud::player_hud()
 {
     m_transform.identity();
     m_transform_2.identity();
+    m_nlc_anchors = xr_new<CNlcHudAnchors>(); // NLC: HUD anchors
 
     script_anim_part = u8(-1);
     script_anim_offset_factor = 0.f;
@@ -851,6 +854,8 @@ player_hud::player_hud()
 
 player_hud::~player_hud()
 {
+    xr_delete(m_nlc_anchors); // NLC: before the models it reads bones from
+
     if (m_model)
     {
         IRenderVisual* v = m_model->dcast_RenderVisual();
@@ -932,6 +937,9 @@ void player_hud::load(const shared_str& player_hud_sect, bool force)
     m_model->dcast_PKinematics()->LL_SetBoneVisible(l_arm, FALSE, TRUE);
     m_model_2->dcast_PKinematics()->LL_SetBoneVisible(r_arm, FALSE, TRUE);
 
+    if (m_nlc_anchors) // NLC: HUD anchors follow the new arm models
+        m_nlc_anchors->bind(m_sect_name, m_model->dcast_PKinematics(), m_model_2->dcast_PKinematics());
+
     m_ancors.clear();
     for (const auto& [key, _bone] : pSettings->r_section(player_hud_sect).Data)
     {
@@ -974,6 +982,9 @@ bool player_hud::render_item_ui_query()
     if (m_attached_items[1])
         res |= m_attached_items[1]->render_item_ui_query();
 
+    if (m_nlc_anchors && m_model && m_model_2) // NLC: HUD anchors
+        res |= m_nlc_anchors->render_query();
+
     return res;
 }
 
@@ -983,11 +994,17 @@ void player_hud::render_item_ui()
     UI()->m_currentPointType = IUIRender::pttLIT;
     UIRender->CacheSetCullMode(IUIRender::cmNONE);
 
-    if (m_attached_items[0])
+    // NLC: the stage may now run for the anchors alone, so each item draws only when it asked to (an elite detector
+    // that is not working would draw its stale screen)
+    if (m_attached_items[0] && m_attached_items[0]->render_item_ui_query())
         m_attached_items[0]->render_item_ui();
 
-    if (m_attached_items[1])
+    if (m_attached_items[1] && m_attached_items[1]->render_item_ui_query())
         m_attached_items[1]->render_item_ui();
+
+    // NLC: HUD anchors (docs/HAND_STATUS_DESIGN.md 3.4), same point type, culling and HUD projection as the items' UI
+    if (m_nlc_anchors && m_model && m_model_2)
+        m_nlc_anchors->render(m_transform, m_model->dcast_PKinematics(), m_transform_2, m_model_2->dcast_PKinematics());
 
     UIRender->CacheSetCullMode(IUIRender::cmCCW);
     UI()->m_currentPointType = bk;
@@ -1013,10 +1030,18 @@ void player_hud::render_hud(u32 context_id, IRenderable* root)
         // pose it had (the bind pose after a load, a frozen sprint pose) and showed beside a one-hand clip.
         const bool nlc_no_items = !m_attached_items[0] && !m_attached_items[1];
         if (!nlc_no_items || nlc_hand_drawn(0))
+        {
             ::Render->add_Visual(context_id, root, m_model->dcast_RenderVisual(), m_transform);
+            if (m_nlc_anchors)
+                m_nlc_anchors->arm_drawn(0); // NLC: anchors on this arm may draw
+        }
 
         if (!nlc_no_items || nlc_hand_drawn(1))
+        {
             ::Render->add_Visual(context_id, root, m_model_2->dcast_RenderVisual(), m_transform_2);
+            if (m_nlc_anchors)
+                m_nlc_anchors->arm_drawn(1);
+        }
     }
 
     if (!script_override_item) // можно скрывать предметы в руках во время скриптовой анимаии, но выглядит кривовато
@@ -1083,6 +1108,8 @@ void player_hud::update(const Fmatrix& cam_trans)
     //Костыли для правильной работы системы коллизии худа. Это всё плохо и надо будет как-то переделать в будущем. Здесь два апдейта худа подряд делаются для того, чтобы менеджер
     //коллизи мог получить координаты ствола в обычном режиме, из которых уже будет делаться рейтрейс. skip_updated_frame тоже к этому относится.
     nlc_follow_field_factor(); // NLC flytrap (frame-guarded: this function calls itself once more)
+    if (m_nlc_anchors)
+        m_nlc_anchors->update(); // NLC: HUD anchors' UI (frame-guarded)
 
     static bool need_update_collision{};
     need_update_collision = !need_update_collision;
@@ -1131,6 +1158,22 @@ void player_hud::update(const Fmatrix& cam_trans)
         trans_2 = trans;
 
     const bool nlc_no_items = !m_attached_items[0] && !m_attached_items[1];
+    // NLC (WATCH_DISPLAY_DESIGN 7.19): with nothing in the hands the stance changes still start the crouch clips
+    // (frame-guarded in nlc_gunplay; an item calls it from UpdateHudAdditional while held)
+    if (need_update_collision_local)
+    {
+        if (const CActor* A = Actor(); A && nlc_no_items)
+        {
+            const u32 ms = A->MovingState();
+            const u8 stance = (ms & ACTOR_DEFS::mcCrouch) ? ((ms & ACTOR_DEFS::mcAccel) ? 2 : 1) : 0;
+            // an item may not have fed the stance while held: the first empty frame only takes it, no late clip
+            if (nlc_was_empty)
+                nlc_gunplay::on_stance(stance, 1.f, 1.f);
+            else
+                nlc_gunplay::prime_stance(stance);
+        }
+        nlc_was_empty = nlc_no_items;
+    }
     if (nlc_no_items && script_anim_part != u8(-1))
     {
         // NLC (LOOT_INTERACTION_DESIGN 18): empty hands, each arm takes the offset of the clip it runs (main or free slot).
@@ -1161,6 +1204,31 @@ void player_hud::update(const Fmatrix& cam_trans)
         m2rot = nlc_hand_offs[1][1];
         trans = trans_b;
         trans_2 = trans_b;
+        // NLC (WATCH_DISPLAY_DESIGN 7.15, 7.19): a clip with nothing in the hands sways with the view and takes the crouch
+        // clips like one with a weapon, on every drawn arm (collision pass only: that is the final transform, as for
+        // CHudItem::UpdateHudAdditional)
+        if (need_update_collision_local)
+        {
+            const bool d0 = nlc_hand_drawn(0), d1 = nlc_hand_drawn(1);
+            if (d0 || d1)
+            {
+                const Fvector d = nlc_empty_inertion(trans_b);
+                Fmatrix clip;
+                const bool has_clip = nlc_gunplay::clip_xform(false, 1.f, clip);
+                if (d0)
+                {
+                    trans.c.add(d);
+                    if (has_clip)
+                        trans.mulB_43(clip);
+                }
+                if (d1)
+                {
+                    trans_2.c.add(d);
+                    if (has_clip)
+                        trans_2.mulB_43(clip);
+                }
+            }
+        }
     }
     else
     {
@@ -1192,6 +1260,23 @@ void player_hud::update(const Fmatrix& cam_trans)
             {
                 trans_b.inertion(trans_2, script_anim_offset_factor);
                 trans_2 = trans_b;
+                // NLC (WATCH_DISPLAY_DESIGN 7.15): the blend toward the camera drops the weapon's inertia from the left arm
+                // (the blend keeps (1 - f) of it); add back the f share so the arm sways with the weapon through the clip
+                // (trans_2 came from item 1 when there is one, else from item 0: take the delta from the same item)
+                attachable_hud_item* nlc_src = m_attached_items[1] ? m_attached_items[1] : m_attached_items[0];
+                if (need_update_collision_local && nlc_src)
+                {
+                    trans_2.c.mad(nlc_src->m_parent_hud_item->NlcInertDelta(), script_anim_offset_factor);
+                    // 7.19: the same for the authored HUD clips (crouch, flinch): the blend kept (1 - f) of them
+                    Fmatrix clip;
+                    if (nlc_src->m_parent_hud_item->NlcClipXform(clip))
+                    {
+                        Fmatrix share;
+                        share.identity();
+                        share.inertion(clip, 1.f - script_anim_offset_factor); // identity * (1 - f) + clip * f
+                        trans_2.mulB_43(share);
+                    }
+                }
             }
         }
     }
@@ -1215,6 +1300,8 @@ void player_hud::update(const Fmatrix& cam_trans)
         // NLC: low-psy hand shake, independent of the bobbing setting
         if (m_attached_items[0])
             m_attached_items[0]->m_parent_hud_item->m_bobbing->NlcPsyShake(m_attach_offset, m_attach_offset_2);
+        else if (nlc_no_items) // NLC (WATCH_DISPLAY_DESIGN 7.19): the hands shake with nothing in them too
+            nlc_empty_psy_shake(m_attach_offset, m_attach_offset_2);
     }
 
     m_transform.mul(trans, m_attach_offset);
@@ -2188,6 +2275,65 @@ bool player_hud::nlc_hand_drawn(u8 hand) const
 
 // this arm was drawn (empty hands, animated) on this or the previous frame
 bool player_hud::nlc_hand_was_drawn(u8 hand) const { return hand < 2 && nlc_hand_frame[hand] != 0 && nlc_hand_frame[hand] + 1 >= Device.dwFrame; }
+
+// NLC (WATCH_DISPLAY_DESIGN 7.19): CHudItem::CWeaponBobbing::NlcPsyShake for empty hands, with the
+// wpn_bobbing_effector values it reads (controller_amplitude, crouch_k); no zoom factor (empty hands cannot aim)
+void player_hud::nlc_empty_psy_shake(Fmatrix& m, Fmatrix& m2)
+{
+    const CActor* A = Actor();
+    if (!A || A->PsyAuraAffect || A->NlcPsyHandShake <= 0.01f)
+        return;
+    static const float amp_controller = READ_IF_EXISTS(pSettings, r_float, "wpn_bobbing_effector", "controller_amplitude", 0.003f);
+    static const float crouch_k = READ_IF_EXISTS(pSettings, r_float, "wpn_bobbing_effector", "crouch_k", 0.75f);
+    const float k = (A->get_state() & ACTOR_DEFS::mcCrouch) ? crouch_k : 1.f;
+    const float amp = amp_controller * k * A->NlcPsyHandShake;
+    const float ph = Device.fTimeGlobal * PI_MUL_2 * A->NlcPsyHandShakeHz;
+
+    Fvector dangle;
+    dangle.x = amp * (_sin(ph) * 0.6f + _sin(ph * 1.73f + 1.3f) * 0.4f);
+    dangle.y = amp * (_sin(ph * 0.91f + 2.1f) * 0.6f + _sin(ph * 1.47f + 0.4f) * 0.4f);
+    dangle.z = dangle.x * 0.5f;
+
+    Fmatrix R, mR;
+    R.setHPB(dangle.x, dangle.y, dangle.z);
+    for (Fmatrix* t : {&m, &m2})
+    {
+        t->c.y += dangle.y * 0.5f;
+        mR.mul(*t, R);
+        t->k.set(mR.k);
+        t->j.set(mR.j);
+    }
+}
+
+// NLC (WATCH_DISPLAY_DESIGN 7.15): CHudItem::UpdateInertion for empty hands (hip mode, the defaults of CHudItem::Load
+// times GetInertionPowerFactor 0.5); returns the origin shift. Call once per frame (collision pass); after a gap of more
+// than a frame it starts at rest, so the arm does not jump by the view turned while it was not drawn.
+Fvector player_hud::nlc_empty_inertion(const Fmatrix& cam)
+{
+    constexpr float POWER = 0.5f, TENDTO_SPEED = 5.f * POWER, ORIGIN_OFFSET = -0.03f * POWER, PITCH_OFFSET_D = 0.02f;
+    if (nlc_inert_frame == 0 || nlc_inert_frame + 1 < Device.dwFrame)
+        nlc_inert_last_dir = cam.k;
+    nlc_inert_frame = Device.dwFrame;
+
+    Fvector diff_dir;
+    diff_dir.sub(cam.k, nlc_inert_last_dir);
+    Fvector last;
+    last.normalize_safe(nlc_inert_last_dir);
+    if (last.dotproduct(cam.k) < EPS)
+    {
+        Fvector v0;
+        v0.crossproduct(nlc_inert_last_dir, cam.k);
+        nlc_inert_last_dir.crossproduct(cam.k, v0);
+        diff_dir.sub(cam.k, nlc_inert_last_dir);
+    }
+    nlc_inert_last_dir.mad(diff_dir, TENDTO_SPEED * Device.fTimeDelta);
+
+    Fvector d{};
+    d.mad(diff_dir, -ORIGIN_OFFSET);
+    const float pitch = angle_normalize_signed(cam.k.getP());
+    d.mad(cam.k, -pitch * PITCH_OFFSET_D);
+    return d;
+}
 
 // NLC (review 4): every clip ends, the free one included (no promotion); the timed end in update() still promotes
 void player_hud::nlc_script_anim_stop_all()

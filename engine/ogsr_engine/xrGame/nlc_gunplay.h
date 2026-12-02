@@ -37,6 +37,7 @@ void clip_play(LPCSTR name, float power, float speed, float mirror, float aim_k)
 bool clip_xform(bool aiming, float item_k, Fmatrix& out); // false = no clip active
 void set_crouch_clips(LPCSTR down, LPCSTR up, float power, float speed, float aim_k);
 void on_stance(u8 stance, float power_k, float speed_k); // 0 stand, 1 crouch, 2 low crouch; once per frame
+void prime_stance(u8 stance); // NLC 7.19: take the stance as current without a clip (player_hud, hands just emptied)
 
 // Shared HUD impulse spring (hits, explosions, stomps from Lua).
 void hud_impulse(const Fvector& pos, const Fvector& rot);
