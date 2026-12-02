@@ -26,8 +26,8 @@ local monster_idle_spawn_preset = {
 }
 
 -- [HE-PORT]
-local function apply_cfg_presets()
-  idle_spawn_preset.seldom = olr_cfg.get("respawn_human_seldom") * 3600
+local function apply_cfg_presets(is_item)
+  idle_spawn_preset.seldom = olr_cfg.get(is_item and "respawn_item_seldom" or "respawn_human_seldom") * 3600
   for _, name in ipairs({ "seldom", "medium", "often" }) do
     local a, b = olr_cfg.range("respawn_monster_" .. name)
     monster_idle_spawn_preset[name] = { a * 3600, b * 3600 }
@@ -635,6 +635,24 @@ function estats()
   end 
 end
 
+-- [HE-PORT] fl se_respawn.item_report(): item respawners, their limits and hours to the next attempt
+function item_report()
+	local now = game.get_game_time()
+	local names = {}
+	for name, r in pairs(respawners) do
+		if r.item_spawn then table.insert(names, name) end
+	end
+	table.sort(names)
+	for _, name in ipairs(names) do
+		local r = respawners[name]
+		local left = 0
+		if now < r.respawn_time then left = r.respawn_time:diffSec(now) / 3600 end
+		log2("[se_respawn] %s: min %.0f h, max %.0f h, next in %.1f h, listed %d of %d", name,
+			r.idle_spawn_min / 3600, r.idle_spawn_max / 3600, left, #r.spawned_obj, r.max_count)
+	end
+	log2("[se_respawn] %d item respawners", #names)
+end
+
 function create_ammo(section, position, lvi, gvi, pid, num)
 	local num_in_box = get_u32(section, "box_size")
 	while num > num_in_box do
@@ -708,7 +726,8 @@ function init_respawn_params(obj)
     
 
   --' Вычитка пресетов
-  apply_cfg_presets() -- [HE-PORT]
+  obj.item_spawn = r_bool(ini, section_name, "item_spawn", false)
+  apply_cfg_presets(obj.item_spawn) -- [HE-PORT] item boxes have their own seldom
   local preset_key_min = obj.idle_spawn_min
   local preset_key_max = obj.idle_spawn_max
   if idle_spawn_preset[obj.idle_spawn_min]~=nil then
@@ -771,7 +790,6 @@ function init_respawn_params(obj)
   obj.conditions = xr_logic.parse_condlist(obj, section_name, "conditions", obj.str_conditions)
   obj.respawn_radius = r_num(ini, section_name, "respawn_radius", -1)
   obj.parent = r_num(ini, section_name, "parent", nil)
-  obj.item_spawn = r_bool(ini, section_name, "item_spawn", false)
   if obj.rt_read==false then
     obj.respawn_time = game.CTime()
   end
