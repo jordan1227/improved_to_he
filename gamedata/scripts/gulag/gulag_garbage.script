@@ -148,11 +148,31 @@ function load_job(sj, gname, type, squad, groups)
 			prior = 20, state = {2},
 			in_rest = "", out_rest = "gar_graveyard_car",
 			online = true,
-			predicate = function(obj_info) 
+			predicate = function(obj_info)
 							return obj_info.profile_name=="gar_bes"
 						end
 		}
-		table.insert(sj, t)		
+		table.insert(sj, t)
+		-- sivol (T10): Filka Lapot on loan for the raid night, a fifth seat (docs/HELLCAR_RAID_DESIGN.md 3c).
+		-- Prior 19 so he takes his own job before the shared ones; nobody else matches the predicate.
+		t = {section = "logic@gar_hellcar_group_lapot_rest",
+			idle = 0,
+			prior = 19, state = {0, 1},
+			in_rest = "", out_rest = "gar_graveyard_car",
+			predicate = function(obj_info)
+							return obj_info.name=="gar_wounded_bandit"
+						end
+		}
+		table.insert(sj, t)
+		t = {section = "logic@gar_hellcar_group_lapot_fight",
+			idle = 0,
+			prior = 19, state = {2},
+			in_rest = "", out_rest = "gar_graveyard_car",
+			predicate = function(obj_info)
+							return obj_info.name=="gar_wounded_bandit"
+						end
+		}
+		table.insert(sj, t)
 	end
 	
 	--' Bandits_on_agroprom_exit
@@ -344,67 +364,52 @@ function load_job(sj, gname, type, squad, groups)
 			in_rest = "", out_rest = ""
 		}
 		table.insert(sj, t)
-				
-		
-		t = {section = "logic@gar_bandit_agr_restrictor_raid",
+		-- sivol (docs/HELLCAR_RAID_DESIGN.md D1): 13 members, so 13 raid jobs; the leader group on raid_walk2
+		-- gets 6 followers, the leader2 group on raid_walk 5
+		for i, sect in ipairs({ "logic@gar_bandit_agr_follower1", "logic@gar_bandit_agr_follower1",
+				"logic@gar_bandit_agr_follower1", "logic@gar_bandit_agr_follower2", "logic@gar_bandit_agr_follower2" }) do
+			t = {section = sect,
+				idle = 0,
+				prior = 8, state = {1},
+				online = true,
+				in_rest = "", out_rest = ""
+			}
+			table.insert(sj, t)
+		end
+
+		-- sivol (D2): the fight, all 13 sweep the vehicle graveyard; out_rest keeps them INSIDE it
+		-- (the old restrictor_raid walked gar_bandit_agr_search, most of it outside the zone)
+		t = {section = "logic@gar_bandit_agr_sweep_leader",
 			idle = 0,
-			prior = 5, state = {2},
+			prior = 6, state = {2},
 			online = true,
 			in_rest = "", out_rest = "gar_graveyard_car",
-			predicate = function(obj_info) 
+			predicate = function(obj_info)
 							return obj_info.profile_name=="gar_bandit_leader"
 						end
 		}
 		table.insert(sj, t)
-		t = {section = "logic@gar_bandit_agr_restrictor_raid",
-			idle = 0,
-			prior = 5, state = {2},
-			online = true,
-			in_rest = "", out_rest = "gar_graveyard_car",
-		}
-		table.insert(sj, t)
-		t = {section = "logic@gar_bandit_agr_restrictor_raid",
-			idle = 0,
-			prior = 5, state = {2},
-			online = true,
-			in_rest = "", out_rest = "gar_graveyard_car",
-		}
-		table.insert(sj, t)
-		t = {section = "logic@gar_bandit_agr_restrictor_raid",
-			idle = 0,
-			prior = 5, state = {2},
-			online = true,
-			in_rest = "", out_rest = "gar_graveyard_car",
-		}
-		table.insert(sj, t)
-		t = {section = "logic@gar_bandit_agr_restrictor_raid",
-			idle = 0,
-			prior = 5, state = {2},
-			online = true,
-			in_rest = "", out_rest = "gar_graveyard_car",
-		}
-		table.insert(sj, t)
-		t = {section = "logic@gar_bandit_agr_restrictor_raid",
-			idle = 0,
-			prior = 5, state = {2},
-			online = true,
-			in_rest = "", out_rest = "gar_graveyard_car",
-		}
-		table.insert(sj, t)
-		t = {section = "logic@gar_bandit_agr_restrictor_raid",
-			idle = 0,
-			prior = 5, state = {2},
-			online = true,
-			in_rest = "", out_rest = "gar_graveyard_car",
-		}
-		table.insert(sj, t)
-		t = {section = "logic@gar_bandit_agr_restrictor_raid",
-			idle = 0,
-			prior = 5, state = {2},
-			online = true,
-			in_rest = "", out_rest = "gar_graveyard_car",
-		}
-		table.insert(sj, t)
+		for i = 1, 12 do
+			t = {section = "logic@gar_bandit_agr_sweep",
+				idle = 0,
+				prior = 5, state = {2},
+				online = true,
+				in_rest = "", out_rest = "gar_graveyard_car"
+			}
+			table.insert(sj, t)
+		end
+
+		-- sivol (D3): beaten (gar_bandits_killed), the survivors fall back to their camp fire
+		-- (kamp6 is skipped: its on_death is death@bandit_leader)
+		local kamps = { 1, 2, 3, 4, 5, 7, 8 }
+		for i = 1, 13 do
+			t = {section = "logic@gar_bandit_agr_kamp" .. tostring(kamps[(i - 1) % #kamps + 1]),
+				idle = 0,
+				prior = 5, state = {3},
+				in_rest = "", out_rest = ""
+			}
+			table.insert(sj, t)
+		end
 	end
 		
 		
@@ -1137,7 +1142,9 @@ function load_states(gname, type)
 	
 	if type=="gar_bandit_agr" then
 		return function(gulag)
-			if has_alife_info("gar_bandits_raid") and has_alife_info("gar_counter_fire") then
+			if has_alife_info("gar_bandits_killed") then
+				return 3	-- sivol (D3): survivors fall back to the camp
+			elseif has_alife_info("gar_bandits_raid") and has_alife_info("gar_counter_fire") then
 				return 2
 			elseif has_alife_info("gar_bandits_raid") and not has_alife_info("gar_counter_fire") then
 				return 1
@@ -1217,7 +1224,11 @@ function load_ltx(gname, type)
 end
 
 function checkStalker(npc_community, gulag_type, npc_rank, se_obj)
-	if gulag_type=="gar_hellcar_group" or gulag_type=="gar_angar" or gulag_type=="gar_dram" then
+	if gulag_type=="gar_hellcar_group" then
+		-- sivol (T10): the named members and Lapot, plus at most one other loner (the fifth seat is Lapot's)
+		return npc_community=="stalker" and sivol_gar_hellcar.hellcar_group_accepts(se_obj)
+	end
+	if gulag_type=="gar_angar" or gulag_type=="gar_dram" then
 		return npc_community=="stalker"
 	end
 	

@@ -435,6 +435,33 @@ function gulag_population_active_le(actor, npc, p)
 	return val <= p[2]
 end
 
+-- sivol (docs/HELLCAR_RAID_DESIGN.md D3): members alive and standing (not heavily or psy wounded), online or
+-- offline, whether or not they have reached a job yet; gulag_population_active_le skips those still walking
+-- to a job and the jobless. =gulag_alive_le(gulag_name:n)
+function gulag_alive_le(actor, npc, p)
+	local gulag = xr_gulag.get_gulag_by_name(p[1])
+	if gulag==nil then
+		return false
+	end
+	local val = 0
+	for k,v in pairs(gulag.Object) do
+		if v==true or (v:alive() and
+			not(xr_wounded.is_heavy_wounded_by_id(k) or
+				xr_wounded.is_psy_wounded_by_id(k)))
+		then
+			val = val + 1
+		end
+	end
+	return val <= p[2]
+end
+
+-- sivol (docs/HELLCAR_RAID_DESIGN.md round 11): Bes raid victory, raiders standing in gar_bandit_agr without the
+-- five camp guards (sivol_gar_hellcar.raiders_standing). =gar_raiders_le(3)
+function gar_raiders_le(actor, npc, p)
+	local n = sivol_gar_hellcar.raiders_standing()
+	return n ~= nil and n <= (tonumber(p[1]) or 3)
+end
+
 function gulag_casualities_ge(actor, npc, p)
 	return(p[1]~=nil and p[2]~=nil) and(xr_gulag.getCasualities(p[1]) >= p[2])
 end

@@ -56,6 +56,16 @@ state_lib.states.rout_panic = {
 }
 local FLEE_STATE = { novice = "rout_panic", experienced = "rout_panic", veteran = "rout_panic", master = "rout_panic" }
 local SHOUT = { novice = { "help", "story_reac_fear" }, experienced = { "story_reac_fear" }, veteran = { false }, master = { false } }
+-- S1 (docs/HELLCAR_RAID_DESIGN.md 3c): the engine's own panic cries in the NPC's voice
+-- (m_stalker.ltx sound_panic_human / sound_panic_monster). The engine plays them only from its panic combat
+-- action, which this scheme replaces. The sound player keeps a cry "playing" for clip + stop delay, so a call
+-- every kick gives one cry per clip + 6-10 s.
+local PANIC_STOP_MIN, PANIC_STOP_MAX = 6000, 10000
+local function panic_cry(npc, delay)
+    local e = npc:best_enemy()
+    local id = (e and IsMonster(e)) and stalker_ids.sound_panic_monster or stalker_ids.sound_panic_human
+    npc:play_sound(id, delay or 0, delay and math.floor(delay * 0.75) or 0, PANIC_STOP_MAX, PANIC_STOP_MIN)
+end
 -- schemes whose NPCs never rout (they follow somebody or are scripted travellers)
 local EXEMPT_SCHEMES = { companion = true, follower = true, karavan = true }
 
@@ -75,6 +85,76 @@ local function rlog(fmt, ...)
     if log_events then log2("[sivol_rout] " .. fmt, ...) end
 end
 
+-- ---------------------------------------------------------------------------
+-- scene profiles (docs/HELLCAR_RAID_DESIGN.md D4): config/misc/he_rout_scenes.ltx, one section per scripted
+-- scene, selected by the NPC's current smart while its "active" condlist yields true. A scene can forbid the
+-- rout (dest = none) or make it a short, visible break that stays near the fight (dest = away, legs, timeout).
+-- ---------------------------------------------------------------------------
+local scenes = nil        -- [smart name] = profile
+local SCENE_ARRIVE = 6    -- m: an away leg of a scene run counts as reached this close
+
+local function scene_num(ini, sect, key, def)
+    if ini:line_exist(sect, key) then return tonumber(ini:r_string(sect, key)) or def end
+    return def
+end
+
+local function load_scenes()
+    scenes = {}
+    local ini = ini_file("misc\\he_rout_scenes.ltx")
+    ini:iterate_sections(function(sect)
+        if not ini:line_exist(sect, "smart") then return end
+        local p = { name = sect }
+        p.smart = ini:r_string(sect, "smart")
+        p.active = xr_logic.parse_condlist(nil, sect, "active",
+            ini:line_exist(sect, "active") and ini:r_string(sect, "active") or "true")
+        p.dest = ini:line_exist(sect, "dest") and ini:r_string(sect, "dest") or "away"
+        if ini:line_exist(sect, "away_dist") then
+            local lo, hi = string.match(ini:r_string(sect, "away_dist"), "([%d%.]+),([%d%.]+)")
+            if lo and hi then p.away = { tonumber(lo), tonumber(hi) } end
+        end
+        p.legs = scene_num(ini, sect, "legs", nil)
+        p.timeout = scene_num(ini, sect, "timeout", nil)
+        p.max_engaged = scene_num(ini, sect, "max_engaged", nil)
+        p.shout_always = ini:line_exist(sect, "shout") and ini:r_string(sect, "shout") == "always"
+        scenes[p.smart] = p
+        rlog("scene %s: smart=%s dest=%s away=%s legs=%s timeout=%s max=%s shout_always=%s", sect, p.smart, p.dest,
+            p.away and string.format("%s-%s", p.away[1], p.away[2]) or "stock", tostring(p.legs), tostring(p.timeout),
+            tostring(p.max_engaged), tostring(p.shout_always))
+    end)
+end
+
+-- the active scene profile of this NPC, or nil
+function scene_of(npc)
+    if not scenes then load_scenes() end
+    local sim = alife()
+    local se = sim and sim:object(npc:id())
+    if not se then return nil end
+    local sid = se:smart_terrain_id()
+    if not sid or sid == BAD_OBJ_ID then return nil end
+    local smart = sim:object(sid)
+    local p = smart and scenes[smart:name()]
+    if not p then return nil end
+    if xr_logic.pick_section_from_condlist(db.actor, npc, p.active) ~= "true" then return nil end
+    return p
+end
+
+-- scene runs now going (regroup poses excluded)
+local function scene_running(name)
+    local n = 0
+    for id, s in pairs(state) do
+        if s.engaged and not s.post and s.scene == name then
+            -- a runner shot dead keeps his entry until net_destroy (the corpse stays online): not counted
+            local o = level.object_by_id(id)
+            if o and o:alive() then
+                n = n + 1
+            else
+                s.engaged, s.scene, s.scene_p = nil, nil, nil
+            end
+        end
+    end
+    return n
+end
+
 local function preset_on()
     return olr_cfg.on("tactics_rout")
 end
@@ -87,7 +167,8 @@ end
 function status(id)
     local s = state[id]
     if s and s.engaged then
-        return string.format("ROUT(%s %s%s)", tostring(s.kind), tostring(s.name), s.post and " regroup" or "")
+        return string.format("ROUT(%s %s%s%s)", tostring(s.kind), tostring(s.name), s.post and " regroup" or "",
+            s.scene and (" scene=" .. s.scene) or "")
     end
     if s and s.cool and s.cool > time_global() then
         return string.format("rout_cool=%.0fs", (s.cool - time_global()) / 1000)
@@ -109,6 +190,8 @@ function refusal(npc)
     if he_quest_target_lock.is_locked_id(id) then return "quest lock" end
     if npc:is_talking() then return "talking" end
     if xr_wounded.is_wounded(npc) then return "wounded" end
+    local p = scene_of(npc)
+    if p and p.dest == "none" then return "scene " .. p.name end
     return nil
 end
 
@@ -137,7 +220,8 @@ local function blocked_from(eye, vpos)
 end
 
 -- a vertex away from the enemy position, cover-first (see blocked_from), then the farthest
-local function away_vertex(npc, epos)
+-- (range: { min, max } metres, AWAY_DIST by default)
+local function away_vertex(npc, epos, range)
     local pos = npc:position()
     local dx, dz = pos.x - epos.x, pos.z - epos.z
     local d = math.sqrt(dx * dx + dz * dz)
@@ -145,7 +229,8 @@ local function away_vertex(npc, epos)
         local a = math.random() * 2 * math.pi
         dx, dz, d = math.cos(a), math.sin(a), 1
     end
-    local want = AWAY_DIST[1] + math.random() * (AWAY_DIST[2] - AWAY_DIST[1])
+    range = range or AWAY_DIST
+    local want = range[1] + math.random() * (range[2] - range[1])
     local base = math.atan2(dz, dx)
     -- the first leg prefers a vertex the enemy cannot see (a wall or a corner between us), then the farthest one
     local best, best_score = nil, -1
@@ -172,12 +257,24 @@ local function choose_dest(npc, s, epos, forced)
     local pos = npc:position()
     local here_e = pos:distance_to(epos)
     s.kind, s.name, s.lvid, s.dpos = "away", nil, nil, nil
+    local p = s.scene_p
+    if p and p.dest ~= "own" then
+        -- scene run: one short leg away from the enemy, never to a smart; the leg ends on a vertex he can reach
+        -- (a gulag out-restriction keeps him in the scene area)
+        s.lvid = away_vertex(npc, epos, p.away)
+        if not npc:accessible(s.lvid) then
+            local vtemp = vector()
+            s.lvid = npc:accessible_nearest(level.vertex_position(s.lvid), vtemp)
+        end
+        s.dpos = level.vertex_position(s.lvid)
+        return
+    end
     if se then
         local comm = se:community()
         if comm == "green" or comm == "nebo" then comm = "stalker" end
         local cur_id = se:smart_terrain_id()
         local cur = (cur_id and cur_id ~= BAD_OBJ_ID) and sim:object(cur_id) or nil
-        if home_scope(npc) then
+        if not p and home_scope(npc) then
             local name = olr_smart_index.pick_nearest_friendly(se, comm, pos, epos)
             if name then
                 local ok, why = olr_online_depart.rout_reassign(se, name)
@@ -222,11 +319,15 @@ local function begin(npc, s, why, forced)
     local enemy = enemy_of(npc)
     local epos = enemy and vector():set(enemy:position().x, enemy:position().y, enemy:position().z)
         or vector():set(db.actor:position().x, db.actor:position().y, db.actor:position().z)
+    local p = scene_of(npc)
+    s.scene_p = p
+    s.scene = p and p.name or nil
+    s.legs = 1
     choose_dest(npc, s, epos, forced)
     local dist = npc:position():distance_to(s.dpos)
     s.engaged = true
     s.t0 = now
-    s.timeout = (TIMEOUT_BASE + dist) * 1000
+    s.timeout = (p and p.timeout) and p.timeout * 1000 or (TIMEOUT_BASE + dist) * 1000
     s.epos = epos
     s.seen_t = now
     s.corner_t = nil
@@ -239,9 +340,9 @@ local function begin(npc, s, why, forced)
     sivol_tactics.mark_broken(npc)
     -- tell the friends who have not noticed the enemy yet
     if enemy then xrs_battle_ai.notify_friends(npc, enemy) end
-    rlog("%s break score=%.2f why=%s dest=%s(%s) dist=%.0f enemy=%s", npc:name(),
+    rlog("%s break score=%.2f why=%s dest=%s(%s) dist=%.0f enemy=%s%s", npc:name(),
         sivol_tactics.last_score[npc:id()] and sivol_tactics.last_score[npc:id()][1] or 0, tostring(why),
-        tostring(s.kind), tostring(s.name), dist, enemy and enemy:name() or "none")
+        tostring(s.kind), tostring(s.name), dist, enemy and enemy:name() or "none", p and (" scene=" .. p.name) or "")
     return true
 end
 
@@ -255,6 +356,7 @@ local function finish(npc, s, why)
     s.corner_t = nil
     s.post = nil
     s.walking = nil
+    s.scene, s.scene_p = nil, nil
     s.cool = now + ((why == "cornered") and CORNER_COOL or END_COOL)
 end
 
@@ -268,6 +370,12 @@ end
 local function end_reason(npc, s, now)
     if now >= s.t0 + s.timeout then return "timeout" end
     if s.dpos and s.kind ~= "away" and npc:position():distance_to(s.dpos) < ARRIVE_DIST then return "arrived" end
+    -- a scene run with a leg cap ends on its last away leg (then the regroup pose, then back to the job)
+    local p = s.scene_p
+    if p and p.legs and s.kind == "away" and s.dpos and (s.legs or 1) >= p.legs
+        and npc:position():distance_to(s.dpos) < SCENE_ARRIVE then
+        return "arrived"
+    end
     local e = enemy_of(npc)
     if e then
         local ep = e:position()
@@ -421,6 +529,14 @@ function evaluator_rout:evaluate()
         end
         return false
     end
+    local p = scene_of(npc)
+    if p and p.max_engaged and scene_running(p.name) >= p.max_engaged then
+        if not s.refused or now - s.refused > 10000 then
+            s.refused = now
+            rlog("%s would break (score=%.2f) but scene %s already has %d running", npc:name(), score, p.name, p.max_engaged)
+        end
+        return false
+    end
     return begin(npc, s, why, false)
 end
 
@@ -448,7 +564,11 @@ function action_rout:initialize()
         s.shouted = true
         local themes = SHOUT[s.rank]
         local theme = themes and themes[math.random(#themes)]
+        -- a scene with shout = always: the player hears every break (veterans and masters are silent by default)
+        if not theme and s.scene_p and s.scene_p.shout_always then theme = "story_reac_fear" end
         if theme and xr_sound and xr_sound.set_sound_play then xr_sound.set_sound_play(npc, theme) end
+        -- after a first line, let it finish before the cries start
+        panic_cry(npc, theme and 4000 or nil)
     end
 end
 
@@ -476,10 +596,14 @@ function action_rout:execute()
     end
     if now < s.kick then return end
     s.kick = now + KICK_MS
+    panic_cry(npc)
     if s.kind == "away" and s.epos then
-        if npc:position():distance_to(level.vertex_position(s.lvid)) < 6 then
-            s.lvid = away_vertex(npc, s.epos)
+        local p = s.scene_p
+        local capped = p and p.legs and (s.legs or 1) >= p.legs
+        if not capped and npc:position():distance_to(level.vertex_position(s.lvid)) < 6 then
+            s.lvid = away_vertex(npc, s.epos, p and p.away)
             s.dpos = level.vertex_position(s.lvid)
+            s.legs = (s.legs or 1) + 1
         end
     end
     if s.lvid then utils.send_to_nearest_accessible_vertex(npc, s.lvid) end

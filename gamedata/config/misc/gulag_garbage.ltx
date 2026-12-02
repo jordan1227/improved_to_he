@@ -742,8 +742,8 @@ soundgroup = gar_bandit_agr
 
 [logic@gar_bandit_agr_leader_raid]
 active = patrol@gar_bandit_agr_leader_raid
-on_hit = hit@bandits
-on_death = death@bandit_leader
+on_hit = hit@bandits_raid
+on_death = death@bandit_leader_raid
 combat_ignore = combat_ignore@bandit
 
 [patrol@gar_bandit_agr_leader_raid]
@@ -751,7 +751,7 @@ path_walk = raid_walk2
 path_look = raid_look2
 combat_ignore_cond = {=check_fighting(107:133:134:135:101:102:103) -gar_counter_fire -gar_open_fire}
 on_signal = start2 | %+gar_open_fire +gar_counter_fire%
-on_timer = 40000 | %+gar_open_fire +gar_counter_fire%
+on_timer = 120000 | %+gar_open_fire +gar_counter_fire%
 formation = around
 commander = true
 
@@ -767,10 +767,21 @@ on_info = {=killed_by_actor} %+gar_counter_fire +gar_open_fire%
 [death@bandit_leader]
 on_info = {=killed_by_actor} %+gar_counter_fire +gar_bandit_leader_dead +gar_open_fire%
 
+; sivol (docs/HELLCAR_RAID_DESIGN.md D8): on the raid patrol the followers ignore combat until gar_counter_fire,
+; which only the actor's hits and kills used to set; a loner's shot now starts the fight too
+[hit@bandits_raid]
+on_info = %+gar_counter_fire +gar_open_fire%
+
+[death@bandits_raid]
+on_info = %+gar_counter_fire +gar_open_fire%
+
+[death@bandit_leader_raid]
+on_info = {=killed_by_actor} %+gar_counter_fire +gar_bandit_leader_dead +gar_open_fire%, %+gar_counter_fire +gar_open_fire%
+
 [logic@gar_bandit_agr_follower1]
 active = patrol@gar_bandit_agr_follower1
-on_hit = hit@bandits
-on_death = death@bandits
+on_hit = hit@bandits_raid
+on_death = death@bandits_raid
 combat_ignore = combat_ignore@bandit
 
 [patrol@gar_bandit_agr_follower1]
@@ -782,8 +793,8 @@ formation = around
 
 [logic@gar_bandit_agr_leader_raid2]
 active = patrol@gar_bandit_agr_leader_raid2
-on_hit = hit@bandits
-on_death = death@bandits
+on_hit = hit@bandits_raid
+on_death = death@bandits_raid
 combat_ignore = combat_ignore@bandit
 
 [patrol@gar_bandit_agr_leader_raid2]
@@ -797,8 +808,8 @@ commander = true
 
 [logic@gar_bandit_agr_follower2]
 active = patrol@gar_bandit_agr_follower2
-on_hit = hit@bandits
-on_death = death@bandits
+on_hit = hit@bandits_raid
+on_death = death@bandits_raid
 combat_ignore = combat_ignore@bandit
 
 
@@ -817,6 +828,21 @@ on_death = death@bandit_leader
 [walker@gar_bandit_agr_restrictor_raid]
 path_walk = search
 def_state_moving = patrol
+
+; sivol (docs/HELLCAR_RAID_DESIGN.md D2): the fight, all 13 sweep the vehicle graveyard
+; (gar_bandit_agr_sweep is in config/waypoints.ltx; the gulag job keeps them inside gar_graveyard_car)
+[logic@gar_bandit_agr_sweep_leader]
+active = walker@gar_bandit_agr_sweep
+on_hit = hit@bandits
+on_death = death@bandit_leader
+
+[logic@gar_bandit_agr_sweep]
+active = walker@gar_bandit_agr_sweep
+on_hit = hit@bandits
+on_death = death@bandits
+
+[walker@gar_bandit_agr_sweep]
+path_walk = sweep
 
 ;-------------------------------------------------------------------------------------------------
 ;-- GARBAGE STALKERS (Hellcar group)
@@ -953,7 +979,7 @@ path_look = hellcar_look2
 meet = meet@friend
 danger = danger_condition@hellcar_group
 on_info = {+gar_hellcar_thanks} kamp@gar_hellcar_group_rest3
-on_timer = 250000| %+gar_hellcar_thanks% kamp@gar_hellcar_group_rest3
+on_timer = 250000| kamp@gar_hellcar_group_rest3
 def_state_moving1 = walk
 def_state_moving2 = walk
 def_state_moving3 = walk
@@ -1049,6 +1075,31 @@ on_info = %+gar_hellcar_death +gar_alarm +gar_open_fire%
 
 [death@hellcar_group]
 on_info = %+gar_alarm +gar_open_fire%
+
+; sivol (T10): Filka Lapot on loan for the raid night (docs/HELLCAR_RAID_DESIGN.md 3c)
+[logic@gar_hellcar_group_lapot_rest]
+active = kamp@gar_hellcar_group_lapot_rest
+on_hit = hit@hellcar_group
+on_death = death@hellcar_group
+
+[kamp@gar_hellcar_group_lapot_rest]
+center_point = kamp_point
+path_walk = kamp_point_task
+meet = meet@neutral
+danger = danger_condition@hellcar_group
+soundgroup = gar_hellcar
+
+[logic@gar_hellcar_group_lapot_fight]
+active = walker@gar_hellcar_group_lapot_fight
+on_hit = hit@hellcar_group
+on_death = death@hellcar_group
+combat_ignore = combat_ignore@hellcar
+
+[walker@gar_hellcar_group_lapot_fight]
+path_walk = walk2
+path_look = look2
+combat_ignore_cond = {-gar_open_fire}
+danger = danger_condition@hellcar_group
 
 [wounded@ignore_hellcar]
 hp_state        = 0|wounded_heavy@help_heavy

@@ -1,0 +1,651 @@
+-- sivol_gar_hellcar.script
+-- Bes junkyard raid (Garbage, gulags gar_bandit_agr and gar_hellcar_group), docs/HELLCAR_RAID_DESIGN.md.
+-- Console:
+--   fl sivol_gar_hellcar.dump()          quest infos, schedule, gulag states, one line per member, victory counts
+--   fl sivol_gar_hellcar.check_paths()   which bandit path points lie inside gar_graveyard_car
+--   fl sivol_gar_hellcar.raid_now()      test: start the raid now (needs the Bes talk, gar_start_quest)
+--   fl sivol_gar_hellcar.skip_to(65)     test: jump the clock to 65 min before tonight's raid and arm the schedule
+--                                        (61 = just before the evening talk, 35 = before the tip, 12 = before spawn)
+--   fl sivol_gar_hellcar.tip_now()       test: send Bes's PDA tip now, no conditions
+-- D9 (on_npc_before_hit): Bes is in xr_motivator.reinforced_npcs, which cuts every hit not from the player to
+-- 0.1 before this signal runs. During the raid that made him nearly unkillable next to his two friends; from
+-- hellcar_raid_start until gar_bandits_killed his non-player hits are scaled back up by RAID_K (0.1 -> 0.3).
+-- Anomaly and source-less hits stay ignored (the motivator sets ignore_hit for them).
+--   g_loadstring sivol_gar_hellcar.RAID_K = 3
+-- T5-T8 (doc 3c): the raid time R is a seeded slot (21 or 22 o'clock) plus a seeded minute (10-30).
+--   R - 60 min  gar_hellcar_evening (Bes's "will you fight yourself?" talk opens)
+--   R - 30 min  Bes PDA tip (accepted, PDA working, Bes alive)
+--   R - 8 min   hellcar_raid_start_soon (bandits spawn, Bes's men take positions)
+--   R           sak.add_hellcar_raid()
+--   The slot is rolled on the first Garbage visit, when the bandit note goes into their supply box.
+-- T10 (doc 3c): Filka Lapot (gar_wounded_bandit, story id 109) on loan to Bes's group for the raid night.
+--   He sets off 2 game minutes after agreeing (at once in the last hour). While on loan non-player hits on
+--   him are scaled by LAPOT_K (he is not in xr_motivator.reinforced_npcs; OLR only cuts mutant damage). Online he walks there himself:
+--   the stalker's alife planner (stalker_property_evaluators.cpp SmartTerrainTask) picks the new smart.
+-- T11 (doc 3c): the player can hand the bandit note to Bes (Bes's 201/271/151 menus); Bes is then
+--   forewarned and his raid-night factor is RAID_K_WARNED instead of RAID_K.
+
+RAID_K = 3.0
+LAPOT_K = 0.4 -- T10: non-player hits on Lapot while on loan (agreed, not yet sent home)
+RAID_K_WARNED = 2.0 -- T11: Bes read the bandits' note and took cover in time (0.1 -> 0.2 instead of 0.3)
+local BES_NAME, BES_PROFILE = "gar_hellcar", "gar_bes"
+
+local BANDITS = "gar_bandit_agr"
+local HELLCAR = "gar_hellcar_group"
+local ZONE = "gar_graveyard_car"
+local INFOS = {
+    "gar_start_quest", "hellcar_today", "gar_hellcar_help", "gar_hellcar_reject", "gar_hellcar_evening",
+    "hellcar_raid_start_soon", "hellcar_raid_start", "gar_bandits_raid", "gar_open_fire", "gar_counter_fire",
+    "gar_bandit_leader_dead", "gar_bandits_killed", "gar_hellcar_victory", "gar_hellcar_thanks",
+    "gar_hellcar_dialog_end", "gar_hellcar_death", "gar_hellcar_bonus", "gar_hellcar_note_placed",
+    "gar_lapot_hellcar_yes", "gar_lapot_hellcar_bes", "gar_lapot_hellcar_done", "gar_lapot_hellcar_after",
+    "gar_hellcar_note_given", "gar_lapot_hellcar_camp", "gar_lapot_hellcar_fell", "gar_lapot_hellcar_noshow",
+}
+
+local function say(fmt, ...)
+    log2("[hellcar] " .. fmt, ...)
+end
+
+local function zone_obj()
+    local sim = alife()
+    local se = sim and sim:object(ZONE)
+    return se and level.object_by_id(se.id), se
+end
+
+local function flag(b)
+    return b and "1" or "0"
+end
+
+local function give(info)
+    if db.actor and not has_alife_info(info) then db.actor:give_info_portion(info) end
+end
+
+-- ---------------------------------------------------------------------------
+-- Raid time (T6): seeded, stored once so the note and the raid always agree
+-- ---------------------------------------------------------------------------
+local SLOT_KEY, MINUTE_KEY = "sivol.hellcar_slot", "sivol.hellcar_minute"
+local T_EVE, T_TIP, T_SOON, T_RAID = "hellcar_eve", "hellcar_tip", "hellcar_soon", "hellcar_raid"
+local LAPOT_HOME_TIMER = "hellcar_lapot_home"
+local LAPOT_JOIN_TIMER = "hellcar_lapot_join"
+local LAPOT_SETOFF_MIN = 2 -- game minutes before he sets off (user: 20 was too long); none within the last hour
+local join_pending = false -- Lapot agreed, move him on the first frame the talk window is closed (no save in between)
+
+function raid_slot()
+    local v = get_value(SLOT_KEY)
+    if not v then
+        v = sivol_seeded_rng.new("gar_hellcar_raid_slot"):int(21, 22)
+        set_value(SLOT_KEY, v)
+    end
+    return v
+end
+
+function raid_minute()
+    local v = get_value(MINUTE_KEY)
+    if not v then
+        v = sivol_seeded_rng.new("gar_hellcar_raid_minute"):int(10, 30)
+        set_value(MINUTE_KEY, v)
+    end
+    return v
+end
+
+-- R as minutes after 00:00 of the raid evening
+local function raid_time()
+    return raid_slot() * 60 + raid_minute()
+end
+
+local function now_minutes()
+    local m = level.get_time_hours() * 60 + level.get_time_minutes()
+    -- after midnight the night still belongs to the evening before
+    if m < 12 * 60 then m = m + 1440 end
+    return m
+end
+
+local function arm(name, delay, func)
+    timers.start_timer(name, 0, 0, delay, "sivol_gar_hellcar." .. func .. "()")
+end
+
+-- called by sak.hellcar_attack at time_evening and time_night of the raid day (gar_start_quest, hellcar_today)
+function schedule(phase)
+    if has_alife_info("hellcar_raid_start_soon") or has_alife_info("hellcar_raid_start") then return end
+    if timers.check_timer(T_SOON) or timers.check_timer(T_RAID) then return end
+    local d = raid_time() - now_minutes()
+    say("schedule (%s): raid at %02d:%02d, in %d min", tostring(phase), raid_slot(), raid_minute(), d)
+    if d - 60 > 0 then arm(T_EVE, d - 60, "fire_evening") else fire_evening() end
+    if d - 30 > 0 then arm(T_TIP, d - 30, "fire_tip") end
+    if d - 8 > 0 then
+        arm(T_SOON, d - 8, "fire_soon")
+        arm(T_RAID, d, "fire_raid")
+    else
+        fire_soon()
+        arm(T_RAID, math.max(d, 8), "fire_raid")
+    end
+end
+
+function fire_evening()
+    if has_alife_info("hellcar_raid_start") then return end
+    give("gar_hellcar_evening")
+end
+
+local function bes_alive()
+    local se = alife():story_object(story_ids.gar_hellcar)
+    return se ~= nil and se:alive()
+end
+
+function fire_tip()
+    if not has_alife_info("gar_hellcar_help") or has_alife_info("gar_hellcar_reject")
+        or has_alife_info("hellcar_raid_start") then return end
+    if not he_pda_access.own_pda_working() then
+        say("tip skipped: no working PDA")
+        return
+    end
+    if not bes_alive() then return end
+    -- a time skip (sleep, a late load) can fire it after the moment has passed; a stale "soon" reads wrong
+    if now_minutes() > raid_time() - 20 then
+        say("tip skipped: stale (%d min to the raid)", raid_time() - now_minutes())
+        return
+    end
+    sak.send_tip(game.translate_string("gar_hellcar_tip_text"), game.translate_string("gar_hellcar_tip_header"),
+        0, 15, "stalker", "news", "gray")
+    say("tip sent")
+end
+
+function fire_soon()
+    if has_alife_info("hellcar_raid_start") then return end
+    give("gar_hellcar_evening")
+    give("hellcar_raid_start_soon")
+    say("raid soon: bandits spawn")
+end
+
+function fire_raid()
+    if has_alife_info("hellcar_raid_start") then return end
+    sak.add_hellcar_raid()
+    say("raid started on %s", level.name())
+end
+
+-- ---------------------------------------------------------------------------
+-- T7: the careless bandit's note, first Garbage visit
+-- ---------------------------------------------------------------------------
+local NOTE_BOX_SID = 2007 -- gar_inventory_box_0002, the bandit camp supply box
+local next_check = 0
+
+local function place_note()
+    give("gar_hellcar_note_placed")
+    if has_alife_info("hellcar_raid_start") or has_alife_info("gar_hellcar_death") then
+        say("note skipped: the raid already happened")
+        return
+    end
+    local box = alife():story_object(NOTE_BOX_SID)
+    if not box then
+        say("note skipped: box sid %d not found", NOTE_BOX_SID)
+        return
+    end
+    local sect = "gar_bandit_raid_note_" .. tostring(raid_slot())
+    alife():create(sect, box.position, box.m_level_vertex_id, box.m_game_vertex_id, box.id)
+    kotovod.add_box_protection(box:name())
+    say("note %s placed in %s (raid at %02d:%02d)", sect, box:name(), raid_slot(), raid_minute())
+end
+
+local function on_update()
+    if join_pending and not db.actor:is_talking() then
+        lapot_join_now()
+    end
+    local now = time_global()
+    if now < next_check then return end
+    next_check = now + 2000
+    if not has_alife_info("gar_hellcar_note_placed") and level.name() == "l02_garbage" then
+        place_note()
+    end
+    -- old saves that were inside the old 21:00-21:08 window: soon without the evening info hides Bes's 250/270
+    if has_alife_info("hellcar_raid_start_soon") and not has_alife_info("gar_hellcar_evening")
+        and not has_alife_info("hellcar_raid_start") then
+        give("gar_hellcar_evening")
+    end
+    lapot_watch()
+end
+
+-- ---------------------------------------------------------------------------
+-- T11: the note handed to Bes
+-- ---------------------------------------------------------------------------
+local NOTE_SECTS = { "gar_bandit_raid_note_21", "gar_bandit_raid_note_22" }
+
+local function carried_note()
+    for _, sect in ipairs(NOTE_SECTS) do
+        if db.actor:object(sect) then return sect end
+    end
+    return nil
+end
+
+-- dialog preconditions
+function note_ready()
+    return carried_note() ~= nil and not has_alife_info("gar_hellcar_note_given")
+        and not has_alife_info("hellcar_raid_start")
+end
+
+-- Bes reads the hour; the note carries the seeded slot, the raid is 10-30 min after it
+function note_hour_21()
+    return raid_slot() == 21
+end
+
+function note_hour_22()
+    return raid_slot() ~= 21
+end
+
+-- dialog action on the player's phrase: the note goes to Bes
+function give_note(first_speaker, second_speaker)
+    local npc = first_speaker
+    if npc:id() == db.actor:id() then npc = second_speaker end
+    local sect = carried_note()
+    if sect then dialogs.relocate_item_section(npc, sect, "out") end
+    give("gar_hellcar_note_given")
+    say("note %s handed to Bes: forewarned, raid factor x%.1f", tostring(sect), RAID_K_WARNED)
+end
+
+-- ---------------------------------------------------------------------------
+-- T10: Filka Lapot on loan
+-- ---------------------------------------------------------------------------
+local LAPOT_SID = 109
+local LAPOT_NAME = "gar_wounded_bandit"
+local GROUP_NAMED = { gar_hellcar = true, gar_hellcar_group_1 = true, gar_hellcar_group_2 = true }
+
+local function lapot()
+    local se = alife():story_object(LAPOT_SID)
+    if se and se:alive() then return se end
+    return nil
+end
+
+-- dialog preconditions (first_speaker, second_speaker)
+-- val_robs_start_dialog options (sak_dalogs_agr_dv.xml 10290/10295/10297): the talker is Lapot
+function is_lapot(t1, t2)
+    local npc = t1
+    if npc:id() == db.actor:id() then npc = t2 end
+    return npc:name() == LAPOT_NAME
+end
+
+-- Garbage ask (gar_lapot_hellcar_dialog): Orekh's errand comes first. While Orekh's job is open
+-- (gar_dm_bandits_start) and the player has not yet asked Lapot about Diman (kozel_dialog 200, which ends in
+-- 1have or failed), the Bes topic stays hidden. The Dark Valley ask has no such gate: kozel_dialog is not
+-- reachable there.
+function lapot_shotgun_settled()
+    return not has_alife_info("gar_dm_bandits_start") or has_alife_info("gar_dm_bandits_1have")
+        or has_alife_info("gar_dm_bandits_failed") or has_alife_info("gar_dm_bandits_done")
+end
+
+function lapot_news()
+    return has_alife_info("gar_lapot_hellcar_yes") and not has_alife_info("gar_lapot_hellcar_bes")
+        and has_alife_info("gar_hellcar_help") and not has_alife_info("gar_hellcar_reject")
+        and not has_alife_info("hellcar_raid_start") and lapot() ~= nil
+end
+
+function lapot_no_news()
+    return not lapot_news()
+end
+
+-- T9: Disel's phrase 200 (normal menu) yields while his Bes thanks (300 or the haggler 310) is pending;
+-- the engine picks a random one among blank routing phrases, so without this the thanks showed by chance
+function disel_no_bes_news()
+    return not (has_alife_info("bar_generator") and has_alife_info("gar_hellcar_thanks")
+        and not has_alife_info("bar_stalker_disel_thanks"))
+end
+
+-- Reassign his smart. The brain kick is for an OFFLINE Lapot only: on an online object brain():update(true)
+-- moves the server entity, alife then switches him offline and destroys the client object. During a talk that
+-- left UITalkWnd with a dead partner (FATAL in UpdateCameraDirection, 02.12.26 18:51). Online he keeps his
+-- spot until the player walks away, then the offline brain takes him to the new smart.
+local function rebind(se, smart)
+    smart_terrain.unregister_npc(se)
+    xrs_utils.set_smart_terrain(se, smart)
+    if not se.online and se.brain then
+        se:brain():can_choose_alife_tasks(true)
+        se:brain():update(true)
+    end
+end
+
+-- dialog action: he agreed. He sets off LAPOT_SETOFF_MIN game minutes later (at once in the raid's last
+-- hour); the move itself always waits for a closed talk window (on_update), so nothing touches a talk
+-- partner mid-dialog.
+function lapot_join()
+    if has_alife_info("gar_hellcar_evening") then
+        join_pending = true
+        say("lapot agreed, sets off after the talk (raid within the hour)")
+    else
+        timers.start_timer(LAPOT_JOIN_TIMER, 0, 0, LAPOT_SETOFF_MIN, "sivol_gar_hellcar.lapot_join_due()")
+        say("lapot agreed, sets off in %d game min", LAPOT_SETOFF_MIN)
+    end
+end
+
+-- timer: the set-off time came. Moves at once unless a talk is open (then on the window close); the flag
+-- is not saved, so it is only used while a talk is open and no save can fall between.
+function lapot_join_due()
+    if db.actor and not db.actor:is_talking() then
+        lapot_join_now()
+    else
+        join_pending = true
+    end
+end
+
+function lapot_join_now()
+    join_pending = false
+    if has_alife_info("hellcar_raid_start") or has_alife_info("gar_lapot_hellcar_done") then return end
+    local se = lapot()
+    if not se then return end
+    rebind(se, HELLCAR)
+    say("lapot joins %s (was at %s, online=%s)", HELLCAR, level.name(), tostring(se.online))
+end
+
+-- Round 12: his death while on loan, for Bes's thanks talk (3013-3016). fell = died on loan; noshow = also
+-- before the raid began (on the way or at the camp), so Bes says he never lived to see the fight.
+local function lapot_mark_fell()
+    if has_alife_info("gar_lapot_hellcar_fell") then return end
+    if not has_alife_info("hellcar_raid_start") then give("gar_lapot_hellcar_noshow") end
+    give("gar_lapot_hellcar_fell")
+    say("lapot fell on loan (before the raid: %s)", flag(has_alife_info("gar_lapot_hellcar_noshow")))
+end
+
+-- on_update, every 2 s: only while he is on loan and not yet marked
+function lapot_watch()
+    if not has_alife_info("gar_lapot_hellcar_yes") or has_alife_info("gar_lapot_hellcar_done")
+        or has_alife_info("gar_lapot_hellcar_fell") then return end
+    if not lapot() then lapot_mark_fell() end
+end
+
+-- dialog preconditions for Bes's thanks talk
+function lapot_fell_raid()
+    return has_alife_info("gar_lapot_hellcar_fell") and not has_alife_info("gar_lapot_hellcar_noshow")
+end
+
+-- the no-show line needs Bes to have been told he was coming (653)
+function lapot_fell_noshow()
+    return has_alife_info("gar_lapot_hellcar_noshow") and has_alife_info("gar_lapot_hellcar_bes")
+end
+
+function lapot_fell_known()
+    return lapot_fell_raid() or lapot_fell_noshow()
+end
+
+function lapot_fell_unknown()
+    return not lapot_fell_known()
+end
+
+-- camp chat (gar_lapot_hellcar_camp): he is a member of Bes's group right now
+function lapot_at_camp(t1, t2)
+    local npc = t1
+    if npc:id() == db.actor:id() then npc = t2 end
+    local g = xr_gulag.get_gulag_by_name(HELLCAR)
+    return g ~= nil and g.Object[npc:id()] ~= nil
+end
+
+-- after-victory talk: on Garbage the camp version (gar_lapot_hellcar_camp_win), elsewhere the later one
+-- (gar_lapot_hellcar_after_win), so both never show at once
+function lapot_on_garbage()
+    return level.name() == "l02_garbage"
+end
+
+function lapot_off_garbage()
+    return level.name() ~= "l02_garbage"
+end
+
+-- back to Dark Valley after the raid night (or Bes's death)
+function lapot_release()
+    if not has_alife_info("gar_lapot_hellcar_yes") or has_alife_info("gar_lapot_hellcar_done") then return end
+    local se = lapot()
+    if not se then lapot_mark_fell() end
+    give("gar_lapot_hellcar_done")
+    if not se then
+        say("lapot release: he is dead")
+        return
+    end
+    rebind(se, "val_rob")
+    say("lapot released to val_rob")
+end
+
+local function on_info(npc, info)
+    if info == "gar_hellcar_dialog_end" or info == "gar_hellcar_death" then
+        lapot_release()
+    elseif info == "gar_bandits_killed" and has_alife_info("gar_lapot_hellcar_yes") then
+        -- fallback when the player never comes back for Bes's last talk
+        timers.start_timer(LAPOT_HOME_TIMER, 1, 0, 0, "sivol_gar_hellcar.lapot_release()")
+    end
+end
+
+-- gulag_garbage.checkStalker for gar_hellcar_group: the named members and Lapot always, any other loner only
+-- while the group has no other stranger (so the fifth seat stays Lapot's)
+function hellcar_group_accepts(se_obj)
+    -- nil is OLR's community probe (olr_faction_policy raw_accepts/native_accepts): the group takes stalkers
+    if not se_obj then return true end
+    local name = se_obj:name()
+    if GROUP_NAMED[name] or name == LAPOT_NAME then return true end
+    local g = xr_gulag.get_gulag_by_name(HELLCAR)
+    if not g then return true end
+    for id, _ in pairs(g.Object) do
+        if id ~= se_obj.id then
+            local o = alife():object(id)
+            local n = o and o:name()
+            if n and not GROUP_NAMED[n] and n ~= LAPOT_NAME then return false end
+        end
+    end
+    return true
+end
+
+-- ---------------------------------------------------------------------------
+-- Victory count (xr_conditions.gar_raiders_le, restrictor gar_actor_scenu_sorval)
+-- ---------------------------------------------------------------------------
+-- Raiders alive and standing (not heavily or psy wounded, online or offline). The five camp guards
+-- (gar_bandit_agr_1..5 on logic@gar_bandit_agr_camperN, out_rest gar_bandits_camp_rest, states 0-2) stay home
+-- during the raid and are left out; the round-1 count (<=3 over all members) counted them, so a raid where
+-- the player never went to their camp could not be won (round 11, log 02.12.26 19:36).
+local GUARD_JOB = "logic@gar_bandit_agr_camper"
+
+function raiders_standing()
+    local g = xr_gulag.get_gulag_by_name(BANDITS)
+    if not g then return nil end
+    local n = 0
+    for id, v in pairs(g.Object) do
+        local job = g:getJob(id)
+        local guard = job and job.section and string.find(job.section, GUARD_JOB, 1, true) == 1
+        if not guard and (v == true or v:alive())
+            and not (xr_wounded.is_heavy_wounded_by_id(id) or xr_wounded.is_psy_wounded_by_id(id)) then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- ---------------------------------------------------------------------------
+-- Debug
+-- ---------------------------------------------------------------------------
+local function dump_gulag(name)
+    local g = xr_gulag.get_gulag_by_name(name)
+    if not g then
+        say("gulag %s: not loaded (smart offline or condition false)", name)
+        return nil
+    end
+    say("gulag %s: state=%s population=%s comed=%s casualties=%s", name, tostring(g.state), tostring(g.population),
+        tostring(g.population_comed), tostring(g.casualities))
+    return g
+end
+
+local function dump_members(g, count)
+    local _, zse = zone_obj()
+    local zpos = zse and zse.position
+    local old_n, new_n = 0, 0
+    for id, v in pairs(g.Object) do
+        local se = alife():object(id)
+        local name = se and se:name() or tostring(id)
+        local job = g:getJob(id)
+        local begun = g.Object_begin_job[id] == true
+        local obj = (v ~= true) and v or nil
+        local alive = v == true or obj:alive()
+        local heavy = xr_wounded.is_heavy_wounded_by_id(id) or xr_wounded.is_psy_wounded_by_id(id)
+        if alive and not heavy then
+            new_n = new_n + 1
+            if begun then old_n = old_n + 1 end
+        end
+        local st = db.storage[id]
+        local pos = obj and obj:position() or (se and se.position)
+        local dist = (pos and zpos) and string.format("%.0f", pos:distance_to(zpos)) or "-"
+        say("  %s id=%d online=%s alive=%s heavy=%s job=%s begun=%s active=%s zone_dist=%s out=%s hp=%s %s",
+            name, id, flag(obj ~= nil), flag(alive), flag(heavy), job and job.section or "NONE", flag(begun),
+            tostring(st and st.active_section), dist, obj and tostring(obj:out_restrictions()) or "-",
+            obj and string.format("%.2f", obj.health) or "-", obj and sivol_rout.status(id) or "")
+    end
+    if count then
+        say("victory count: raiders standing (camp guards excluded, victory at <=3) = %s; all standing = %d",
+            tostring(raiders_standing()), new_n)
+    end
+end
+
+function dump()
+    local on = {}
+    for _, i in ipairs(INFOS) do
+        if has_alife_info(i) then table.insert(on, i) end
+    end
+    say("infos: %s", #on > 0 and table.concat(on, ",") or "none")
+    say("raid time: %02d:%02d (slot stored=%s); timers eve=%s tip=%s soon=%s raid=%s lapot_home=%s",
+        raid_slot(), raid_minute(), tostring(get_value(SLOT_KEY) ~= nil), flag(timers.check_timer(T_EVE)),
+        flag(timers.check_timer(T_TIP)), flag(timers.check_timer(T_SOON)), flag(timers.check_timer(T_RAID)),
+        flag(timers.check_timer(LAPOT_HOME_TIMER)))
+    local box = alife():story_object(NOTE_BOX_SID)
+    if box then
+        local items = {}
+        for i = 1, 65534 do
+            local o = alife():object(i)
+            if o and o.parent_id == box.id then table.insert(items, o:section_name()) end
+        end
+        say("note box %s: %s", box:name(), #items > 0 and table.concat(items, ",") or "empty")
+    end
+    local lp = alife():story_object(LAPOT_SID)
+    if lp then
+        local sid = lp:smart_terrain_id()
+        local sm = sid ~= 65535 and alife():object(sid)
+        local lv = game_graph():valid_vertex_id(lp.m_game_vertex_id)
+            and alife():level_name(game_graph():vertex(lp.m_game_vertex_id):level_id()) or "?"
+        say("lapot: alive=%s level=%s smart=%s", flag(lp:alive()), tostring(lv), sm and sm:name() or "none")
+    else
+        say("lapot: no object")
+    end
+    local h = dump_gulag(HELLCAR)
+    if h then dump_members(h, false) end
+    local g = dump_gulag(BANDITS)
+    if g then dump_members(g, true) end
+end
+
+function check_paths()
+    local r = zone_obj()
+    if not r then
+        say("check_paths: %s is not online (be on Garbage)", ZONE)
+        return
+    end
+    for _, p in ipairs({ "gar_bandit_agr_search", "gar_bandit_agr_raid_walk2", "gar_bandit_agr_sweep",
+        "gar_hellcar_group_camper4_walk", "gar_hellcar_group_walk2" }) do
+        if level.patrol_path_exists(p) then
+            local pt = patrol(p)
+            local marks = {}
+            for i = 0, pt:count() - 1 do
+                marks[#marks + 1] = r:inside(pt:point(i)) and "X" or "."
+            end
+            say("check_paths %s: %s (X = inside %s)", p, table.concat(marks), ZONE)
+        else
+            say("check_paths %s: no such path", p)
+        end
+    end
+end
+
+function raid_now()
+    if level.name() ~= "l02_garbage" then
+        say("raid_now: be on Garbage")
+        return
+    end
+    if not has_alife_info("gar_start_quest") then
+        say("raid_now: talk to Bes first (gar_start_quest)")
+        return
+    end
+    if has_alife_info("hellcar_raid_start") then
+        say("raid_now: the raid already started")
+        return
+    end
+    if not has_alife_info("gar_hellcar_help") then
+        say("raid_now: warning, gar_hellcar_help is not set (no victory, no reward)")
+    end
+    timers.stop_timer(T_EVE)
+    timers.stop_timer(T_TIP)
+    timers.stop_timer(T_SOON)
+    timers.stop_timer(T_RAID)
+    fire_soon()
+    say("raid_now: the raid starts in 10 s")
+    dsh.timeout(10000, function()
+        if not has_alife_info("hellcar_raid_start") then
+            sak.add_hellcar_raid()
+            say("raid_now: raid started")
+        end
+    end)
+end
+
+-- jump the game clock forward to `before` minutes ahead of tonight's raid, then arm the schedule
+function skip_to(before)
+    before = tonumber(before) or 65
+    if not has_alife_info("gar_start_quest") then
+        say("skip_to: talk to Bes first (gar_start_quest)")
+        return
+    end
+    if has_alife_info("hellcar_raid_start_soon") or has_alife_info("hellcar_raid_start") then
+        say("skip_to: the raid is already under way")
+        return
+    end
+    if not has_alife_info("hellcar_today") then
+        give("hellcar_today")
+        say("skip_to: hellcar_today forced (normally given at the next morning)")
+    end
+    local cur = level.get_time_hours() * 60 + level.get_time_minutes()
+    local target = raid_time() - before
+    if cur > target then
+        say("skip_to: it is %02d:%02d, already past R-%d (raid at %02d:%02d); use raid_now()",
+            level.get_time_hours(), level.get_time_minutes(), before, raid_slot(), raid_minute())
+        return
+    end
+    if target > cur then level.advance_game_time((target - cur) * 60 * 1000) end
+    say("skip_to: now %02d:%02d, raid at %02d:%02d", level.get_time_hours(), level.get_time_minutes(),
+        raid_slot(), raid_minute())
+    schedule("skip_to")
+end
+
+-- send Bes's tip now, ignoring the help/PDA/stale conditions (text and sound check)
+function tip_now()
+    sak.send_tip(game.translate_string("gar_hellcar_tip_text"), game.translate_string("gar_hellcar_tip_header"),
+        0, 15, "stalker", "news", "gray")
+    say("tip_now: sent")
+end
+
+-- ---------------------------------------------------------------------------
+-- D9: Bes takes 0.3 instead of 0.1 of non-player hits while the raid runs
+-- ---------------------------------------------------------------------------
+local raid_logged = false
+
+function on_npc_before_hit(npc, hit_data)
+    if not (npc and hit_data) or hit_data.ignore_hit then return end
+    if npc:name() == LAPOT_NAME then
+        if not has_alife_info("gar_lapot_hellcar_yes") or has_alife_info("gar_lapot_hellcar_done") then return end
+        local by = hit_data.who
+        if not by and hit_data.who_id then by = level.object_by_id(hit_data.who_id) end
+        if by and by:id() == db.actor:id() then return end
+        hit_data.power = (hit_data.power or 0) * LAPOT_K
+        return
+    end
+    if npc:name() ~= BES_NAME and npc:profile_name() ~= BES_PROFILE then return end
+    if not has_alife_info("hellcar_raid_start") or has_alife_info("gar_bandits_killed") then return end
+    local who = hit_data.who
+    if not who and hit_data.who_id then who = level.object_by_id(hit_data.who_id) end
+    if not who or who:id() == db.actor:id() then return end
+    local k = has_alife_info("gar_hellcar_note_given") and RAID_K_WARNED or RAID_K
+    if k == 1 then return end
+    hit_data.power = (hit_data.power or 0) * k
+    if not raid_logged then
+        raid_logged = true
+        say("Bes hit by %s during the raid: non-player damage x%.1f (motivator 0.1 -> %.2f)", who:name(), k, 0.1 * k)
+    end
+end
+
+function attach(sm)
+    sm:subscribe({ signal = "on_npc_before_hit", fun = this.on_npc_before_hit })
+    sm:subscribe({ signal = "on_update", fun = on_update })
+    sm:subscribe({ signal = "on_info_2", fun = on_info })
+end
