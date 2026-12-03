@@ -1041,6 +1041,20 @@ end
 -- PROCESS MONSTER LOOT (INTEGRATION)
 -- =========================================================
 
+-- sivol 2026-12-03 (docs/CORPSE_LIFETIME_DESIGN.md 5): a part ages on the body as it would in the bag, from the death
+-- (nlc_corpse_clock). BODY_AGE_FACTOR > 1 spoils it faster on an open body. No death record = no age, as before.
+local BODY_AGE_FACTOR = 1.0
+local BODY_AGE_FLOOR = 0.05
+local BODY_AGE_TIP = 0.1 -- condition lost to age above which the player is told
+local function corpse_age_spoil( monster, part_section, cond )
+    local h = nlc_corpse_clock.age_hours( monster:id(), monster:section() )
+    if not h then return cond, 0 end
+    local steps = math.floor( h * BODY_AGE_FACTOR )
+    if steps <= 0 then return cond, 0 end
+    local aged = math.max( parts_decay.decay_condition( part_section, cond, steps ), math.min( cond, BODY_AGE_FLOOR ) )
+    return aged, cond - aged
+end
+
 function process_monster_loot( monster, mutant_items, additional_items, token )
     if not is_harvest_active(token) then return end
 
@@ -1073,6 +1087,8 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
         mut_cond = math.max( mut_cond * ( 1 - decrease_percentage), 0.1 )
     end
     mut_cond = olr_reactive.carrion_spoil( monster:id(), mut_cond ) -- [HE-PORT] scavengers fed on it
+    local age_cost
+    mut_cond, age_cost = corpse_age_spoil( monster, part_section, mut_cond )
 
     local function start_animation(saved)
         if not is_harvest_active(token) then return end
@@ -1171,6 +1187,9 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
             monster:transfer_item(part_to_take, db.actor)
             part_to_take:set_condition(mut_cond)
             sak.relocate_item("in", part_to_take:section(), 1)
+            if age_cost > BODY_AGE_TIP then
+                sak.send_tip_local("Туша несвежая - часть успела подпортиться.", "Разделка", 0, 6, "g_g", "no", "yellow")
+            end
 
             if will_break then
                 misc.release_obj(knife_item)

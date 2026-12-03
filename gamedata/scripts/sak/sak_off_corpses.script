@@ -153,7 +153,12 @@ function off_corpses(l_change)
 			local m, s = string.match(rec, "^(%d+):(.+)$")
 			if m and s == sect then first = tonumber(m) end
 		end
+		-- the clock runs from the death when the ledger has it (nlc_corpse_clock, 2026-12-03), else from the first sight
+		local dm = nlc_corpse_clock.death_minute(obj.id, sect)
+		if dm then first = dm end -- the ledger wins: a stale same-section record must not start the clock early
 		corpse_new[key] = first .. ":" .. sect
+		-- extended carrion: a fresh body stays at least carrion_keep_h, and those hours count toward its age (2026-12-03)
+		if olr_reactive.keeps_corpse(obj.id) then return false end
 		-- scavengers fed on it (olr_reactive carrion): wilderness bodies go sooner
 		if olr_reactive.is_gnawed(obj.id) then min_age = math.min(min_age, GNAWED_CORPSE_MIN) end
 		-- a placed/story body the player searched: its clock starts at that search (nlc_corpse_guard, 2026-11-30)
@@ -165,7 +170,7 @@ function off_corpses(l_change)
 	end
 	-- a rotting stalker body is nlc_corpse_decay's, except one left on another level past its skeleton time
 	local function rot_due(obj)
-		return obj.level_name ~= cur_level and nlc_corpse_decay.rotting_overdue(obj)
+		return obj.level_name ~= cur_level and nlc_corpse_decay.rotting_overdue(obj) and not olr_reactive.keeps_corpse(obj.id) -- carrion hold is a minimum for gnawed bodies too (2026-12-03)
 	end
 	-- decided during the scan, released after it: a body that still carries a quest item (nlc_corpse_guard.holds_section)
 	-- is held, a release would take its whole inventory (2026-11-30)
@@ -201,7 +206,7 @@ function off_corpses(l_change)
 		end
 
         -- Manool: удаление монстров
-		if l_change and (id ~= 0) and IsMonster(obj) and not obj.is_alive and not olr_reactive.keeps_corpse(id) then -- [HE-PORT] fresh bodies stay
+		if l_change and (id ~= 0) and IsMonster(obj) and not obj.is_alive then -- carrion fresh hold: corpse_due (2026-12-03)
 			-- wprintf(" possible monster trup id = %5d, name = %-30s, clsid = %3d, gvid = %5d, level = %s ", id, npc_name, cid, obj.m_game_vertex_id, obj.level_name)
 			local dist = posobj:distance_to(actorpos) 
 			local uniq_t = bind_monster.unique_monsters[sect_name]
@@ -216,7 +221,9 @@ function off_corpses(l_change)
 			local done_info = quest_done_release[npc_name]
 			if done_info and obj.level_name ~= cur_level and db.actor:has_info(done_info) then
 				corpse_release(obj, posobj:distance_to(actorpos)) -- still held while it carries a quest item
-			elseif (obj.m_story_id > 10000 or sids_off[id]) and not is_borov_quest_corpse(obj) and not news_encounters.keeps_corpse(id) and not olr_reactive.keeps_corpse(id) and not nlc_corpse_guard.blocks_cleaner(obj) and ( not nlc_corpse_decay.is_rotting_server_object(obj) or rot_due(obj) ) and ( ( filt_corpses[npc_name] == nil and filt_corpses[sect_name] == nil ) 
+			elseif obj.level_name ~= cur_level and sivol_stealth_alert.collect_due(obj) and not is_borov_quest_corpse(obj) and not news_encounters.keeps_corpse(id) then
+				corpse_release(obj, posobj:distance_to(actorpos)) -- the base collected its dead (sivol_stealth_alert, 2026-12-03)
+			elseif (obj.m_story_id > 10000 or sids_off[id]) and not is_borov_quest_corpse(obj) and not news_encounters.keeps_corpse(id) and not nlc_corpse_guard.blocks_cleaner(obj) and ( not nlc_corpse_decay.is_rotting_server_object(obj) or rot_due(obj) ) and ( ( filt_corpses[npc_name] == nil and filt_corpses[sect_name] == nil ) 
 				or filt_has(filt_corpses[npc_name]) or filt_has(filt_corpses[sect_name]) ) then
 				-- ODS( string.format('[~T]. #DBG: candidat1  id %5d, addr %s  name %30s, info %30s, clsid = %4d', id, FormatPtr(addr), npc_name, tostring(filt_corpses[npc_name]), cid) )
 				local dist = posobj:distance_to(actorpos) 
@@ -329,6 +336,7 @@ function off_corpses(l_change)
 		local tracked, crel = 0, {}
 		for _ in pairs(corpse_new) do tracked = tracked + 1 end
 		set_value(CORPSE_SEEN_KEY, corpse_new)
+		nlc_corpse_clock.prune()
 		for lvl, n in pairs(corpse_released) do table.insert(crel, lvl .. " " .. n) end
 		log2("[%s.off_corpses]: corpses: %d counting, released %s, held %d (quest items)", script_name(), tracked,
 			#crel > 0 and table.concat(crel, ", ") or "none", corpse_held)

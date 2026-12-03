@@ -1,0 +1,155 @@
+-- Corpse census for testers (sivol 2026-12-03, docs/CORPSE_LIFETIME_DESIGN.md 11).
+-- Logs dead stalkers, dead mutants and corpse skeletons per level and for the whole world, with rot stage, carrion
+-- marks and age since death (nlc_corpse_clock). Runs 15 s after each level load, then every 2 game hours (at most
+-- once a real minute). On demand: fl nlc_corpse_census.dump()
+-- Lines start with "[corpse_census]"; set ENABLED = false to silence it.
+
+local ENABLED = true
+local FIRST_DELAY_MS = 15000
+local EVERY_GAME_MIN = 120
+local MIN_GAP_MS = 60000
+local NEAR = 150 -- m: the out-of-sight swap distance (nlc_corpse_decay GNAWED_SWAP_DIST)
+local WARN_ONLINE = 60 -- online bodies on the player's level worth a warning line
+
+local next_real = nil
+local next_game = nil
+local runs = 0
+
+local AGE_EDGES = { 24, 48, 72, 96 }
+
+local function lg(fmt, ...)
+	log2("[corpse_census] " .. fmt, ...)
+end
+
+local function new_cat()
+	return { n = 0, on = 0, near = 0, waiting = 0, flies = 0, due = 0, gnawed = 0, held = 0, prot = 0,
+		ages = { 0, 0, 0, 0, 0 }, unknown = 0, oldest = nil }
+end
+
+local function count_body(c, se, pos, cur_level, lvl)
+	c.n = c.n + 1
+	if se.online then c.on = c.on + 1 end
+	if pos and lvl == cur_level and se.position:distance_to(pos) <= NEAR then c.near = c.near + 1 end
+	local stage = nlc_corpse_decay.rot_stage(se)
+	if stage then c[stage] = c[stage] + 1 end
+	if olr_reactive.is_gnawed(se.id) then c.gnawed = c.gnawed + 1 end
+	if olr_reactive.keeps_corpse(se.id) then c.held = c.held + 1 end
+	if nlc_corpse_guard.blocks_cleaner(se) or se.m_story_id <= 10000 then -- the cleaner's own story test
+		c.prot = c.prot + 1
+	end
+	local age = nlc_corpse_clock.age_hours(se.id, se:section_name())
+	if not age then
+		c.unknown = c.unknown + 1
+		return
+	end
+	local b = #AGE_EDGES + 1
+	for i, edge in ipairs(AGE_EDGES) do
+		if age < edge then b = i break end
+	end
+	c.ages[b] = c.ages[b] + 1
+	if not c.oldest or age > c.oldest then c.oldest = age end
+end
+
+local function add_cat(into, c)
+	for _, k in ipairs({ "n", "on", "near", "waiting", "flies", "due", "gnawed", "held", "prot", "unknown" }) do
+		into[k] = into[k] + c[k]
+	end
+	for i = 1, #into.ages do into.ages[i] = into.ages[i] + c.ages[i] end
+	if c.oldest and ( not into.oldest or c.oldest > into.oldest ) then into.oldest = c.oldest end
+end
+
+local function cat_line(name, c)
+	local a = c.ages
+	return string.format("%s %d (online %d, within %dm %d | rot waiting %d, flies %d, swap due %d | gnawed %d, carrion-held %d, protected %d | age h <24:%d 24-48:%d 48-72:%d 72-96:%d 96+:%d unknown:%d | oldest %s)",
+		name, c.n, c.on, NEAR, c.near, c.waiting, c.flies, c.due, c.gnawed, c.held, c.prot,
+		a[1], a[2], a[3], a[4], a[5], c.unknown, c.oldest and string.format("%.0fh", c.oldest) or "-")
+end
+
+local function run(reason)
+	local t0 = os.clock()
+	local cur_level = level.name()
+	local pos = db.actor and db.actor:position()
+	local levels, total, objects = {}, { st = new_cat(), mon = new_cat(), skel = 0, skel_on = 0 }, 0
+	local function lv(name)
+		local l = levels[name]
+		if not l then
+			l = { st = new_cat(), mon = new_cat(), skel = 0, skel_on = 0 }
+			levels[name] = l
+		end
+		return l
+	end
+	for id, se in alife():objects() do
+		objects = objects + 1
+		if id ~= 0 then
+			local is_st, is_mon = IsStalker(se), IsMonster(se)
+			if is_st or is_mon then
+				if not se:alive() then
+					local name = se.level_name or "?"
+					local l = lv(name)
+					count_body(is_st and l.st or l.mon, se, pos, cur_level, name)
+				end
+			elseif nlc_corpse_decay.is_skeleton_server_object(se) then
+				local l = lv(se.level_name or "?")
+				l.skel = l.skel + 1
+				if se.online then l.skel_on = l.skel_on + 1 end
+			end
+		end
+	end
+	for _, l in pairs(levels) do
+		add_cat(total.st, l.st)
+		add_cat(total.mon, l.mon)
+		total.skel, total.skel_on = total.skel + l.skel, total.skel_on + l.skel_on
+	end
+	runs = runs + 1
+	lg("=== %s #%d on %s, game minute %d: %d server objects, %d ledger records, %.1f ms", reason, runs, cur_level,
+		nlc_corpse_clock.now_minute(), objects, nlc_corpse_clock.size(), (os.clock() - t0) * 1000)
+	local names = {}
+	for name in pairs(levels) do
+		if name ~= cur_level then table.insert(names, name) end
+	end
+	table.sort(names)
+	if levels[cur_level] then table.insert(names, 1, cur_level) end
+	for _, name in ipairs(names) do
+		local l = levels[name]
+		lg("%s%s: skeletons %d (online %d)", name, name == cur_level and " (player here)" or "", l.skel, l.skel_on)
+		if l.st.n > 0 then lg("  %s", cat_line("stalkers", l.st)) end
+		if l.mon.n > 0 then lg("  %s", cat_line("mutants", l.mon)) end
+	end
+	lg("WORLD: skeletons %d (online %d)", total.skel, total.skel_on)
+	lg("  %s", cat_line("stalkers", total.st))
+	lg("  %s", cat_line("mutants", total.mon))
+	local here = levels[cur_level]
+	local online_here = here and here.st.on + here.mon.on + here.skel_on or 0
+	if online_here >= WARN_ONLINE then
+		lg("! %d online bodies and skeletons on %s (warning at %d)", online_here, cur_level, WARN_ONLINE)
+	end
+end
+
+-- console: fl nlc_corpse_census.dump()
+function dump()
+	run("manual")
+end
+
+local function on_first_update()
+	next_real = time_global() + FIRST_DELAY_MS
+	next_game = nil
+end
+
+local function on_update()
+	if not ENABLED or not next_real then return end
+	local t = time_global()
+	if t < next_real then return end
+	local gm = nlc_corpse_clock.now_minute()
+	if next_game and gm < next_game then
+		next_real = t + 5000
+		return
+	end
+	run(next_game and "periodic" or "level load")
+	next_real = t + MIN_GAP_MS
+	next_game = gm + EVERY_GAME_MIN
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_update", fun = on_update })
+end

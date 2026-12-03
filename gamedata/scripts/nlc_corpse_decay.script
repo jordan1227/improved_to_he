@@ -1,6 +1,7 @@
 local ROT_SECTION = "rotting"
 local ROLL_SECTION = "rotting_roll" -- present = the rot roll failed for this body (no rot, ever)
-local ROT_OVERDUE = 24 * 60 * 60 -- after replace_time: a rotting body left on another level may be cleaned
+local ROT_OVERDUE = 0 -- after replace_time: a rotting body left on another level is cleaned (its skeleton would be
+-- released on that level change anyway, sak_off_corpses; was 24 h until 2026-12-03)
 local GNAWED_SWAP_DIST = 150 -- m: a gnawed rotting body turns to bones only this far from the player
 local SKELETON_SECTION = "nlc_corpse_skeleton"
 local LEGACY_FAKE_SECTION = "zombie_trup_fc"
@@ -8,11 +9,12 @@ local FLY_SOUND = "anomaly\\rot_flies"
 local ROT_DELAY = 24 * 60 * 60
 local REPLACE_DELAY = 48 * 60 * 60
 local SKELETON_LIFETIME = 24 * 60 * 60 -- was 72 h (2026-11-30): fresh / rotting / bones, one day each; removed only offline
-local ROT_CHANCE = 30 -- % of stalker corpses that rot (was 5; 2026-11-29, sak_off_corpses now keeps corpses 3 days)
+local ROT_CHANCE = 100 -- % of stalker corpses that rot (5 -> 30 on 2026-11-29 -> 100 on 2026-12-03, CORPSE_LIFETIME_DESIGN 3)
 local COUGH_COOLDOWN = 60000 -- ms of real time between two coughs at most (was every 2-3 s plus the sound)
 local PP_RAMP_INTERVAL = 2500 -- ms between the smell effector steps (+0.05 each, 0.1 -> 1)
-local SOUND_DISTANCE = 5
+local SOUND_DISTANCE = 2 -- m: flies, and through near_actor the smell effector and the cough (was 5, 2026-12-03)
 local UPDATE_INTERVAL = 1000
+local NO_ROT_RECHECK = 10000 -- real ms: a body that cannot rot (zombied, story, unsearched placed) is asked again
 local PP_EFFECTOR_ID = 5436
 local COUGH_SOUND_COUNT = 14
 local GROUND_RAY_START = 0.5
@@ -37,6 +39,7 @@ local protected_outfits = {
 }
 
 local corpses = {}
+local no_rot_until = {} -- id -> real ms (runtime)
 local skeletons = {}
 local replace_queue = {}
 local legacy_queue = {}
@@ -151,19 +154,23 @@ local function start_rotting(obj, force)
 	if not entry then
 		-- the roll is made once per body and remembered: on_npc_update runs every tick for dead bodies too, so an
 		-- unremembered failure was rolled again each frame and nearly every body rotted
+		-- a [rotting_roll] failure from an older save no longer blocks the rot (every body rots since 2026-12-03)
 		local data = read_data(sobj)
-		if not force and data[ROLL_SECTION] then
-			return nil
-		end
 		if not force and math.random(100) > ROT_CHANCE then
 			data[ROLL_SECTION] = { rot = "0" }
 			sobj.s_storage = amk.gen_custom_data(data)
 			return nil
 		end
+		-- the clock runs from the death when the ledger has it: a body first seen a day after it died smells at once
 		local now = now_seconds()
+		local base = now
+		local dm = nlc_corpse_clock.death_minute(id, sobj:section_name())
+		if dm then
+			base = now - math.max(0, nlc_corpse_clock.now_minute() - dm) * 60
+		end
 		entry = {
-			rot_time = now + ROT_DELAY,
-			replace_time = now + REPLACE_DELAY,
+			rot_time = base + ROT_DELAY,
+			replace_time = base + REPLACE_DELAY,
 			decay_version = 2,
 			next_update = 0
 		}
@@ -350,13 +357,19 @@ local function update_corpse(obj)
 	end
 	local id = obj:id()
 	local entry = corpses[id]
-	if not entry then
-		entry = start_rotting(obj, false)
-	end
-	if not entry then
-		return
-	end
 	local realtime = time_global()
+	if not entry then
+		-- a body that cannot rot is asked again only every NO_ROT_RECHECK (was every update, two s_storage parses)
+		if realtime < (no_rot_until[id] or 0) then
+			return
+		end
+		entry = start_rotting(obj, false)
+		if not entry then
+			no_rot_until[id] = realtime + NO_ROT_RECHECK
+			return
+		end
+		no_rot_until[id] = nil
+	end
 	if realtime < entry.next_update then
 		return
 	end
@@ -376,7 +389,11 @@ local function update_corpse(obj)
 		return
 	end
 	update_sound(entry, obj)
-	if (already_dead(obj) or now >= entry.replace_time) and not nlc_corpse_guard.holds_protected(obj) then
+	-- the swap to bones waits until the player is out of sight, as for gnawed bodies (2026-12-03): with every body
+	-- rotting a swap in view would be routine
+	if (already_dead(obj) or now >= entry.replace_time)
+		and db.actor and obj:position():distance_to(db.actor:position()) > GNAWED_SWAP_DIST
+		and not nlc_corpse_guard.holds_protected(obj) then
 		queue_replace(id, obj)
 	end
 end
@@ -481,6 +498,7 @@ end
 
 function on_safe_spawn()
 	reset_actor_effect()
+	no_rot_until = {}
 	scan_server_corpses()
 end
 
@@ -512,6 +530,7 @@ function on_npc_net_destroy(obj)
 	end
 	local entry = corpses[obj:id()]
 	stop_sound(entry)
+	no_rot_until[obj:id()] = nil
 end
 
 function on_monster_spawn(obj)
@@ -546,6 +565,15 @@ end
 
 function is_rotting_server_object(sobj)
 	return read_state(sobj) ~= nil
+end
+
+-- nlc_corpse_census: nil (not rotting), "waiting" (before the flies), "flies", "due" (past the skeleton swap time)
+function rot_stage(sobj)
+	local entry = read_state(sobj)
+	if entry == nil then return nil end
+	local now = now_seconds()
+	if now >= entry.replace_time then return "due" end
+	return now >= entry.rot_time and "flies" or "waiting"
 end
 
 -- sak_off_corpses on a level change: a corpse skeleton, whole or broken (sivol 2026-12-03). Since f08e9bd8 they are

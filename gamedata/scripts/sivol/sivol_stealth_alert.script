@@ -35,6 +35,15 @@ caught_window_s = 300          -- game seconds after the find / the report
 witness_range = 60             -- metres: a soldier of the victim's side seeing the actor as he hits
 witness_ms = 3000              -- real ms after the hit a witness still counts
 found_away_s = 10800           -- game seconds: an unfound silent kill on the actor's level is found by then
+-- docs/CORPSE_LIFETIME_DESIGN.md 6 (2026-12-03): a body found while the actor was away, and bases that collect their dead
+collect_after_s = 14400        -- game seconds after the find: the base carries its own dead away
+collect_far = 150              -- metres: only out of the actor's sight (from another level: sak_off_corpses)
+collect_bases = {              -- level, the victim's community, the base's space restrictor
+    { level = "l03_agroprom", comm = "military", zone = "agr_nii_space_restrictor" },
+}
+away_skip_infos = {            -- deferred infos a find in the actor's absence does not give: only a short base alarm
+    agr_nii_sniper_hit = true,
+}
 psy_push_ms = 1000
 
 local RADIO = { military = true, monolith = true, killer = true, dolg = true }
@@ -48,6 +57,10 @@ local deferred = {}    -- npc id -> "info1,info2": quest alarm infos waiting for
 local watches = {}     -- victim id -> { i, t, l, c, x, y, z, f }: full consequences once the actor is caught (saved)
 local reports = {}     -- victim id -> { i, at, l }: a survivor's delayed alarm (saved, game seconds)
 local witness_until = {} -- victim id -> real ms: witnesses of the hit itself still count (runtime)
+local collect = {}     -- corpse id -> { t, l, s }: a found body the base carries away (saved)
+local arrive = {}      -- { l, t }: the level the actor last arrived on and when (game seconds, saved)
+local arrive_pending = false
+local next_collect = 0
 local next_watch = 0
 local loaded = false
 local next_tick, next_psy = 0, 0
@@ -83,6 +96,8 @@ local function load_state()
     deferred = tbl("nlc_stealth_deferred")
     watches = tbl("nlc_stealth_watches")
     reports = tbl("nlc_stealth_reports")
+    collect = tbl("nlc_stealth_collect")
+    arrive = tbl("nlc_stealth_arrive")
     local saved = tbl("nlc_stealth_alerts")
     local now = time_global()
     alerts = {}
@@ -127,6 +142,8 @@ local function on_save()
     set_value("nlc_stealth_deferred", deferred)
     set_value("nlc_stealth_watches", watches)
     set_value("nlc_stealth_reports", reports)
+    set_value("nlc_stealth_collect", collect)
+    set_value("nlc_stealth_arrive", arrive)
     set_value("nlc_stealth_alerts", saved)
 end
 
@@ -383,6 +400,63 @@ function defer_infos(npc, p)
     say("t=%d deferred %s until the body of %s is found", time_global(), deferred[npc:id()].i, npc:name())
 end
 
+-- CORPSE_LIFETIME_DESIGN 6.2: a found body of the base's own side inside its area is carried away collect_after_s later
+local function note_collect(corpse_id, found_t)
+    local d = deaths[corpse_id]
+    local lvl = level.name()
+    local base = nil
+    for _, b in ipairs(collect_bases) do
+        if d and b.level == lvl and b.comm == d.c then
+            base = b
+            break
+        end
+    end
+    if not base then
+        return
+    end
+    local se = alife():object(corpse_id)
+    local zse = alife():object(base.zone)
+    local zone = zse and level.object_by_id(zse.id)
+    if not (se and zone) then
+        return
+    end
+    local o = level.object_by_id(corpse_id)
+    if not zone:inside(o and o:position() or se.position) then
+        return
+    end
+    collect[corpse_id] = { t = found_t, l = lvl, s = se:section_name() }
+    say("t=%d body %d (%s) will be collected by %s", time_global(), corpse_id, se:name(), base.zone)
+end
+
+-- CORPSE_LIFETIME_DESIGN 6.1: the body was found while the actor was on another level: the quest infos follow, but no
+-- short base alarm greets him on arrival and nobody can catch him near a find that happened hours ago
+local function resolve_away(id, e)
+    deferred[id] = nil
+    watches[id] = nil
+    local given = {}
+    for info in string.gmatch(e.i or "", "[^,]+") do
+        if not away_skip_infos[info] then
+            db.actor:give_info_portion(info)
+            given[#given + 1] = info
+        end
+    end
+    note_collect(id, (e.t or 0) + found_away_s)
+    say("t=%d body %d found while the actor was away: %s", time_global(), id, table.concat(given, ","))
+end
+
+-- sak_off_corpses on a level change: a collected body on another level goes now (quest-item holders are held there)
+function collect_due(se)
+    load_state()
+    local c = collect[se.id]
+    if type(c) ~= "table" or se:section_name() ~= c.s then
+        return false
+    end
+    if nlc_corpse_guard.blocks_cleaner(se) or (se.m_story_id and se.m_story_id <= 10000) then
+        return false
+    end
+    return game_s() - (c.t or 0) >= collect_after_s
+end
+
 -- a soldier of the victim's side saw the body (sivol_stealth_suspicion.corpse_seen)
 function body_found(corpse_id, finder, why)
     load_state()
@@ -403,6 +477,7 @@ function body_found(corpse_id, finder, why)
     for info in string.gmatch(infos, "[^,]+") do
         db.actor:give_info_portion(info)
     end
+    note_collect(corpse_id, game_s())
     -- 21.20: the actor seen near this body in the next minutes is caught (stealth_watch_infos)
     local w = watches[corpse_id]
     if type(w) == "table" and w.l == level.name() then
@@ -534,6 +609,10 @@ local function update_quest_alarms(now)
     end
     next_watch = now + 1000
     local g, lvl = game_s(), level.name()
+    if arrive_pending then
+        arrive_pending = false
+        arrive = { l = lvl, t = g }
+    end
     -- survivors' reports (delivered on any level: the delay is short)
     for _, id in ipairs(keys_of(reports)) do
         local r = reports[id]
@@ -567,9 +646,33 @@ local function update_quest_alarms(now)
             local se = alife():object(id)
             local d = deaths[id]
             if se and d and IsStalker(se) and not (se.alive and se:alive()) and math.abs((d.t or 0) - (e.t or 0)) <= 60 then
-                body_found(id, nil, "found_away")
+                if arrive.l == lvl and (arrive.t or 0) >= (e.t or 0) + found_away_s then
+                    resolve_away(id, e)
+                else
+                    body_found(id, nil, "found_away")
+                end
             elseif not se then
                 deferred[id] = nil -- the body is gone (cleaned, skeleton): nothing to find
+            end
+        end
+    end
+    -- CORPSE_LIFETIME_DESIGN 6.2: the base carries its found dead away once the actor is out of sight (every 10 s)
+    if now >= next_collect then
+        next_collect = now + 10000
+        for _, id in ipairs(keys_of(collect)) do
+            local c = collect[id]
+            local se = alife():object(id)
+            if type(c) ~= "table" or not se or se:section_name() ~= c.s or (se.alive and se:alive()) then
+                collect[id] = nil
+            elseif c.l == lvl and g - (c.t or 0) >= collect_after_s then
+                local o = level.object_by_id(id)
+                if o and o:position():distance_to(db.actor:position()) > collect_far
+                    and not nlc_corpse_guard.blocks_cleaner(se) and not (se.m_story_id and se.m_story_id <= 10000)
+                    and not nlc_corpse_guard.holds_protected(o) then
+                    collect[id] = nil
+                    say("t=%d body %d (%s) collected by its base", now, id, se:name())
+                    alife():release(se, true)
+                end
             end
         end
     end
@@ -694,6 +797,12 @@ end
 local function on_first_update()
     loaded = false
     load_state()
+    -- a level change is a load on another level: stamp the arrival at the first quest-alarm pass (6.1)
+    local lvl = level.name()
+    if get_value("nlc_stealth_last_level", "") ~= lvl then
+        arrive_pending = true
+        set_value("nlc_stealth_last_level", lvl)
+    end
     radio_calls, claims, secondhand, witness_until = {}, {}, {}, {} -- ids from the previous session are meaningless now
 end
 

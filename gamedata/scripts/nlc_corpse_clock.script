@@ -1,0 +1,97 @@
+-- Corpse death-time ledger (sivol 2026-12-03, docs/CORPSE_LIFETIME_DESIGN.md 4.1).
+-- id -> "minute:section": game minutes since misc.base_time() (the sak_off_corpses scale), written at the death.
+-- Readers: sak_off_corpses (cleaner clock from death), nlc_corpse_decay (rot clock), monster_parts (part age).
+-- No record = unknown (an older save, an offline death the engine made): callers fall back to their own clock.
+
+local KEY = "nlc_corpse_deaths"
+local ledger = nil
+
+local function load()
+	if not ledger then
+		local v = get_value(KEY, {})
+		ledger = type(v) == "table" and v or {}
+	end
+	return ledger
+end
+
+function now_minute()
+	return math.floor(game.get_game_time():diffSec(misc.base_time()) / 60)
+end
+
+function note(id, sect)
+	if not id or id == 0 then
+		return
+	end
+	if not sect then
+		local se = alife():object(id)
+		sect = se and se:section_name()
+	end
+	if not sect then
+		return
+	end
+	local t = load()
+	t[tostring(id)] = now_minute() .. ":" .. sect
+	set_value(KEY, t)
+end
+
+-- death minute of this body; nil = unknown, or the id now belongs to another section (ids are reused)
+function death_minute(id, sect)
+	local rec = load()[tostring(id)]
+	if type(rec) ~= "string" then
+		return nil
+	end
+	local m, s = string.match(rec, "^(%d+):(.+)$")
+	if m and s == sect then
+		return tonumber(m)
+	end
+	return nil
+end
+
+function age_hours(id, sect)
+	local m = death_minute(id, sect)
+	return m and math.max(0, now_minute() - m) / 60 or nil
+end
+
+-- nlc_corpse_census: records in the ledger
+function size()
+	local n = 0
+	for _ in pairs(load()) do n = n + 1 end
+	return n
+end
+
+-- sak_off_corpses on a level change: drop records whose body is gone, alive again under a reused id, or of another
+-- section now
+function prune()
+	local t = load()
+	local sim = alife()
+	for key, rec in pairs(t) do
+		local se = sim:object(tonumber(key))
+		local s = type(rec) == "string" and string.match(rec, "^%d+:(.+)$")
+		if not se or not s or se:section_name() ~= s or (se.alive and se:alive()) then
+			t[key] = nil
+		end
+	end
+	set_value(KEY, t)
+end
+
+local function on_npc_death(victim)
+	if victim then
+		note(victim:id(), victim:section())
+	end
+end
+
+local function on_monster_death(victim)
+	if victim then
+		note(victim:id(), victim:section())
+	end
+end
+
+local function on_first_update()
+	ledger = nil -- a loaded save brings its own table
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_npc_death", fun = on_npc_death })
+	sm:subscribe({ signal = "on_monster_death", fun = on_monster_death })
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+end
