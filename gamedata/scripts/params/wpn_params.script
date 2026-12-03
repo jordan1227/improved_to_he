@@ -194,6 +194,10 @@ end
 function scope_wobble()
     ogse_signals.get_mgr():reschedule(70)
     local dt = wobble_dt()
+    -- sivol (docs/FPS_TIMING_DESIGN.md 6.1): the per-call steps below were tuned at the 60 FPS call period (83 ms for
+    -- reschedule(70)); scale them by the real period so settling and sway speed match 60 FPS at any frame rate
+    -- wobble_dt() returns its 0.016 fallback on the first call and after a hitch: treat that call as a normal one
+    local step_k = (dt == 0.016) and 1 or math.max(0, math.min(3, dt / 0.0833))
 
     if not ready then return end
     local actor = db.actor
@@ -339,13 +343,13 @@ function scope_wobble()
     -- was 20 (+0.07/tick) and creep 40 (+0.25/tick): creep reached 8x less sway
     -- than standing within 3 s of ADS (docs/GUNPLAY_FEEL_DESIGN.md 3).
     if current_stance == 1 and sleepiness < 170 then
-        wpn_params.zoom_time = wpn_params.zoom_time + 0.05
+        wpn_params.zoom_time = wpn_params.zoom_time + 0.05 * step_k
         div_limit            = 14
     elseif current_stance == 2 and sleepiness < 170 then
-        wpn_params.zoom_time = wpn_params.zoom_time + 0.12
+        wpn_params.zoom_time = wpn_params.zoom_time + 0.12 * step_k
         div_limit            = 20
     else
-        wpn_params.zoom_time = wpn_params.zoom_time + 0.01
+        wpn_params.zoom_time = wpn_params.zoom_time + 0.01 * step_k
     end
 
     wpn_params.zoom_time = math.min(wpn_params.zoom_time, div_limit)
@@ -399,13 +403,13 @@ function scope_wobble()
 
     local dir = vector():set( device().cam_dir )
     for i, deg in ipairs( disp_angles ) do
-        local drift = (math.random() * 0.2) - 0.1
+        local drift = ((math.random() * 0.2) - 0.1) * math.sqrt(step_k) -- a random walk scales with the root of the steps
         local base_speed = wpn_params.disp_add[i]
 
         wpn_params.disp_add[i] = math.max(-25, math.min(25, base_speed + drift))
 
         local saved_base_speed = wpn_params.disp_add[i]
-        wpn_params.disp_add[i] = saved_base_speed * breath_speed_k * (wpn_params.current_speed_k or 1.0)
+        wpn_params.disp_add[i] = saved_base_speed * breath_speed_k * (wpn_params.current_speed_k or 1.0) * step_k
 
         inc_angle( i )
 

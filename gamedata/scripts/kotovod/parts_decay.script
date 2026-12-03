@@ -1,29 +1,29 @@
 -- [HE-PORT]
 
-local decay_rate = {
+local decay_rate = { -- sivol: mutant part rates x0.9 (2026-12-03, compensates the remainder fix, docs/FPS_TIMING_DESIGN.md 5.1)
 	-- Мягкие редкие части
-	[ "mutant_e_chimera_kidney"  ] = 0.016,
-	[ "mutant_poltergeist_glas"  ] = 0.015,
-	[ "mutant_krovosos_jaw"      ] = 0.014,
-	[ "mutant_flesh_eye"         ] = 0.018,
-	[ "mutant_hand_kontroler"    ] = 0.012,
+	[ "mutant_e_chimera_kidney"  ] = 0.0144,
+	[ "mutant_poltergeist_glas"  ] = 0.0135,
+	[ "mutant_krovosos_jaw"      ] = 0.0126,
+	[ "mutant_flesh_eye"         ] = 0.0162,
+	[ "mutant_hand_kontroler"    ] = 0.0108,
 
 	-- Твердые редкие части
-	[ "mutant_psevdogigant_hand" ] = 0.014,
-	[ "mutant_burer_hand"        ] = 0.015,
-	[ "mutant_chimera_kogot"     ] = 0.008,
-	[ "mutant_flesh_shkura"      ] = 0.011,
+	[ "mutant_psevdogigant_hand" ] = 0.0126,
+	[ "mutant_burer_hand"        ] = 0.0135,
+	[ "mutant_chimera_kogot"     ] = 0.0072,
+	[ "mutant_flesh_shkura"      ] = 0.0099,
 
 	-- Средние части
-	[ "mutant_psevdodog_tail"    ] = 0.010,
-	[ "mutant_snork_leg"         ] = 0.012,
-	[ "mutant_tail_cat"          ] = 0.010,
+	[ "mutant_psevdodog_tail"    ] = 0.009,
+	[ "mutant_snork_leg"         ] = 0.0108,
+	[ "mutant_tail_cat"          ] = 0.009,
 
 	-- Более грубые части
-	[ "mutant_face_tushkano"     ] = 0.020,
-	[ "mutant_dog_tail"          ] = 0.014,
-	[ "mutant_zombie_hand"       ] = 0.013,
-	[ "mutant_boar_leg"          ] = 0.013,
+	[ "mutant_face_tushkano"     ] = 0.018,
+	[ "mutant_dog_tail"          ] = 0.0126,
+	[ "mutant_zombie_hand"       ] = 0.0117,
+	[ "mutant_boar_leg"          ] = 0.0117,
 
 	[ "bread"                    ] = 0.0277,
 	[ "kolbasa"                  ] = 0.0223,
@@ -35,6 +35,9 @@ local decay_step  = 3600
 local ice_multi   = 0.3
 -- [HE-PORT]
 local nz_bag_multi = 0.95
+
+-- sivol: read-only rate lookup for sivol_fps_probe (docs/FPS_TIMING_DESIGN.md 5.1)
+function get_rate( sect ) return decay_rate[ sect ], decay_step, decay_multi end
 
 function attach( sm )
 	sm:subscribe( { signal = "on_take", fun = this.on_take } )
@@ -148,7 +151,8 @@ function update_parts_condition()
 							misc.release_obj( sobj )
 							data[ id ] = nil
 						else
-							data[ id ] = pack_time_to_string( now )
+							-- sivol (docs/FPS_TIMING_DESIGN.md 5.1): advance by the whole steps applied; "now" dropped the remainder
+							data[ id ] = pack_time_to_string( unpack_time_from_string( last_check ) + seconds2ctime( steps * decay_step ) )
 						end
 						changed = true
 					end

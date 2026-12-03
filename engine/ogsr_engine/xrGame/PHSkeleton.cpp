@@ -78,14 +78,22 @@ bool CPHSkeleton::Spawn(CSE_Abstract* D)
     if (po->_flags.test(CSE_PHSkeleton::flSpawnCopy))
     {
         CPHSkeleton* source = smart_cast<CPHSkeleton*>(Level().Objects.net_Find(po->source_id));
-        ASSERT_FMT(source, "no source: '%s'", *D->s_name);
-        source->UnsplitSingle(this);
+        if (source)
+        {
+            source->UnsplitSingle(this);
+            m_flags.set(CSE_PHSkeleton::flSpawnCopy, FALSE);
+            po->_flags.set(CSE_PHSkeleton::flSpawnCopy, FALSE);
+            po->source_id = BI_NONE;
+            return true;
+        }
+        // NLC (2026-12-03): a split piece whose source body is gone (released while the piece lived on offline, e.g.
+        // [monsters_common] stay_after_death_time_interval raised) was a FATAL "no source" on load: spawn it as a
+        // normal body instead
+        Msg("! [CPHSkeleton::Spawn] split copy [%s] id [%u]: source [%u] not found, spawned as a normal body", *D->s_name, D->ID, po->source_id);
         m_flags.set(CSE_PHSkeleton::flSpawnCopy, FALSE);
         po->_flags.set(CSE_PHSkeleton::flSpawnCopy, FALSE);
         po->source_id = BI_NONE;
-        return true;
     }
-    else
     {
         CPhysicsShellHolder* obj = PPhysicsShellHolder();
 

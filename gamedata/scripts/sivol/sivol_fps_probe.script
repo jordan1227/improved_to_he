@@ -1,0 +1,224 @@
+-- sivol: belt/regen rate probe (docs/FPS_TIMING_DESIGN.md, test matrix).
+--
+-- Debug only and inert until called from the console:
+--
+--   fl sivol_fps_probe.run(20)    measure actor stat rates for 20 real seconds
+--   fl sivol_fps_probe.belt()     list belt items and their configured restore speeds
+--   fl sivol_fps_probe.check()    one-shot report; call again later to get deltas since the last call:
+--       containers (deployed formula, every emitting artefact), unknown + garbage artefacts carried
+--       (stored table version vs live values), pain/fractures, artefact discharge per game hour,
+--       mutant parts decay per game hour vs configured rate and the carried remainder
+--
+-- Prints, per GAME second: measured change of each stat, the summed configured
+-- *_restore_speed of the belt, average FPS and the time factor. Run it at two FPS
+-- caps with the same belt: matching rates mean the belt is FPS-independent. Run once
+-- with an empty belt to get the natural baseline (other regen sources) to subtract.
+-- With body health on, artifact health goes to green health, so compare power,
+-- radiation or psy instead of health.
+
+local STATS = { "health", "power", "radiation", "psy_health", "satiety", "thirst" }
+local CONF = {
+    health = "health_restore_speed", power = "power_restore_speed",
+    radiation = "radiation_restore_speed", psy_health = "psy_health_restore_speed",
+    satiety = "satiety_restore_speed", thirst = "thirst_restore_speed",
+}
+local running = false
+
+local function say(fmt, ...)
+    log2("~ [fps_probe] " .. fmt, ...)
+end
+
+local function read_stat(name)
+    local ok, v = pcall(function() return db.actor[name] end)
+    return ok and tonumber(v) or nil
+end
+
+local function snapshot()
+    local t = {}
+    for _, n in ipairs(STATS) do t[n] = read_stat(n) end
+    return t
+end
+
+local function conf_sum()
+    local ini, sum, names = system_ini(), {}, {}
+    for _, n in ipairs(STATS) do sum[n] = 0 end
+    for i = 0, db.actor:belt_count() - 1 do
+        local item = db.actor:item_on_belt(i)
+        if item then
+            local sect = item:section()
+            table.insert(names, sect)
+            for _, n in ipairs(STATS) do
+                if ini:line_exist(sect, CONF[n]) then sum[n] = sum[n] + ini:r_float(sect, CONF[n]) end
+            end
+        end
+    end
+    local outfit = db.actor:get_current_outfit()
+    if outfit then
+        local sect = outfit:section()
+        table.insert(names, "outfit:" .. sect)
+        for _, n in ipairs(STATS) do
+            if ini:line_exist(sect, CONF[n]) then sum[n] = sum[n] + ini:r_float(sect, CONF[n]) end
+        end
+    end
+    return sum, names
+end
+
+function belt()
+    local sum, names = conf_sum()
+    say("belt: %s", #names > 0 and table.concat(names, ", ") or "(empty)")
+    for _, n in ipairs(STATS) do
+        if sum[n] ~= 0 then say("  config %-10s %+.7f /game s", n, sum[n]) end
+    end
+end
+
+function run(seconds)
+    if running then say("already running") return end
+    if not db.actor then return end
+    seconds = tonumber(seconds) or 20
+    running = true
+    local s0, g0, r0, frames = snapshot(), game.get_game_time(), time_global(), 0
+    say("run %d s started, time factor %.1f", seconds, level.get_time_factor())
+    level.add_call(function()
+        frames = frames + 1
+        return not db.actor or time_global() - r0 >= seconds * 1000
+    end, function()
+        running = false
+        if not db.actor then return end
+        local s1, real = snapshot(), (time_global() - r0) / 1000
+        local game_s = game.get_game_time():diffSec(g0)
+        if game_s <= 0 then say("no game time passed") return end
+        local sum, names = conf_sum()
+        say("done: %.1f real s, %.1f game s, avg FPS %.0f, belt: %s", real, game_s, frames / real,
+            #names > 0 and table.concat(names, ", ") or "(empty)")
+        for _, n in ipairs(STATS) do
+            if s0[n] and s1[n] then
+                say("  %-10s measured %+.7f /game s   config %+.7f", n, (s1[n] - s0[n]) / game_s, sum[n])
+            end
+        end
+    end)
+end
+
+-------------------------------------------------------------------------------
+-- check(): one report for the FPS_TIMING test matrix rows 2-8
+-------------------------------------------------------------------------------
+
+local last = nil -- snapshot from the previous check()
+local CONTAINERS = { "arc_art_box_1basic", "arc_art_box_3basic", "arc_art_box_8basic" }
+local PROPS = { "health_restore_speed", "power_restore_speed", "radiation_restore_speed",
+    "psy_health_restore_speed", "bleeding_restore_speed", "satiety_restore_speed" }
+
+local function custom_of(id)
+    local sobj = alife():object(id)
+    local pk = sobj and get_netpk(sobj, 1)
+    return pk and pk:get().custom_data or ""
+end
+
+local function check_containers()
+    local ini, emitters = system_ini(), {}
+    ini:iterate_sections(function(sect)
+        if ini:line_exist(sect, "radiation_restore_speed") and ini:line_exist(sect, "inv_weight")
+            and ini:r_float(sect, "radiation_restore_speed") > 0 then
+            table.insert(emitters, sect)
+        end
+    end)
+    for _, c in ipairs(CONTAINERS) do
+        local held, leak, prot = 0, 0, 0
+        for _, a in ipairs(emitters) do
+            local rad, _, _, p = arc_radiation.calc_container(c, { { section = a, condition = 1 } })
+            prot = p
+            if rad > 0 then leak = leak + 1 else held = held + 1 end
+        end
+        -- artefact values and the threshold both moved x2/3, so the held set is unchanged if the formula is deployed
+        local expect = (ini:r_float(c, "container_protection") + 0.1) * ini:r_float("actor_condition", "radiation_v") * 2 / 3
+        say("container %s: protection %.7f (expected %.7f %s), holds %d of %d emitting sections at full condition, leaks %d",
+            c, prot, expect, math.abs(prot - expect) < 1e-9 and "OK" or "MISMATCH", held, #emitters, leak)
+    end
+end
+
+local function check_items(snap)
+    local rows = {}
+    db.actor:iterate_inventory(function(_, obj)
+        local af = obj:get_artefact()
+        if not af then return end
+        local id, sect = obj:id(), obj:section()
+        snap.arts[id] = obj:condition()
+        local tag
+        if sivol_unknown_arts.is_unknown_section(sect) then
+            local raw = custom_of(id)
+            local payload = sivol_unknown_arts.get_payload(obj)
+            tag = string.format("unknown, stored table=%s, migrated table=%s", raw:match("sivol_unknown={.-table=(%d+)") or "?",
+                payload and tostring(payload.table) or "?")
+            for _, k in ipairs(PROPS) do
+                local pv = payload and payload.values[k]
+                if pv and pv ~= 0 then
+                    local live = af[k] or 0
+                    local ok = math.abs(live - pv) <= math.abs(pv) * 0.01
+                    tag = tag .. string.format("\n      %-26s payload %+.7f live %+.7f %s", k, pv, live, ok and "OK" or "MISMATCH")
+                end
+            end
+        else
+            local xp = ui_arc_container_menu.xp_read(id)
+            if xp and xp.rad then
+                tag = string.format("garbage, stored rad %+.7f, live rad %+.7f, ini rad %+.7f %s", xp.rad,
+                    af.radiation_restore_speed, system_ini():r_float(sect, "radiation_restore_speed"),
+                    math.abs(af.radiation_restore_speed - xp.rad) <= math.abs(xp.rad) * 0.01 and "OK" or "MISMATCH")
+            end
+        end
+        if tag then table.insert(rows, string.format("  [%d] %s: %s", id, sect, tag)) end
+    end)
+    if #rows == 0 then say("no unknown or garbage artefacts carried") end
+    for _, r in ipairs(rows) do say("%s", r) end
+end
+
+local function check_parts(snap)
+    local data = get_value("parts_decay_data", {})
+    local now = game.get_game_time()
+    for id, last_check in pairs(data) do
+        local sobj = alife():object(id)
+        if sobj then
+            local sect = sobj:section_name()
+            local rate, step = parts_decay.get_rate(sect)
+            local cond = params.get_condition(id, 1) or -1
+            snap.parts[id] = cond
+            local lag = now:diffSec(unpack_time_from_string(last_check))
+            local line = string.format("  part [%d] %s cond %.4f, rate %s/%ds, remainder carried %.0f s", id, sect, cond,
+                tostring(rate), step or 0, lag)
+            -- decay lands in whole 1 h steps on the 60 s tick, so report the drop as steps of the rate:
+            -- whole numbers are right (x1.25 below 0.3, x0.3 with the ice art, x0.95 in the bag)
+            if last and last.parts[id] and rate and rate > 0 then
+                local drop = last.parts[id] - cond
+                line = line .. string.format(", since last check -%.4f = %.2f steps of the rate", drop, drop / rate)
+            end
+            say("%s", line)
+        end
+    end
+end
+
+function check()
+    if not db.actor then return end
+    local snap = { arts = {}, parts = {}, gtime = game.get_game_time(), rtime = time_global(),
+        pos = db.actor:position(), pain = body_health and body_health.pain() or 0 }
+    say("==== check %s, time factor %.1f ====", last and "(delta mode)" or "(first)", level.get_time_factor())
+    check_containers()
+    check_items(snap)
+    if body_health then
+        say("pain %.4f / max %.4f, fracture L %.3f R %.3f", snap.pain, body_health.pain_max(),
+            body_health.fracture("left_leg"), body_health.fracture("right_leg"))
+    end
+    if last then
+        local hours = snap.gtime:diffSec(last.gtime) / 3600
+        local real = (snap.rtime - last.rtime) / 1000
+        say("since last check: %.1f real s, %.3f game h, moved %.1f m (straight line), pain %+.4f (%+.5f per real s)",
+            real, hours, snap.pos:distance_to(last.pos), snap.pain - last.pain, real > 0 and (snap.pain - last.pain) / real or 0)
+        for id, c in pairs(snap.arts) do
+            local c0 = last.arts[id]
+            if c0 and hours > 0 and c0 ~= c then
+                local obj = level.object_by_id(id)
+                say("  art [%d] %s cond %.4f -> %.4f, %.5f per game hour", id, obj and obj:section() or "?", c0, c,
+                    (c0 - c) / hours)
+            end
+        end
+    end
+    check_parts(snap)
+    last = snap
+end

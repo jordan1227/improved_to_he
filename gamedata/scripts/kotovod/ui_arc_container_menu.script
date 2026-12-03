@@ -104,7 +104,8 @@ function arc_8container_menu:read_params()
     end
     self.protection = get_u32(sect, "container_protection", 0)
     if self.protection > 0 then
-        self.protection = (self.protection + 0.1) * radiation_v
+        -- x2/3: artefact radiation was rescaled with the engine belt fix (docs/FPS_TIMING_DESIGN.md 7)
+        self.protection = (self.protection + 0.1) * radiation_v * 2 / 3
     end
     self.slots  = get_u32(sect, "container_slots")
     self.weight = get_float(sect, "inv_weight")
@@ -1039,6 +1040,9 @@ function arc_8container_menu:take_artefact(n)
 					local af_obj = live_obj and live_obj:get_artefact()
 					if af_obj then
 						update_prop( af_obj, "radiation_restore_speed", props.rad )
+						-- recompute from the dan: a value stored before the belt rescale (docs/FPS_TIMING_DESIGN.md 7) is on the
+						-- old scale; apply_garbage_art leaves the stored value where it cannot recompute
+						garbage_arts.apply_garbage_art( live_obj )
 						local new_tbl = get_value( "garbage_arts", {} )
 						new_tbl[ tostring( id ) ] = true
 						set_value( "garbage_arts", new_tbl )

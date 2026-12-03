@@ -140,6 +140,7 @@ function off_corpses(l_change)
 	local loose_old = get_value(LOOSE_SEEN_KEY, {})
 	local loose_new = {}
 	local loose_kept, loose_released = 0, {}
+	local skel_released = 0
 	local corpse_old = l_change and get_value(CORPSE_SEEN_KEY, {}) or {}
 	local corpse_new = {}
 	local corpse_released = {}
@@ -230,6 +231,12 @@ function off_corpses(l_change)
 		end
 		
 		if l_change then
+			-- a corpse skeleton (whole or broken) left on another level goes at once, whatever its age (sivol 2026-12-03)
+			if obj.level_name ~= cur_level and (obj.parent_id == nil or obj.parent_id == BAD_OBJ_ID)
+				and nlc_corpse_decay.is_skeleton_server_object(obj, sect_name) then
+				tab_off[id] = obj
+				skel_released = skel_released + 1
+			end
 			if sect_name == "amk_kanistra" and obj.parent_id~=nil then
 				if obj.parent_id~=BAD_OBJ_ID and obj.parent_id~=0 then
 					local hran_id=obj.parent_id
@@ -325,6 +332,7 @@ function off_corpses(l_change)
 		for lvl, n in pairs(corpse_released) do table.insert(crel, lvl .. " " .. n) end
 		log2("[%s.off_corpses]: corpses: %d counting, released %s, held %d (quest items)", script_name(), tracked,
 			#crel > 0 and table.concat(crel, ", ") or "none", corpse_held)
+		log2("[%s.off_corpses]: skeletons on other levels released %d", script_name(), skel_released)
 	end
 	local rel = {}
 	for lvl, n in pairs(loose_released) do table.insert(rel, lvl .. " " .. n) end

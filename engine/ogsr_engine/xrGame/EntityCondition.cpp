@@ -481,7 +481,10 @@ float CEntityCondition::BleedingSpeed()
 void CEntityCondition::UpdateHealth()
 {
     float bleeding_speed = BleedingSpeed() * m_fDeltaTime * m_change_v.m_fV_Bleeding;
-    m_bIsBleeding = fis_zero(bleeding_speed) ? false : true;
+    // NLC (docs/FPS_TIMING_DESIGN.md 2): the hit path runs this with dt 0 (entity_alive.cpp CEntityAlive::Hit); keep the
+    // flag from the last real step instead of clearing it for a frame of satiety/thirst regen while bleeding
+    if (m_fDeltaTime > 0.f)
+        m_bIsBleeding = fis_zero(bleeding_speed) ? false : true;
     m_fDeltaHealth -= CanBeHarmed() ? bleeding_speed : 0;
     m_fDeltaHealth += m_fDeltaTime * m_change_v.m_fV_HealthRestore;
 

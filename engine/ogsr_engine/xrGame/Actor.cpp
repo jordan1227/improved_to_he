@@ -1717,20 +1717,15 @@ ActorRestoreParams CActor::ActiveArtefactsOnBelt()
 
 void CActor::UpdateArtefactsOnBelt()
 {
-    static float update_time = 0;
-
-    float f_update_time = 0;
-
-    if (update_time < ARTEFACTS_UPDATE_TIME)
-    {
-        update_time += conditions().fdelta_time();
+    // NLC (docs/FPS_TIMING_DESIGN.md 1): add this frame's game time before the check. The old order dropped the delta
+    // of every applying frame, so belt and outfit effects ran at n/(n+1) of their config (50% at 30 FPS, 67% at 60,
+    // 75% at 144); the configs were scaled by 2/3 together with this fix to keep the 60 FPS feel.
+    m_belt_update_time += conditions().fdelta_time();
+    if (m_belt_update_time < ARTEFACTS_UPDATE_TIME)
         return;
-    }
-    else
-    {
-        f_update_time = update_time;
-        update_time = 0.0f;
-    }
+
+    const float f_update_time = m_belt_update_time;
+    m_belt_update_time = 0.0f;
 
     auto effects = ActiveArtefactsOnBelt();
 

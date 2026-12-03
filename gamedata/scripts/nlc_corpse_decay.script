@@ -548,6 +548,17 @@ function is_rotting_server_object(sobj)
 	return read_state(sobj) ~= nil
 end
 
+-- sak_off_corpses on a level change: a corpse skeleton, whole or broken (sivol 2026-12-03). Since f08e9bd8 they are
+-- nlc_corpse_skeleton_brkbl; older saves hold plain breakable_object skeletons marked in custom_data, and level
+-- glass/props share that section, so only those are read
+function is_skeleton_server_object(sobj, sect)
+	sect = sect or sobj:section_name()
+	if sect == "nlc_corpse_skeleton_brkbl" then
+		return true
+	end
+	return sect == "breakable_object" and read_skeleton_remove_time(sobj) ~= nil
+end
+
 -- sak_off_corpses: a rotting body would have been a skeleton for a day by now (3 days after death); the skeleton swap
 -- only happens online, so a body left offline on another level otherwise stays forever
 function rotting_overdue(sobj)

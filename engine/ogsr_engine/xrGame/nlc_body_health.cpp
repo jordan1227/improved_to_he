@@ -94,16 +94,17 @@ void CActorBodyHealth::Load(LPCSTR condition_section)
     m_pain_v = READ_IF_EXISTS(pSettings, r_float, sect, "pain_v", 0.00001f);
     m_pain_coef = READ_IF_EXISTS(pSettings, r_float, sect, "pain_coef", 0.1f);
     m_wound_pain_k = READ_IF_EXISTS(pSettings, r_float, sect, "wound_pain_k", 0.01f);
-    m_wound_pain_rate = READ_IF_EXISTS(pSettings, r_float, sect, "wound_pain_rate", 0.0001f);
+    m_wound_pain_rate = READ_IF_EXISTS(pSettings, r_float, sect, "wound_pain_rate", 0.0012f); // per game second
     m_strike_pain_k = READ_IF_EXISTS(pSettings, r_float, sect, "strike_pain_k", 0.01f);
     m_other_pain_k = READ_IF_EXISTS(pSettings, r_float, sect, "other_pain_k", 0.001f);
     m_fracture_threshold = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_threshold", 1.f);
     m_fracture_coef = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_coef", 0.f);
     m_fracture_health_k = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_health_k", 0.f);
     m_fracture_pain_k = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_pain_k", 0.01f);
-    m_fracture_pain_rate = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_pain_rate", 0.0001f);
+    m_fracture_pain_rate = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_pain_rate", 0.0012f); // per game second
     m_fracture_incarnation_v = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_incarnation_v", 0.f);
-    m_fracture_move_pain_k = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_move_pain_k", 0.0001f);
+    m_fracture_move_pain_k = READ_IF_EXISTS(pSettings, r_float, sect, "fracture_move_pain_k", 0.006f); // per metre walked
+    m_pain_rise_max_tf = READ_IF_EXISTS(pSettings, r_float, sect, "pain_rise_max_tf", 25.f); // NLC: docs/FPS_TIMING_DESIGN.md 11
     m_blood_parts_coef = READ_IF_EXISTS(pSettings, r_float, sect, "blood_parts_coef", 1.f);
     m_bleed_speed_k = READ_IF_EXISTS(pSettings, r_float, sect, "bleed_speed_k", 1.f);
     m_legs_min_power = READ_IF_EXISTS(pSettings, r_float, sect, "legs_min_power", 0.6f);
@@ -985,19 +986,28 @@ void CActorBodyHealth::UpdateBoosts(float dt)
 
 void CActorBodyHealth::UpdatePain(float dt)
 {
-    if (m_owner->CanBeHarmed())
+    // NLC (docs/FPS_TIMING_DESIGN.md 3): the rises were fixed steps per frame against a per-second decay. Wound and
+    // fracture pain now run on game time like the decay, bleeding and healing (rates per game second); movement pain
+    // on real time, so velocity x dt is metres walked (rate per metre, the same on every level and time factor).
+    // dt 0 is the hit path (CEntityAlive::Hit): no rise there, as no time passed.
+    if (m_owner->CanBeHarmed() && dt > 0.f)
     {
-        if (Bleeding(all) * m_wound_pain_k > m_pain)
-            ChangePain(m_wound_pain_rate * m_wound_pain_k);
-        if (Fracture(all) * m_fracture_pain_k > m_pain)
-            ChangePain(m_fracture_pain_rate * m_fracture_pain_k);
+        // the rises count game time only up to an awake rate (pain_rise_max_tf x real time), so sleep and time skips
+        // clear pain through the decay as before; clamped to the cap so no step overshoots it
+        const float rise_dt = std::min(dt, Device.fTimeDelta * m_pain_rise_max_tf);
+        const float wound_cap = Bleeding(all) * m_wound_pain_k;
+        if (wound_cap > m_pain)
+            ChangePain(std::min(m_wound_pain_rate * m_wound_pain_k * rise_dt, wound_cap - m_pain));
+        const float fracture_cap = Fracture(all) * m_fracture_pain_k;
+        if (fracture_cap > m_pain)
+            ChangePain(std::min(m_fracture_pain_rate * m_fracture_pain_k * rise_dt, fracture_cap - m_pain));
 
         const float frac = Fracture(all);
         if (frac > 0.1f)
         {
             CActor& A = m_owner->object();
             if (A.character_physics_support() && A.character_physics_support()->movement())
-                ChangePain(A.character_physics_support()->movement()->GetVelocityActual() * m_fracture_move_pain_k * frac);
+                ChangePain(A.character_physics_support()->movement()->GetVelocityActual() * Device.fTimeDelta * m_fracture_move_pain_k * frac);
         }
     }
     ChangePain(-m_pain_v * dt);

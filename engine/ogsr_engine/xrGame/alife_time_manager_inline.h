@@ -17,7 +17,9 @@ IC void CALifeTimeManager::set_time_factor(float time_factor)
 
 IC void CALifeTimeManager::advance_game_time(u32 dt_ms)
 {
-    m_game_time += dt_ms;
+    // NLC (docs/FPS_TIMING_DESIGN.md 4): rebase on the current game time; m_game_time alone lost the time run since
+    // the last rebase (tf x real time since load or the last time factor change)
+    m_game_time = game_time() + dt_ms;
     m_start_time = Device.dwTimeGlobal;
 };
 

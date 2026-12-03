@@ -200,6 +200,7 @@ private:
     float m_fracture_pain_rate{};
     float m_fracture_incarnation_v{};
     float m_fracture_move_pain_k{};
+    float m_pain_rise_max_tf{25.f};
     float m_blood_parts_coef{1.f};
     float m_bleed_speed_k{1.f};
     float m_legs_min_power{0.6f}; // stamina cap floor

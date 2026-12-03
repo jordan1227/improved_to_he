@@ -79,7 +79,8 @@ function apply_garbage_art( obj, garbage_arts )
 
     if dyn > max_dyn then return end
 
-    local new_rad = compute_rad_val( base_rad, max_rad, dyn, max_dyn )
+    -- x2/3 after the 1e-4 rounding: belt effects were rescaled with the engine belt fix (docs/FPS_TIMING_DESIGN.md 7)
+    local new_rad = compute_rad_val( base_rad, max_rad, dyn, max_dyn ) * 2 / 3
 
 	update_prop( af_obj, "radiation_restore_speed", new_rad )
 
@@ -127,11 +128,16 @@ function on_game_loaded()
 end
 
 function on_garbage_take_art( obj, sobj )
-	if not is_garbage_level then return end
     if not obj:is_artefact() then return end
-    if not ( kotovod.art_is_bio_art( obj:id() ) or vergas_art.is_in_vergas_table( obj:id() ) ) then return end
-    add_garbage_art( obj:id(), obj:section() )
-    apply_garbage_art( obj )
+    if is_garbage_level and ( kotovod.art_is_bio_art( obj:id() ) or vergas_art.is_in_vergas_table( obj:id() ) ) then
+        add_garbage_art( obj:id(), obj:section() )
+        apply_garbage_art( obj )
+        return
+    end
+    -- sivol (docs/FPS_TIMING_DESIGN.md 7): a garbage art picked up anywhere (stash, corpse, trader) recomputes its
+    -- stored radiation, which may be on the scale from before the belt rescale
+    local props = ui_arc_container_menu.xp_read( obj:id() )
+    if props and props.rad then apply_garbage_art( obj ) end
 end
 
 

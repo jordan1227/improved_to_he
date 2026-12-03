@@ -226,6 +226,8 @@ public:
 public:
     //свойства артефактов
     virtual void UpdateArtefactsOnBelt();
+    // NLC (docs/FPS_TIMING_DESIGN.md 1): game seconds gathered toward the next 0.1 s belt step (was a function static)
+    float m_belt_update_time{};
 
     virtual ActorRestoreParams ActiveArtefactsOnBelt();
     virtual float HitArtefactsOnBelt(float, ALife::EHitType, bool = false);

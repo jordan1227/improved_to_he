@@ -7,7 +7,9 @@ local M = sivol_unknown_arts
 
 local SCHEMA_VERSION = 2
 local MIN_SUPPORTED_SCHEMA = 1
-local PROFILE_TABLE_VERSION = 2
+-- 3: restore values are on the post-belt-fix scale (x2/3, docs/FPS_TIMING_DESIGN.md 7); parse_block migrates older payloads
+local PROFILE_TABLE_VERSION = 3
+local BELT_RESCALE_TABLE = 3
 local NEXT_TOKEN_KEY = "sivol_unknown_arts.next_token"
 
 local RESTORE_PROPERTIES = {
@@ -311,6 +313,16 @@ local function parse_block(custom_data)
         end
     end
 
+    -- payloads written before the belt fix hold restore speeds on the old scale: bring them to x2/3 once and stamp the
+    -- new table version, so a re-encode stores the scaled values with table=3 and nothing is scaled twice
+    if payload.table < BELT_RESCALE_TABLE then
+        for _, prop in ipairs(RESTORE_PROPERTIES) do
+            local value = payload.values[prop]
+            if value and value ~= 0 then payload.values[prop] = value * 2 / 3 end
+        end
+        payload.table = BELT_RESCALE_TABLE
+    end
+
     return payload, nil
 end
 
@@ -466,11 +478,13 @@ local function lower_middle(rng, low, high)
 end
 
 local ORDINARY_BENEFITS = {
-    { key = "health_restore_speed", stat = "health", reference = 0.000045, step = 0.000001, pick_weight = 2 },
-    { key = "power_restore_speed", stat = "power", reference = 0.0018, step = 0.00005, pick_weight = 3 },
-    { key = "radiation_removal", value = "radiation_restore_speed", stat = "radiation", reference = -0.00014, step = 0.000005, pick_weight = 2 },
-    { key = "psy_health_restore_speed", stat = "psy", reference = 0.00018, step = 0.000005, pick_weight = 2 },
-    { key = "bleeding_restore_speed", stat = "bleeding", reference = -0.0012, step = 0.00005, pick_weight = 1 },
+    -- restore references and steps x2/3 with the engine belt fix (docs/FPS_TIMING_DESIGN.md 7), so a new roll is exactly
+    -- an old roll x2/3; references were 0.000045, 0.0018, -0.00014, 0.00018, -0.0012
+    { key = "health_restore_speed", stat = "health", reference = 0.00003, step = 0.000000666667, pick_weight = 2 },
+    { key = "power_restore_speed", stat = "power", reference = 0.0012, step = 0.0000333333, pick_weight = 3 },
+    { key = "radiation_removal", value = "radiation_restore_speed", stat = "radiation", reference = -0.0000933333, step = 0.00000333333, pick_weight = 2 },
+    { key = "psy_health_restore_speed", stat = "psy", reference = 0.00012, step = 0.00000333333, pick_weight = 2 },
+    { key = "bleeding_restore_speed", stat = "bleeding", reference = -0.0008, step = 0.0000333333, pick_weight = 1 },
     { key = "radiation_protection", value = "radiation_immunity", stat = "radiation", reference = 0.08, step = 0.005, pick_weight = 2, coefficient = true },
     { key = "carrying_capacity", value = "additional_inventory_weight2", stat = "carry", reference = 3.0, step = 0.1, pick_weight = 1, carry = true },
 }
@@ -482,8 +496,9 @@ local WEAR_BENEFITS = {
 }
 
 local DRAWBACKS = {
-    { key = "radiation_emission", stat = "radiation", value = "radiation_restore_speed", low = 0.00004, high = 0.00012, step = 0.000005 },
-    { key = "stamina_drain", stat = "power", value = "power_restore_speed", low = 0.0004, high = 0.0014, step = 0.00005 },
+    -- x2/3 with the engine belt fix (docs/FPS_TIMING_DESIGN.md 7); was 0.00004-0.00012 and 0.0004-0.0014
+    { key = "radiation_emission", stat = "radiation", value = "radiation_restore_speed", low = 0.0000266667, high = 0.00008, step = 0.00000333333 },
+    { key = "stamina_drain", stat = "power", value = "power_restore_speed", low = 0.000266667, high = 0.000933333, step = 0.0000333333 },
     { key = "burn_vulnerability", stat = "damage", damage = "burn", value = "burn_immunity", low = 0.03, high = 0.09, step = 0.005 },
     { key = "shock_vulnerability", stat = "damage", damage = "shock", value = "shock_immunity", low = 0.03, high = 0.09, step = 0.005 },
     { key = "chemical_vulnerability", stat = "damage", damage = "chemical", value = "chemical_burn_immunity", low = 0.03, high = 0.09, step = 0.005 },

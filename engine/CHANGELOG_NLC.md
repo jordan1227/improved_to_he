@@ -5,6 +5,17 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.264 (2026-12-03)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `2AA042C3ACC80825091A7DD937C9B2E696549E6896C926FA2C28F24A2884223E` (archived with its PDB in `nlc_tools/builds/20261203_031553_2aa042c3`).
+- **Status:** runtime pending. Built on `nlc-3.589.263`. Design: `docs/FPS_TIMING_DESIGN.md`.
+- Belt and outfit restore effects no longer depend on frame rate: `CActor::UpdateArtefactsOnBelt` adds the frame's game time before the 0.1 s check (it dropped one frame per cycle: 50% of config at 30 FPS, 67% at 60, 75% at 144). The timer is a member (`m_belt_update_time`, reset in `net_Spawn`). Configs were scaled by 2/3 with it to keep the 60 FPS feel.
+- Body pain: wound and fracture pain rise per game second (capped at an awake rate, `pain_rise_max_tf`, and at their caps), movement pain per metre walked; they were fixed steps per frame. `actor.ltx` keys rescaled.
+- `m_bIsBleeding` is only rewritten on a real condition step, not on the hit path's dt 0.
+- `advance_game_time` rebases on the current game time instead of dropping the time since the last rebase.
+- `CPHSkeleton::Spawn`: a split body piece whose source is gone spawns as a normal body with a log line instead of a FATAL "no source" on load.
+
 ## nlc-3.589.263 (2026-12-03)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

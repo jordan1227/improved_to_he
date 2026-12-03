@@ -54,6 +54,7 @@ CActor* Actor()
 BOOL CActor::net_Spawn(CSE_Abstract* DC)
 {
     m_holder_id = ALife::_OBJECT_ID(-1);
+    m_belt_update_time = 0.f; // NLC (docs/FPS_TIMING_DESIGN.md 1)
     m_feel_touch_characters = 0;
     m_snd_noise = 0.0f;
     m_sndShockEffector = NULL;
