@@ -39,6 +39,7 @@ extern void restore_actor();
 #include "embedded_editor/embedded_editor_main.h"
 #include "ui/UICustomEdit.h" // NLC
 #include "ui/UIMultiLineEdit.h" // NLC
+#include "nlc_view_lock.h" // NLC
 
 // NLC: true while a text field inside this UI owns the keyboard
 static bool nlc_ui_text_input_active(CUIWindow* w)
@@ -100,7 +101,9 @@ void CLevel::IR_OnMouseMove(int dx, int dy)
     if (CImGuiEditor::Get().Editor_MouseMove(dx, dy))
         return;
 
-    if (g_bDisableAllInput)
+    // NLC: an animation view lock lets the mouse look through level.disable_input() (docs/ANIM_VIEW_LOCK_DESIGN.md);
+    // keys and the wheel stay blocked, UI and pause below still take the move first
+    if (g_bDisableAllInput && !nlc_view_lock::allows_look())
         return;
     if (HUD().GetUI()->IR_OnMouseMove(dx, dy))
         return;

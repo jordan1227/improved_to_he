@@ -1,0 +1,48 @@
+#include "common.h"
+#include "screenspace_common.h"
+#include "screenspace_dof.h"
+
+Texture2D t_zbuffer; // R24G8
+
+// NLC: focus DOF for scripted animations (knife harvest; docs/ANIM_VIEW_LOCK_DESIGN.md 7, 13). Set from Lua with
+// shader_set_custom_param("m_nlc_focus_dof", focus_m, sharp_m, far_k, strength); strength 0 = off.
+// World depth comes from the G-buffer (s_position.z, view space). Everything nearer than s = focus + sharp stays sharp
+// (hands, the corpse); past it the blur grows like a lens circle of confusion, (1 - s / z), so there is no edge to see
+// on the ground. It is full at z = far_k * s and moves from the half-size blur into the quarter-size one. The sky
+// counts as far.
+uniform float4 m_nlc_focus_dof;
+
+float3 nlc_focus_dof(float2 tc, float3 img)
+{
+    if (m_nlc_focus_dof.w <= 0)
+        return img;
+
+    const float z = s_position.SampleLevel(smp_nofilter, tc, 0).z;
+    const float s = max(m_nlc_focus_dof.x + m_nlc_focus_dof.y, 0.1f);
+    const float k = max(m_nlc_focus_dof.z, 1.1f);
+    float coc = z <= SKY_EPS ? 1.0f : saturate((1.0f - s / max(z, s)) / (1.0f - 1.0f / k));
+    coc = coc * coc * (3.0f - 2.0f * coc); // soft start and end
+    if (coc <= 0)
+        return img;
+
+    const float3 b2 = s_blur_2.SampleLevel(smp_rtlinear, tc, 0).rgb;
+    const float3 b4 = s_blur_4.SampleLevel(smp_rtlinear, tc, 0).rgb;
+    const float3 blur = lerp(b2, b4, saturate(coc * 2.0f - 1.0f));
+    return lerp(img, blur, saturate(coc * 2.0f) * saturate(m_nlc_focus_dof.w));
+}
+
+inline float get_depth(float2 tc)
+{
+    const float depth = t_zbuffer.SampleLevel(smp_nofilter, tc, 0).x;
+    return dev_mProject.z * rcp(min(1.0f, depth * 50.0f) - dev_mProject.w);
+}
+
+float4 main(p_screen I) : SV_TARGET
+{
+    const float Depth = get_depth(I.tc0.xy);
+
+    float3 img = s_image.Sample(smp_nofilter, I.tc0).rgb;
+
+    img = SSFX_DOF(I.tc0, Depth, img);
+    return float4(nlc_focus_dof(I.tc0, img), 1.0); // NLC
+}

@@ -278,6 +278,19 @@ function acquire_input(token)
     return true
 end
 
+-- NLC animation view lock (docs/ANIM_VIEW_LOCK_DESIGN.md 5): the mouse looks around inside the [profile] limits
+-- (config/misc/view_lock.ltx) while the hands stay on the anchor. Pairs with acquire_input: keys stay blocked.
+-- Returns false on an older engine or when the engine refuses the lock (dead actor, not first eye, grab running).
+function acquire_view(token, profile)
+    if not (level and level.nlc_view_lock_begin) then return false end
+    if not acquire(token, "view") then return false end
+    if not level.nlc_view_lock_begin(profile) then
+        release_bookkeeping(token, "view")
+        return false
+    end
+    return true
+end
+
 function release_resource(token, resource)
     if not release_bookkeeping(token, resource) then return false end
     diag("release owner=%s root=%d resource=%s",
@@ -297,6 +310,10 @@ function release_resource(token, resource)
         if db and db.actor == token.actor and token.actor:alive()
             and level and level.enable_input then
             level.enable_input()
+        end
+    elseif resource == "view" and not resource_is_held("view") then
+        if level and level.nlc_view_lock_end then
+            level.nlc_view_lock_end(tostring(token.owner) .. ": " .. tostring(token.reason or "release"))
         end
     end
     return true

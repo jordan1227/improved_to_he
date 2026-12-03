@@ -38,6 +38,7 @@
 #include "ui/UIDiaryWnd.h"
 
 #include "debug_renderer.h"
+#include "nlc_view_lock.h" // NLC
 
 CActor* g_actor = NULL;
 
@@ -221,6 +222,8 @@ BOOL CActor::net_Spawn(CSE_Abstract* DC)
 void CActor::net_Destroy()
 {
     inherited::net_Destroy();
+
+    nlc_view_lock::reset("actor net_Destroy"); // NLC: no lock or HUD FOV multiplier survives a load or level change
 
     if (m_holder_id != ALife::_OBJECT_ID(-1))
         Level().client_spawn_manager().remove(m_holder_id, ID());

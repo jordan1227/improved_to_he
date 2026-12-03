@@ -879,6 +879,14 @@ function visible_body_binder:fastcall()
 			self.view_x, self.view_z = 0, 1
 		end
 	end
+	-- NLC animation view lock (docs/ANIM_VIEW_LOCK_DESIGN.md 5): while the head looks around, the legs and the body
+	-- keep the lock's anchor heading, so they stay planted and do not swing around the camera
+	if level.nlc_view_lock_active and level.nlc_view_lock_active() then
+		local anchor = level.nlc_view_lock_anchor_dir()
+		if anchor and (anchor.x * anchor.x + anchor.z * anchor.z) > 0.25 then
+			self.view_x, self.view_z = anchor.x, anchor.z
+		end
+	end
 
 	-- Placement offsets blended by how far the view is tilted down.
 	local down_t = (-aim.y - PITCH_BLEND_START) / (PITCH_BLEND_END - PITCH_BLEND_START)

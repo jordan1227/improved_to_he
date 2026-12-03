@@ -334,7 +334,17 @@ Fvector CScriptGameObject::bone_position(LPCSTR bone_name) const
     else
         bone_id = k->LL_GetBoneRoot();
 
-    ASSERT_FMT_DBG(bone_id != BI_NONE, "model doesn't have bone [%s] for section [%s]", bone_name, object().cNameSect().c_str());
+    // NLC: a missing bone returns the object's position with a log line (once per object) instead of the FATAL in
+    // LL_GetBoneInstance. A stalker corpse that comes online over 2 game hours after death wears the backpack
+    // corpse_visual (CCustomMonster::visual_name) with no humanoid bones (docs/ANIM_VIEW_LOCK_DESIGN.md 14.1)
+    if (bone_id == BI_NONE)
+    {
+        static xr_set<u16> logged;
+        if (logged.insert(object().ID()).second)
+            Msg("! [bone_position] [%s] visual [%s] has no bone [%s], returning the object position", object().cName().c_str(),
+                object().cNameVisual().c_str(), bone_name);
+        return object().Position();
+    }
 
     Fmatrix matrix;
     matrix.mul_43(object().XFORM(), k->LL_GetBoneInstance(bone_id).mTransform);

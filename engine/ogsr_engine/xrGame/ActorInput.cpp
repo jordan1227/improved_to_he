@@ -37,6 +37,7 @@ float g_nlc_actor_look_k = 1.f; // NLC flytrap (docs/ANOMALY_DESIGN.md 22)
 #include "Missile.h"
 #include "PDA.h"
 #include "ui/UIPDAWnd.h"
+#include "nlc_view_lock.h" // NLC
 
 bool g_bAutoClearCrouch = true;
 int g_iCrouchState = 0;
@@ -423,6 +424,18 @@ void CActor::IR_OnMouseMove(int dx, int dy)
         extern float g_3dss_lens_sens;
         const float lens = 1.f + (_max(lens_wpn->LensMag(), 1.f) - 1.f) * lens_wpn->GetZRotatingFactor();
         scale /= powf(lens, g_3dss_lens_sens);
+    }
+    // NLC: animation view lock (docs/ANIM_VIEW_LOCK_DESIGN.md): the step goes to the soft-limited offset around the anchor,
+    // and the HUD inertia sees only the share of the look the hands follow (none while they stay on the anchor)
+    if (nlc_view_lock::active())
+    {
+        const float dyaw = dx ? float(dx) * scale : 0.f; // kRIGHT adds to yaw
+        const float dpitch = dy ? ((psMouseInvert.test(1)) ? -1 : 1) * float(dy) * scale * 3.f / 4.f : 0.f; // kUP adds to pitch
+        nlc_view_lock::on_look(dyaw, dpitch);
+        const float share = nlc_view_lock::hud_look_share();
+        if (share > 0.f)
+            nlc_gunplay::add_look_input(_abs(dyaw) * share, _abs(dpitch) * share);
+        return;
     }
     if (dx)
     {

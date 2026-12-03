@@ -5,6 +5,24 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.263 (2026-12-03)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `83E6A267268EDE0B5CA26487EE7456399771D0FDADA25A7EDE4067EB7E9096AC` (archived with its PDB in `nlc_tools/builds/20261203_022713_83e6a267`).
+- **Status:** runtime pending. Built on `nlc-3.589.262`.
+- `CScriptGameObject::bone_position`: a bone missing from the model returns the object position and logs `! [bone_position] [<name>] visual [<visual>] has no bone [<bone>]` once per object id, instead of the FATAL in `LL_GetBoneInstance`. Stalker corpses that come online over 2 game hours after death wear the backpack `corpse_visual` with no humanoid bones (`docs/ANIM_VIEW_LOCK_DESIGN.md` 14.1).
+- Healing never raises the actor's bleeding (`CNlcBleedHeal`, wound_model 1): items, artifacts and body-part healing; if closing small wounds raised the average, all open wounds are scaled back. Natural closing is unchanged.
+- Body parts: a bandage's strength not needed by the dressed part goes to other bleeding parts (`body_spill_share`, heaviest first). Design: `docs/BLEED_TOOLTIP_SETTINGS_DESIGN.md`.
+
+## nlc-3.589.262 (2026-12-02)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `1F610C6F099A0C8181B923E3819557B06DF2787D991D02EA52349CFE4F96CF05` (archived with its PDB in `nlc_tools/builds/20261202_210544_1f610c6f`).
+- **Status:** runtime pending. Built on `nlc-3.589.261`. Design: `docs/ANIM_VIEW_LOCK_DESIGN.md` 4, 7, 11.
+- Animation view lock (`nlc_view_lock.{h,cpp}`): a scripted lock lets the mouse look around inside soft per-profile limits (`gamedata/config/misc/view_lock.ltx`) while the hands stay on the anchor (FOV-corrected HUD counter-rotation in `CActorCameraManager::UpdateCamEffectors`); eased look-at onto a point, a bone, or a keyword-matched bone (`level.nlc_view_lock_*`); the view is kept on release; the lock ends itself with a log line on death, actor change, non-first-eye camera, holder, external input handler, climbing and `net_Destroy`.
+- `level.nlc_set_hud_fov_k(k, ms)`: transient HUD FOV multiplier on `psHUD_FOV`, never saved.
+- `phase_dof` also runs while `m_nlc_focus_dof.w > 0` (animation focus DOF in `ogsr_dof.ps`).
+
 ## nlc-3.589.261 (2026-12-02)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

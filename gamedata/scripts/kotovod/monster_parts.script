@@ -17,6 +17,8 @@ local snd
 -- Вроде работает, всяко лучше апдейта. Надо в этот блок с Сяка перетягивать он монстер десы или там доделать типсы, т.к тут мы не обрабатываем доспавненные айтемы
 
 function on_late_init_all()
+	-- the tough-cut factor (set_cut_k, defined below): the engine factor map survives a load in the same session
+	if level.nlc_set_field_speed_factor then level.nlc_set_field_speed_factor("harvest", 1) end
 	-- [HE-PORT]
 	prune_foreign_kills()
 	correct_monster_tip()
@@ -173,18 +175,73 @@ function restore_stance(prev_stance)
 	end
 end
 
-local HARVEST_HUD_FOV_REGULAR = 0.84
-local HARVEST_HUD_FOV_IMPROVED = 0.94
-local HARVEST_DOF_TARGET = 0.65
+-- HUD FOV multiplier per knife clip (lower = hands larger, the shoulders leave the frame). Tune live:
+--   fl monster_parts.set_harvest_hud_fov("hoc", 0.7)
+harvest_hud_fov = { hoc = 0.57, m1 = 0.94 } -- hoc 0.57: runtime-accepted 2026-12-02 (the clip shows the shoulders above)
+function set_harvest_hud_fov(clip, k)
+	if harvest_hud_fov[clip] == nil or not tonumber(k) then
+		log2("[monster_parts] set_harvest_hud_fov: use (\"hoc\" or \"m1\", number), got %s %s", tostring(clip), tostring(k))
+		return
+	end
+	harvest_hud_fov[clip] = tonumber(k)
+	log2("[monster_parts] harvest hud_fov %s k=%.2f", clip, harvest_hud_fov[clip])
+end
 local HARVEST_DOF_DELAY_MS = 250
 local HARVEST_VISUAL_IN_MS = 300
 local HARVEST_VISUAL_OUT_MS = 400
-local HUD_FOV_EPSILON = 0.003
+
+-- NLC view lock + focus DOF (docs/ANIM_VIEW_LOCK_DESIGN.md 3, 6, 7, 12). Globals, so they can be tuned live between cuts.
+-- Where each knife clip's blade meets the part, in degrees from the screen centre (x + right, y + down). The camera
+-- aims so the part lands there instead of at the centre. Tune live, then cut again:
+--   fl monster_parts.set_harvest_aim("hoc", 0, 10)
+-- Runtime-accepted 2026-12-02: y = 30 for both clips. It puts the part at the bottom edge, under the hands (the
+-- clips cut below the view), so x makes no visible difference.
+harvest_aim = {
+	hoc = { x = 0, y = 30 }, -- anm_mob_harvest_hoc (wpn_knife)
+	m1 = { x = 0, y = 30 }, -- anm_mob_harvest_m1 (wpn_knife_m1)
+}
+function set_harvest_aim(clip, x, y)
+	local aim = harvest_aim[clip]
+	if not aim then
+		log2("[monster_parts] set_harvest_aim: clip must be \"hoc\" or \"m1\", got %s", tostring(clip))
+		return
+	end
+	aim.x, aim.y = tonumber(x) or 0, tonumber(y) or 0
+	log2("[monster_parts] harvest aim %s x=%.1f y=%.1f", clip, aim.x, aim.y)
+end
+harvest_focus_start = 0.25 -- m past the focus distance that stay sharp
+harvest_focus_far = 4 -- the blur grows with distance like a lens (no edge) and is full at this multiple of the sharp range
+harvest_focus_strength = 0.6 -- 0 = no DOF during the cut
+local HARVEST_LOOK_MS = 500 -- look-at ease onto the part; the mouse weight ramps with it
+local HARVEST_AUTOFOCUS_ANGLE = math.rad(15) -- head turned further than this from the part: focus on the crosshair target
+local HARVEST_AUTOFOCUS_RAY_MS = 100
+local HARVEST_FOCUS_EASE_S = 0.25
+
+-- Bone-name keywords per part (engine nlc_view_lock_look_at_part: the matching bone nearest the crosshair wins, so
+-- aiming at the leg you want matters). No match: the wound ray point, then the corpse centre (get_wound_pos).
+local HARVEST_PART_BONES = {
+	mutant_dog_tail = "tail",
+	mutant_psevdodog_tail = "tail",
+	mutant_tail_cat = "tail",
+	mutant_face_tushkano = "head",
+	mutant_zombie_hand = "hand",
+	mutant_burer_hand = "hand",
+	mutant_hand_kontroler = "hand",
+	mutant_psevdogigant_hand = "hand",
+	mutant_boar_leg = "foot,calf",
+	mutant_snork_leg = "foot,calf",
+	mutant_chimera_kogot = "hand,foot",
+	mutant_flesh_eye = "eye,head",
+	mutant_poltergeist_glas = "eye,head",
+	mutant_krovosos_jaw = "jaw,head",
+	mutant_flesh_shkura = "spine",
+	mutant_e_chimera_kidney = "spine,pelvis",
+}
 
 local HARVEST_REGULAR_SPEED = 0.95
 local HARVEST_IMPROVED_SPEED = 1.10
-local HARVEST_REGULAR_DELAY_MIN = 600
-local HARVEST_REGULAR_DELAY_MAX = 1100
+local HARVEST_REGULAR_DELAY_MIN = 800 -- pause before the bag stow, by complexity (was 600..1100; 2026-12-03 regular knife nerf)
+local HARVEST_REGULAR_DELAY_MAX = 1300
 local HARVEST_IMPROVED_DELAY_MIN = 100
 local HARVEST_IMPROVED_DELAY_MAX = 200
 local HARVEST_COMPLEXITY_MIN = 2300
@@ -207,107 +264,158 @@ local function smoothstep(value)
 	return value * value * (3 - 2 * value)
 end
 
-local function read_hud_fov()
-	local ok, value = pcall(function() return get_console():get_float("hud_fov") end)
-	return ok and tonumber(value) or nil
+-- Tough cut (docs/ANIM_VIEW_LOCK_DESIGN.md 14.2): the clip runs at its base speed in the approach and the pull, and the
+-- saw between them takes the mutant's complexity, so the whole cut lasts base / lerp(1.10, 0.85, complexity) and a tough
+-- part reads as a slow saw. Driven through the engine field factor "harvest" (the flytrap path rescales the running
+-- clip and its end time the frame it changes); reset to 1 on every exit.
+harvest_phases = { hoc = { 0.25, 0.75 }, m1 = { 0.25, 0.75 } } -- saw start and end, as fractions of the clip
+function set_harvest_phases(clip, a, b)
+	a = math.max(0, math.min(1, tonumber(a) or 0.25))
+	b = math.max(a, math.min(1, tonumber(b) or 0.75))
+	harvest_phases[clip] = { a, b }
+	log2("[monster_parts] harvest phases %s: saw %.2f..%.2f", tostring(clip), a, b)
+end
+-- whole-cut speed multiplier per clip at complexity 0 (dog tail) and 1 (pseudogiant hand); the regular knife never cuts
+-- faster than its base clip, the M1 gets quicker on easy parts (user, 2026-12-03)
+local HARVEST_SPEED_RANGE = { hoc = { 1.00, 0.85 }, m1 = { 1.10, 0.85 } }
+local HARVEST_SNAG_COMPLEXITY = 0.6 -- tougher parts snag once in the saw
+local HARVEST_SNAG_K = 0.6
+local HARVEST_SNAG_MS = 150
+
+local function set_cut_k(k)
+	if level and level.nlc_set_field_speed_factor then level.nlc_set_field_speed_factor("harvest", k) end
 end
 
-local function write_harvest_hud_fov(visual, value)
-	if not visual.hud_owned or not value then return end
+local function flytrap_k()
+	return sivol_flytrap and sivol_flytrap.hands_k and sivol_flytrap.hands_k() or 1
+end
 
-	if visual.last_hud_written and math.abs(value - visual.last_hud_written) <= 0.0005 then
-		return
+-- duration: what play_hud_motion returned (clip at anim_speed x the flytrap factor of that moment)
+local function start_cut_plan(clip, complexity, anim_speed, duration, now)
+	duration = tonumber(duration)
+	if not level.nlc_set_field_speed_factor or not duration or duration <= 0 then return nil end
+	local ph = harvest_phases[clip] or harvest_phases.hoc
+	local a, b = ph[1], ph[2]
+	if b - a < 0.05 then a, b = 0, 1 end -- no saw window: the whole clip takes the complexity
+	local range = HARVEST_SPEED_RANGE[clip] or HARVEST_SPEED_RANGE.hoc
+	local m = range[1] + (range[2] - range[1]) * complexity
+	local fs = b - a
+	local saw_k = math.max(0.4, math.min(1.8, fs / math.max(1 / m - 1 + fs, 0.01)))
+	local cut = { a = a, b = b, saw_k = saw_k, len = duration, p = 0, last = now, k = 1, seg = "approach",
+		speed = anim_speed, hk0 = flytrap_k() }
+	if complexity > HARVEST_SNAG_COMPLEXITY then cut.snag_at = a + fs * (0.3 + 0.4 * math.random()) end
+	harvest_log("[monster_parts] harvest plan clip=%s saw=%.2f..%.2f saw_k=%.2f planned=%d snag=%s",
+		clip, a, b, saw_k, math.floor(duration * (a + fs / saw_k + 1 - b) + 0.5),
+		cut.snag_at and string.format("%.2f", cut.snag_at) or "none")
+	return cut
+end
+
+-- advances the clip progress at the speed really in effect and switches the factor per segment; true when the clip ended
+local function update_cut_speed(state, now)
+	local cut = state.cut
+	if not cut then return now >= state.phase_due_at end
+	local hk = flytrap_k()
+	-- the engine clamps the product of the field factors to 0.3..2 (player_hud.cpp nlc_set_hud_speed_factor)
+	cut.p = cut.p + (now - cut.last) * math.max(0.3, math.min(2, cut.k * hk)) / math.max(0.3, math.min(2, cut.hk0))
+	cut.last = now
+	local f = cut.p / cut.len
+	if f >= 1 then return true end
+	local seg, k = "pull", 1
+	if f < cut.a then
+		seg = "approach"
+	elseif f < cut.b then
+		seg, k = "saw", cut.saw_k
+		if cut.snag_at and not cut.snag_until and f >= cut.snag_at then cut.snag_until = now + HARVEST_SNAG_MS end
+		if cut.snag_until and now < cut.snag_until then seg, k = "snag", cut.saw_k * HARVEST_SNAG_K end
 	end
-
-	local live = read_hud_fov()
-	if visual.last_hud_written and live
-		and math.abs(live - visual.last_hud_written) > HUD_FOV_EPSILON
-	then
-		visual.hud_owned = false
-		log2("[monster_parts] HUD FOV ownership lost; external value preserved")
-		return
+	if seg ~= cut.seg then
+		cut.seg, cut.k = seg, k
+		set_cut_k(k)
+		if state.cut_sound then state.cut_sound.frequency = cut.speed * k * hk end
+		harvest_log("[monster_parts] harvest phase=%s k=%.2f at=%.2f", seg, k, f)
+	elseif state.cut_sound and math.abs(hk - (cut.hk or cut.hk0)) > 0.01 then
+		state.cut_sound.frequency = cut.speed * cut.k * hk -- a Flytrap entered or left mid-segment
 	end
+	cut.hk = hk
+	return false
+end
 
-	local ok = pcall(function()
-		get_console():execute(string.format("hud_fov %.4f", value))
-	end)
-	if ok then
-		visual.last_hud_written = value
+local function set_focus_dof(focus, strength)
+	if strength and strength > 0 then
+		shader_set_custom_param("m_nlc_focus_dof", focus, harvest_focus_start, harvest_focus_far, strength)
 	else
-		visual.hud_owned = false
+		shader_set_custom_param("m_nlc_focus_dof", 0, 0, 0, 0)
 	end
 end
+
+local function set_hud_fov_k(k, ms)
+	-- engine-side and transient: the player's hud_fov setting is never written (design 1.1.6)
+	if level.nlc_set_hud_fov_k then level.nlc_set_hud_fov_k(k, ms) end
+end
+
+-- Focus distance (design 7, stage C): the part while the head stays near it, else whatever the crosshair is on.
+local function harvest_focus_target(visual, now)
+	local wound = harvest_state and harvest_state.focus_point
+	local off = level.nlc_view_lock_offset_angle and level.nlc_view_lock_offset_angle() or 0
+	if wound and off < HARVEST_AUTOFOCUS_ANGLE then
+		return device().cam_pos:distance_to(wound)
+	end
+	if now >= (visual.next_ray or 0) then
+		visual.next_ray = now + HARVEST_AUTOFOCUS_RAY_MS
+		local d = tonumber(level.get_target_dist and level.get_target_dist() or 0) or 0
+		visual.ray_focus = (d > 0.2 and d < 100) and d or 100
+	end
+	return visual.ray_focus or visual.focus or 1
+end
+
 local function update_harvest_visual()
 	local visual = harvest_visual
 	if not visual then return end
 
-	local elapsed = time_global() - visual.started_at
-	local duration = visual.restoring and HARVEST_VISUAL_OUT_MS or HARVEST_VISUAL_IN_MS
-	local progress = math.min(1, elapsed / duration)
-	local k = smoothstep(progress)
-	local hud_target = visual.restoring and visual.base_hud_fov or visual.target_hud_fov
-	local dof_target = visual.restoring and 0 or HARVEST_DOF_TARGET
-	if visual.hud_owned then
-		visual.current_hud_fov = visual.start_hud_fov + (hud_target - visual.start_hud_fov) * k
-		write_harvest_hud_fov(visual, visual.current_hud_fov)
+	local now = time_global()
+	local elapsed = now - visual.started_at
+	local strength
+	if visual.restoring then
+		strength = (visual.start_strength or 0) * (1 - smoothstep(math.min(1, elapsed / HARVEST_VISUAL_OUT_MS)))
+	else
+		strength = harvest_focus_strength * smoothstep(math.max(0, math.min(1, (elapsed - HARVEST_DOF_DELAY_MS) / HARVEST_VISUAL_IN_MS)))
 	end
 
-	local dof_progress = progress
-	if not visual.restoring then
-		dof_progress = math.max(0, math.min(1, (elapsed - HARVEST_DOF_DELAY_MS) / HARVEST_VISUAL_IN_MS))
+	local dt = visual.last_t and (now - visual.last_t) / 1000 or 0
+	visual.last_t = now
+	local target = harvest_focus_target(visual, now)
+	if visual.focus then
+		visual.focus = visual.focus + (target - visual.focus) * (1 - math.exp(-dt / HARVEST_FOCUS_EASE_S))
+	else
+		visual.focus = target
 	end
-	local dof_k = smoothstep(dof_progress)
-	visual.current_dof = visual.start_dof + (dof_target - visual.start_dof) * dof_k
+	visual.strength = strength
+	set_focus_dof(visual.focus, strength)
 
-	if not visual.last_dof_written or math.abs(visual.current_dof - visual.last_dof_written) > 0.005 then
-		set_dof_params(visual.current_dof, visual.current_dof, visual.current_dof, visual.current_dof)
-		visual.last_dof_written = visual.current_dof
-	end
-
-	if visual.restoring and progress >= 1 then
-		if visual.hud_owned then write_harvest_hud_fov(visual, visual.base_hud_fov) end
-		set_dof_params(0, 0, 0, 0)
+	if visual.restoring and elapsed >= HARVEST_VISUAL_OUT_MS then
+		set_focus_dof(0, 0)
 		harvest_visual = nil
 	end
 end
 
 local function begin_harvest_visual(hud_fov_multiplier)
-	if harvest_visual then
-		if harvest_visual.hud_owned then
-			write_harvest_hud_fov(harvest_visual, harvest_visual.base_hud_fov)
-		end
-		set_dof_params(0, 0, 0, 0)
-	end
-
-	local base_hud_fov = read_hud_fov()
-	harvest_visual = {
-		base_hud_fov = base_hud_fov,
-		target_hud_fov = base_hud_fov and math.max(0.05, math.min(0.99, base_hud_fov * hud_fov_multiplier)) or nil,
-		current_hud_fov = base_hud_fov,
-		start_hud_fov = base_hud_fov,
-		current_dof = 0,
-		start_dof = 0,
-		started_at = time_global(),
-		hud_owned = base_hud_fov ~= nil,
-		last_hud_written = nil,
-		last_dof_written = nil,
-		restoring = false,
-	}
+	harvest_visual = { started_at = time_global(), restoring = false, strength = 0 }
+	set_hud_fov_k(hud_fov_multiplier, HARVEST_VISUAL_IN_MS)
 end
 
 local function restore_harvest_visual(immediate)
+	set_hud_fov_k(1, immediate and 0 or HARVEST_VISUAL_OUT_MS)
 	local visual = harvest_visual
 	if not visual then return end
 
 	if immediate then
-		if visual.hud_owned then write_harvest_hud_fov(visual, visual.base_hud_fov) end
-		set_dof_params(0, 0, 0, 0)
+		set_focus_dof(0, 0)
 		harvest_visual = nil
 		return
 	end
+	if visual.restoring then return end
 
-	visual.start_hud_fov = visual.current_hud_fov
-	visual.start_dof = visual.current_dof
+	visual.start_strength = visual.strength or 0
 	visual.started_at = time_global()
 	visual.restoring = true
 end
@@ -326,11 +434,22 @@ local function begin_harvest(monster)
 		saved_stance = get_actor_stance(),
 		stance_started = false,
 	}
+	-- NLC: the harvest holds the shared HUD channel (other presentations wait) and, through it, the view lock
+	local token = hud_animation_owner.reserve("monster harvest")
+	if token and hud_animation_owner.activate(token, "harvest") then
+		harvest_state.owner = token
+	elseif token then
+		hud_animation_owner.release(token, "harvest activation failed")
+		log2("[monster_parts] HUD owner activation failed: no view lock this cut")
+	else
+		log2("[monster_parts] HUD owner busy: no view lock this cut")
+	end
 	is_processing = true
 	return harvest_generation
 end
 
 local function cleanup_harvest(reason, interrupted)
+	set_cut_k(1) -- the tough-cut factor never outlives the cut
 	local state = harvest_state
 	if not state then
 		if interrupted then restore_harvest_visual(true) end
@@ -344,14 +463,22 @@ local function cleanup_harvest(reason, interrupted)
 
 	if interrupted then
 		pcall(function() game.stop_hud_motion() end)
+		if state.cut_sound and state.cut_sound:playing() then state.cut_sound:stop() end -- the cut sound ends with the cut
 	end
 
-	local cam = actor_camera(0)
-	if cam and state.saved_pitch then
-		if interrupted then
-			cam.pitch = state.saved_pitch
-		else
-			ease_camera_pitch_to(state.saved_pitch, 500)
+	-- NLC view lock (docs/ANIM_VIEW_LOCK_DESIGN.md 3.3): the view stays where the player left it. Releasing the owner
+	-- token ends the lock; the hands blend back to the camera while they are empty.
+	if state.owner then
+		hud_animation_owner.release(state.owner, reason)
+		state.owner = nil
+	elseif state.saved_pitch and not state.locked then
+		local cam = actor_camera(0) -- no lock (older engine, busy owner): the old pitch restore
+		if cam then
+			if interrupted then
+				cam.pitch = state.saved_pitch
+			else
+				ease_camera_pitch_to(state.saved_pitch, 500)
+			end
 		end
 	end
 
@@ -403,7 +530,8 @@ local function update_harvest_phase()
 	if not state or not state.phase then return end
 
 	local now = time_global()
-	if state.phase == "skinning" and now >= state.phase_due_at then
+	if state.phase == "skinning" and update_cut_speed(state, now) then
+		set_cut_k(1) -- the stow clip starts at the field factor of its moment
 		if state.stow_delay > 0 then
 			state.phase = "transition"
 			state.phase_due_at = now + state.stow_delay
@@ -795,7 +923,7 @@ function on_monster_use( monster, who )
     -- Если есть мутантские части, проверяем нож
     if #mutant_items > 0 then
         if has_knife then
-            if not is_knife( active_item ) then
+            if active_item and not is_knife( active_item ) then
                 db.actor:activate_slot( 0 )
             end
             knife_ready = is_knife( active_item )
@@ -806,8 +934,7 @@ function on_monster_use( monster, who )
 			-- Сразу, если нож активен или 1500 мс
 			level.disable_input()
 			local token = begin_harvest(monster)
-			local wait = knife_ready and 0 or 1500
-			dsh.timeout(wait, function()
+			local function start_cut()
 				if not is_harvest_active(token) then return end
 				if not db.actor or not db.actor:alive() then
 					cleanup_harvest("actor_unavailable", true)
@@ -820,7 +947,25 @@ function on_monster_use( monster, who )
 					log2("[monster_parts] harvest error stage=prepare error=%s", tostring(err))
 					cleanup_harvest("error_prepare", true)
 				end
-			end)
+			end
+			-- [sivol] The cut clip brings its own knife and the wear is read from slot 0, so empty hands start at once
+			-- (no knife draw). Another item in hand: the knife switch hides it; start once the knife is idle (cap 1500 ms,
+			-- the old fixed wait).
+			if knife_ready or not active_item then
+				dsh.timeout(0, start_cut)
+			else
+				local deadline = time_global() + 1500
+				local function wait_knife()
+					if not is_harvest_active(token) then return end
+					local it = db.actor and db.actor:active_item()
+					if (it and is_knife(it) and it:get_hud_item_state() == global_flags.eIdle) or time_global() >= deadline then
+						start_cut()
+					else
+						dsh.timeout(50, wait_knife)
+					end
+				end
+				dsh.timeout(50, wait_knife)
+			end
             return
         end
     end
@@ -849,9 +994,22 @@ local function cast_ray( pos, dir, range, ignore_obj )
     }
 end
 
+-- The point that turns the camera yaw_deg to the right of pos as seen from the eye (the part then sits left of the
+-- centre). The corpse does not move, so a fixed point is safe.
+local function harvest_aim_point( pos, yaw_deg )
+    if yaw_deg == 0 then return pos end
+    local eye = device().cam_pos
+    local dx, dz = pos.x - eye.x, pos.z - eye.z
+    if dx * dx + dz * dz < 0.0025 then return pos end
+    local s = math.tan( math.rad( yaw_deg ) ) -- right of the horizontal view (dx, dz) is (dz, -dx)
+    return vector():set( pos.x + dz * s, pos.y, pos.z - dx * s )
+end
+
 function get_wound_pos( range, ignore_obj, target_obj )
     local pos0 = device().cam_pos
-    local dirn = vector():set( device().cam_dir ):normalize()
+    -- the standard camera direction: device().cam_dir carries camera effectors (design 8)
+    local cam = actor_camera( 0 )
+    local dirn = vector():set( cam and cam.direction or device().cam_dir ):normalize()
     local res = cast_ray( pos0, dirn, range, ignore_obj )
     if res.success and target_obj and res.object then
         local ok, same_target = pcall(function() return res.object:id() == target_obj:id() end)
@@ -925,20 +1083,34 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
         local cam = actor_camera(0)
         state.saved_pitch = cam and cam.pitch or nil
 
+        -- NLC view lock (docs/ANIM_VIEW_LOCK_DESIGN.md 3, 6): the camera eases onto the part's bone (else the wound ray
+        -- point), re-aimed every frame while the crouch still lowers the eye; the mouse then looks around inside the
+        -- [view_lock_harvest] limits and the hands stay on the part. The view is kept at the end.
         local wound_pos, target_source = get_wound_pos(5.0, db.actor, monster)
-        local pitch_delta = -math.rad(25)
-
-        if wound_pos and cam then
-            local cam_pos = device().cam_pos
-            local look_dir = vector():sub(wound_pos, cam_pos)
-            local target_pitch = look_dir:getP()
-            pitch_delta = target_pitch - state.saved_pitch
-            pitch_delta = math.max(-math.rad(45), math.min(math.rad(10), pitch_delta))
-        end
-
-        if state.saved_pitch and not strpos(monster:name(), "burer", 1, true) then
+        local bone = ""
+        local aim = harvest_aim[knife_sect == "wpn_knife_m1" and "m1" or "hoc"] or { x = 0, y = 0 }
+        state.locked = state.owner and hud_animation_owner.acquire_view(state.owner, "view_lock_harvest") or false
+        if state.locked then
+            -- the blade meets the part at (x, y) on screen: turn the camera the other way (y + down -> look higher)
+            local tokens = HARVEST_PART_BONES[part_section]
+            if tokens then
+                bone = level.nlc_view_lock_look_at_part(monster:id(), tokens, HARVEST_LOOK_MS, -aim.y) or ""
+            end
+            if bone ~= "" then
+                target_source = "bone"
+                wound_pos = monster:bone_position(bone)
+            end
+            if wound_pos and (bone == "" or aim.x ~= 0) then
+                level.nlc_view_lock_look_at(harvest_aim_point(wound_pos, -aim.x), HARVEST_LOOK_MS, -aim.y)
+            end
+        elseif wound_pos and cam then
+            -- no lock: pitch only, as before (the first-eye camera pitch is -getP(): positive looks down)
+            local look_dir = vector():sub(wound_pos, device().cam_pos)
+            local pitch_delta = math.max(-math.rad(45), math.min(math.rad(10), -look_dir:getP() - state.saved_pitch))
             ease_camera_pitch_to(state.saved_pitch + pitch_delta, 500)
         end
+        state.focus_point = wound_pos
+        local reach = wound_pos and db.actor:position():distance_to_xz(wound_pos) or -1
 
         -- Relinquish sprint/empty-hands camera ownership before capturing the
         -- value this animation must restore. Otherwise a transition frame can
@@ -957,7 +1129,7 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
         local improved_knife = knife_sect == "wpn_knife_m1"
         local anim = improved_knife and "anm_mob_harvest_m1" or "anm_mob_harvest_hoc"
         local anim_speed = improved_knife and HARVEST_IMPROVED_SPEED or HARVEST_REGULAR_SPEED
-        local hud_fov_multiplier = improved_knife and HARVEST_HUD_FOV_IMPROVED or HARVEST_HUD_FOV_REGULAR
+        local hud_fov_multiplier = harvest_hud_fov[improved_knife and "m1" or "hoc"] or 1
         local complexity = math.max(0, math.min(1,
             (time_by_monster - HARVEST_COMPLEXITY_MIN) / (HARVEST_COMPLEXITY_MAX - HARVEST_COMPLEXITY_MIN)))
         local delay_min = improved_knife and HARVEST_IMPROVED_DELAY_MIN or HARVEST_REGULAR_DELAY_MIN
@@ -969,10 +1141,18 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
         -- Keep the real slot-0 knife hidden through skinning, the balance delay,
         -- and the bag-stow animation. cleanup_harvest() restores it on every exit.
         sak.actor_hide_weapon()
+        set_cut_k(1) -- a clip starts at the field factor of its moment; the tough cut changes it while it runs
         local anim_duration = game.play_hud_motion(2, anim, "anm_show", false, anim_speed, true)
-        misc.easy_sound("interface\\item_usage\\harvest_use")
-        harvest_log("[monster_parts] harvest knife=%s part=%s anim=%s speed=%.2f duration=%s stow_delay=%s complexity=%.2f camera_target=%s pitch_delta=%.1f",
-            knife_sect, part_section, anim, anim_speed, tostring(anim_duration), stow_delay, complexity, target_source, math.deg(pitch_delta))
+        -- the cut sound follows the clip speed (a slowed clip plays a lower sound; flytrap rule, docs/ANOMALY_DESIGN.md 23)
+        -- and is kept so an interrupted cut stops it
+        local cut_sound = sound_object("interface\\item_usage\\harvest_use")
+        cut_sound:play(db.actor, 0, sound_object.s2d)
+        local hands_k = sivol_flytrap and sivol_flytrap.hands_k and sivol_flytrap.hands_k() or 1
+        cut_sound.frequency = anim_speed * hands_k
+        state.cut_sound = cut_sound
+        state.cut = start_cut_plan(improved_knife and "m1" or "hoc", complexity, anim_speed, anim_duration, time_global())
+        harvest_log("[monster_parts] harvest knife=%s part=%s anim=%s speed=%.2f duration=%s stow_delay=%s complexity=%.2f camera_target=%s bone=%s locked=%s reach=%.2f aim=%.1f,%.1f",
+            knife_sect, part_section, anim, anim_speed, tostring(anim_duration), stow_delay, complexity, target_source, bone, tostring(state.locked), reach, aim.x, aim.y)
 
         state.transfer = function()
             if state.transferred then return end

@@ -5,6 +5,7 @@ function element_0(shader, t_base, t_second, t_detail)
 	shader:dx10texture("s_image", "$user$postprocess0")
 	shader:dx10texture("s_position", "$user$position")
 	shader:dx10texture("s_blur_2", "$user$blur_2")
+	shader:dx10texture("s_blur_4", "$user$blur_4") -- NLC: focus DOF far blur (ogsr_dof.ps)
 	shader:dx10texture("t_zbuffer", "$user$zbuffer_dof");
 
 	shader:dx10sampler("smp_base")

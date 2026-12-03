@@ -6,6 +6,7 @@
 #include "../xr_3da/ObjectAnimator.h"
 #include "object_broker.h"
 #include "actor.h"
+#include "nlc_view_lock.h" // NLC
 
 void AddEffector(CActor* A, int type, const shared_str& sect_name)
 {
@@ -409,6 +410,7 @@ bool similar_cam_info(const SCamEffectorInfo& c1, const SCamEffectorInfo& c2)
 void CActorCameraManager::UpdateCamEffectors()
 {
     m_cam_info_hud = m_cam_info;
+    nlc_view_lock::hud_basis(m_cam_info_hud, m_cam_info.fFov); // NLC: hands stay on the view lock anchor; HUD-affecting effectors still add below
     inherited::UpdateCamEffectors();
 
     m_cam_info_hud.d.normalize();

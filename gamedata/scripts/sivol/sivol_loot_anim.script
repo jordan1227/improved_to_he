@@ -537,6 +537,16 @@ local function search_finish_mutant(st)
 	if st.on_done then st.on_done(monster) end
 end
 
+-- where the search looks: the bone, or 0.3 m above the body when the model lacks it (a stalker corpse that died
+-- over 2 game hours before coming online wears the backpack corpse_visual; bone_position on a missing bone is FATAL)
+local function body_point(obj, bone)
+	if obj:get_bone_id(bone) ~= 65535 then return obj:bone_position(bone) end
+	log2("[loot_anim] %s has no bone %s (visual %s), looking at its position", obj:name(), bone, tostring(obj:get_visual_name()))
+	local p = obj:position()
+	p.y = p.y + 0.3
+	return p
+end
+
 local function search_start(kind, target, look_pos)
 	local actor = db.actor
 	local blocked = why_not_start(actor)
@@ -690,7 +700,7 @@ function on_npc_use(npc, who)
 	if not npc:get_nonscript_usable() then return end -- a script blocked looting this body; the engine opens nothing either
 	local shift = key_state(DIK_keys.DIK_LSHIFT)
 	if shift == true or (type(shift) == "number" and shift ~= 0) then return end -- Shift + Use: the engine drags, no window
-	search_start("stalker", npc, npc:bone_position("bip01_spine1"))
+	search_start("stalker", npc, body_point(npc, "bip01_spine1"))
 end
 
 -- monster_parts.process_additional_items: dead mutant with non-part items.
@@ -699,7 +709,7 @@ end
 function search_mutant(monster, items, on_done)
 	if not config().search_enabled or search or state then return false end
 	local bone = strpos(monster:name(), "controller", 1, true) and "bip01_spine1" or "neck"
-	if not search_start("mutant", monster, monster:bone_position(bone)) then return false end
+	if not search_start("mutant", monster, body_point(monster, bone)) then return false end
 	search.item_ids = {}
 	for _, item in ipairs(items) do table.insert(search.item_ids, item:id()) end
 	search.on_done = on_done

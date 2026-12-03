@@ -270,6 +270,7 @@ float cam_HeightInterpolationSpeed = 8.f;
 #include "physics.h"
 #include "PHActivationShape.h"
 #include "debug_renderer.h"
+#include "nlc_view_lock.h" // NLC
 
 void CActor::cam_Update(float dt, float fFOV)
 {
@@ -294,6 +295,11 @@ void CActor::cam_Update(float dt, float fFOV)
         }
         else
             psHUD_FOV = psHUD_FOV_def;
+
+        // NLC: animation view lock (docs/ANIM_VIEW_LOCK_DESIGN.md): transient HUD FOV multiplier (never written to
+        // hud_fov), then the anchor ease, soft-limited offset and auto end, before the first-eye camera reads its angles
+        psHUD_FOV *= nlc_view_lock::hud_fov_k();
+        nlc_view_lock::frame(this);
     }
     //--#SM+#--
 

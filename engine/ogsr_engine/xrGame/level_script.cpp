@@ -704,6 +704,7 @@ void set_pp_effector_factor2(int id, float f)
 
 #include "relation_registry.h"
 #include "nlc_mutant_aim.h" // NLC
+#include "nlc_view_lock.h" // NLC
 
 int g_community_goodwill(LPCSTR _community, int _entity_id)
 {
@@ -1254,6 +1255,18 @@ void CLevel::script_register(lua_State* L)
             def("nlc_set_ads_speed_factor", [](LPCSTR name, float k) { nlc_set_hud_speed_factor(NLC_SPEED_ADS, name, k); }), // aim-in / aim-out speed
             def("nlc_set_actor_field_speed", [](float k) { g_nlc_actor_field_speed_k = std::clamp(k, 0.1f, 1.f); }), // NLC flytrap: actor movement factor
             def("nlc_set_look_factor", [](float k) { g_nlc_actor_look_k = std::clamp(k, 0.1f, 1.f); }), // NLC flytrap: mouse look factor
+            // NLC animation view lock (nlc_view_lock.cpp, docs/ANIM_VIEW_LOCK_DESIGN.md)
+            def("nlc_view_lock_begin", [](LPCSTR profile) { return nlc_view_lock::begin(profile); }),
+            def("nlc_view_lock_look_at", [](const Fvector& point, u32 ms, float pitch_offset_deg) { nlc_view_lock::look_at(point, ms, pitch_offset_deg); }),
+            def("nlc_view_lock_look_at_bone",
+                [](u16 id, LPCSTR bone, u32 ms, float pitch_offset_deg) { return nlc_view_lock::look_at_bone(id, bone, ms, pitch_offset_deg); }),
+            def("nlc_view_lock_look_at_part",
+                [](u16 id, LPCSTR tokens, u32 ms, float pitch_offset_deg) { return nlc_view_lock::look_at_part(id, tokens, ms, pitch_offset_deg); }),
+            def("nlc_view_lock_end", [](LPCSTR reason) { nlc_view_lock::end(reason); }),
+            def("nlc_view_lock_active", [] { return nlc_view_lock::active(); }),
+            def("nlc_view_lock_offset_angle", [] { return nlc_view_lock::offset_angle(); }),
+            def("nlc_view_lock_anchor_dir", [] { return nlc_view_lock::anchor_dir(); }),
+            def("nlc_set_hud_fov_k", [](float k, u32 ms) { nlc_view_lock::set_hud_fov_k(k, ms); }),
             // NLC silence anomaly (xr_3da/xr_area.cpp): zones registered now, AI sound deliveries weakened since the level started,
             // share of a sound kept between two points (1 = no silence zone involved)
             def("nlc_silence_zones", [] { return nlc_silence_zones(); }), def("nlc_silence_muted", [] { return nlc_silence_muted(); }),

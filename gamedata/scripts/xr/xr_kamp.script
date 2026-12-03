@@ -1049,6 +1049,13 @@ function evaluator_see_deadman:evaluate()
 end
 
 
+-- [HE-PORT] the bone the approach reads with bone_position (the grab bone is checked later against the physics
+-- shell); a stalker corpse that came online over 2 game hours after death wears the backpack corpse_visual, and
+-- bone_position on a missing bone is FATAL
+function has_grab_bones( obj )
+  return obj:get_bone_id( body_grab_bones[ obj:clsid() ] or "bip01_head" ) ~= 65535
+end
+
 function evaluator_see_deadman:check_item( obj, point0 )
   local npc = self.object
   obj = level.object_by_id( obj:id() )
@@ -1056,6 +1063,7 @@ function evaluator_see_deadman:check_item( obj, point0 )
     obj and obj.clsid and ( IsStalker( obj ) or IsMonster( obj ) )
     and ( not obj:alive() )
     and not nlc_corpse_guard.guarded( obj ) -- [HE-PORT] placed/story bodies stay until the player searched them
+    and has_grab_bones( obj ) -- [HE-PORT] a backpack corpse_visual has no bones to walk to or drag by
     and (
       ( not deadmansids[ obj:id() ] )
       or ( not level.object_by_id( deadmansids[ obj:id() ] ) )
