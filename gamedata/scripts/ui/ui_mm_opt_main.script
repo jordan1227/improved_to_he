@@ -129,7 +129,6 @@ local console_lines = {
 	["tab_gameplay:check_inv_manual_carbody"] = { "g_inv_manual_carbody on / off" },
 	["tab_gameplay:check_inv_manual_box"] = { "g_inv_manual_box on / off" },
 	["tab_gameplay:check_inv_rotate"] = { "g_inv_rotate on / off" },
-	["tab_gameplay:check_show_status_icons"] = { "hud_show_status_icons on / off" },
 	["tab_gameplay:check_autopause"] = { "keypress_on_start on / off" },
 	["tab_gameplay:check_aim_toggle"] = { "wpn_aim_toggle on / off" },
 	["tab_gameplay:check_lock_reload"] = { "g_lock_reload on / off" },
@@ -297,6 +296,7 @@ function options_dialog:InitCallBacks()
 	self:AddCallback("btn_shaders_default", ui_events.STATIC_FOCUS_RECEIVED, self.HintRefresh, self)
 	self:AddCallback("btn_interface", ui_events.BUTTON_CLICKED, self.OnBtnInterface, self)
 	self:AddCallback("btn_interface_back", ui_events.BUTTON_CLICKED, self.OnInterfaceBack, self)
+	self:AddCallback("btn_status_display", ui_events.BUTTON_CLICKED, self.OnBtnStatusDisplay, self)
 	self:AddCallback("btn_interface", ui_events.STATIC_FOCUS_RECEIVED, self.HintRefresh, self)
 	self:AddCallback("btn_interface_back", ui_events.STATIC_FOCUS_RECEIVED, self.HintRefresh, self)
 	self:AddCallback("btn_keyb_default", ui_events.BUTTON_CLICKED, self.Onbtn_keyb_default, self)
@@ -320,6 +320,31 @@ function options_dialog:OnBtnDefGameplay()
 	local opt				= COptionsManager()
 	opt:SetCurrentValues	("mm_opt_gameplay")
 	self:GameSetupMenuLoad(false)
+end
+
+-- NLC (docs/HAND_STATUS_DESIGN.md): status display = the engine flag of the classic icons + game_options.HandStatusPods.
+-- 1 hand pods, 2 pods and icons, 3 icons only. The choice applies with the accept button.
+local STATUS_MODES = { "ui_mm_status_display_pods", "ui_mm_status_display_both", "ui_mm_status_display_icons" }
+
+function options_dialog:ShowStatusDisplay(mode)
+	self.status_mode = mode
+	self.btn_status_display:SetText(game.translate_string(STATUS_MODES[mode]))
+end
+
+function options_dialog:LoadStatusDisplay()
+	local mode = get_console():get_bool("hud_show_status_icons") and 2 or 1
+	if game_options.HandStatusPods == false then mode = 3 end
+	self:ShowStatusDisplay(mode)
+end
+
+function options_dialog:SaveStatusDisplay()
+	if not self.status_mode then return end
+	game_options.HandStatusPods = self.status_mode ~= 3
+	get_console():execute("hud_show_status_icons " .. (self.status_mode == 1 and "off" or "on"))
+end
+
+function options_dialog:OnBtnStatusDisplay()
+	self:ShowStatusDisplay((self.status_mode or 1) % #STATUS_MODES + 1)
 end
 
 function options_dialog:OnBtnDefSound()
@@ -361,6 +386,7 @@ function options_dialog:GameSetupMenuLoad(reset_gameplay)
     self.manual_hold_breath_toggle:SetCheck( game_options.ManualHoldBreathToggleMode )
     self.watch_toggle:SetCheck( game_options.WatchToggleMode )
 	self.pda_reader_classic:SetCheck( game_options.PdaReaderClassic )
+	self:LoadStatusDisplay()
 	self.visible_body:SetCheck( game_options.VisibleBody )
 	self.gravity_anomaly_shake:SetCheck( game_options.GravityAnomalyShake )
 	self.weapon_fire_penalties:SetCheck( game_options.WeaponFirePenalties )
@@ -629,6 +655,7 @@ function options_dialog:GameSetupMenuSave()
     game_options.ManualHoldBreathToggleMode = self.manual_hold_breath_toggle:GetCheck()
     game_options.WatchToggleMode = self.watch_toggle:GetCheck()
 	game_options.PdaReaderClassic = self.pda_reader_classic:GetCheck()
+	self:SaveStatusDisplay()
 	game_options.VisibleBody                 = self.visible_body:GetCheck()
 	game_options.GravityAnomalyShake      = self.gravity_anomaly_shake:GetCheck()
 	game_options.WeaponFirePenalties      = self.weapon_fire_penalties:GetCheck()

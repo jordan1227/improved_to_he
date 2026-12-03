@@ -61,20 +61,65 @@ float3 he_watch_radiation_color(float fraction)
 
 uniform float4 m_he_watch_effects; // x = interference 0..1, y = unavailable 1/0
 
+#include "he_hash.h"
+
 float he_watch_hash(float2 p)
 {
-    return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
+    return he_hash21(p);
 }
 
+// NLC: this piece's UV -> the shared face space (the clock's own UV, as page 2 below), so interference bands line up
+// across the separate watch meshes. A piece other than the clock defines both before including this header (affine
+// fit of the OGF vertices): face U = dot(HE_WATCH_FACE_U, float3(uv, 1)), face V alike.
+#ifndef HE_WATCH_FACE_U
+#define HE_WATCH_FACE_U float3(1.0, 0.0, 0.0)
+#define HE_WATCH_FACE_V float3(0.0, 1.0, 0.0)
+#endif
+
+// NLC interference tuning. Burst A: one per slot at any strength; slot 4.8 s with up to 2.2 s jitter = 2.6-7 s apart.
+#define HE_WATCH_BURST_SLOT   4.8
+#define HE_WATCH_BURST_JITTER 2.2
+#define HE_WATCH_BURST_MIN    0.17  // length, s
+#define HE_WATCH_BURST_MAX    0.35
+#define HE_WATCH_FILL_MIN     0.23  // burst B length, s (its slots are 0.75 s)
+#define HE_WATCH_FILL_MAX     0.46
+#define HE_WATCH_FILL_SHARE   1.15  // multiplier of the share of used B slots
+#define HE_WATCH_TEAR_WEAK    0.04  // largest band jump, face U units, at strength 0 ..
+#define HE_WATCH_TEAR_STRONG  0.07  // .. and at 1, plus 0.005 in a surge
+#define HE_WATCH_TEAR_SHARE   1.15  // multiplier of the share of bands that jump
+
+// NLC interference arrives in bursts (0 = calm, 1 = inside one), so the watch stays readable between them.
+// A: one short burst per slot at any strength. B: 0.75 s slots that fill in as the strength rises, with no gaps
+// from 0.85 (a surge). Every watch piece computes the same value.
+float he_watch_burst(float strength)
+{
+    if (strength <= 0.005) return 0.0;
+    float slot = floor(timers.x / HE_WATCH_BURST_SLOT);
+    float t = timers.x - slot * HE_WATCH_BURST_SLOT - HE_WATCH_BURST_JITTER * he_watch_hash(float2(slot, 11.0));
+    float len = lerp(HE_WATCH_BURST_MIN, HE_WATCH_BURST_MAX, he_watch_hash(float2(slot, 12.0)));
+    float on = step(0.0, t) * step(t, len);
+    slot = floor(timers.x / 0.75);
+    t = timers.x - slot * 0.75;
+    len = lerp(HE_WATCH_FILL_MIN, HE_WATCH_FILL_MAX, he_watch_hash(float2(slot, 14.0)));
+    len = lerp(len, 0.76, smoothstep(0.65, 0.85, strength));
+    float used = step(he_watch_hash(float2(slot, 13.0)), HE_WATCH_FILL_SHARE * smoothstep(0.05, 0.85, strength));
+    return max(on, used * step(t, len));
+}
+
+// tear bands: inside a burst some bands of the face jump sideways, by the same distance on every piece
 float2 he_watch_distort_uv(float2 uv)
 {
     float strength = saturate(m_he_watch_effects.x);
-    if (strength <= 0.0) return uv;
+    if (he_watch_burst(strength) <= 0.0) return uv;
     float frame = floor(timers.x * 24.0);
-    float row = floor(uv.y * 32.0);
-    float gate = step(1.0 - strength * 0.45, he_watch_hash(float2(frame, row)));
-    float shift = (he_watch_hash(float2(row + 19.0, frame)) - 0.5);
-    uv.x += shift * 0.12 * strength * gate;
+    float3 mu = HE_WATCH_FACE_U;
+    float3 mv = HE_WATCH_FACE_V;
+    float band = floor(dot(mv, float3(uv, 1.0)) / 0.085);
+    float gate = step(he_watch_hash(float2(frame, band)), HE_WATCH_TEAR_SHARE * (0.25 + 0.2 * strength));
+    float r = he_watch_hash(float2(band + 19.0, frame)) - 0.5;
+    float amp = lerp(HE_WATCH_TEAR_WEAK, HE_WATCH_TEAR_STRONG, strength) + 0.005 * smoothstep(0.65, 0.85, strength);
+    float dx = (r < 0.0 ? -1.0 : 1.0) * (0.4 + 1.2 * abs(r)) * amp * gate; // face U units
+    uv += dx / (mu.x * mv.y - mu.y * mv.x) * float2(mv.y, -mv.x); // that face step in this piece's UV
     return saturate(uv); // stay in this icon BEFORE its atlas remapping
 }
 
@@ -136,15 +181,20 @@ float he_watch_signal(float2 uv)
     else if (m_he_watch_effects.y > 0.5)
         return 0.0;
     float strength = saturate(m_he_watch_effects.x);
-    if (strength <= 0.0) return pk;
+    if (he_watch_burst(strength) <= 0.0) return pk;
     float frame = floor(timers.x * 24.0);
     // Shared temporal pulse makes separate mesh surfaces fail together.
     float pulse = he_watch_hash(float2(frame, 71.0));
-    float flicker = 1.0 - strength * (0.18 + 0.45 * pulse);
-    float dropout = step(strength * 0.10, pulse);
-    float row = floor(uv.y * 48.0);
-    float strip = step(strength * 0.30, he_watch_hash(float2(row, frame + 31.0)));
-    return pk * flicker * dropout * lerp(0.12, 1.0, strip);
+    // darkest level by strength: weak 0.75, medium 0.35, surge 0.12 plus whole-face black frames
+    float surge = smoothstep(0.65, 0.85, strength);
+    float low = lerp(lerp(0.75, 0.35, smoothstep(0.25, 0.45, strength)), 0.12, surge);
+    float k = 1.0 - strength * (0.18 + 0.45 * pulse);
+#ifndef HE_WATCH_NO_LINES
+    float scan = floor(dot(HE_WATCH_FACE_V, float3(uv, 1.0)) / 0.035);
+    k *= lerp(low, 1.0, step(0.08 + 0.22 * strength, he_watch_hash(float2(scan, frame + 31.0))));
+#endif
+    k = max(k, low) * (1.0 - surge * step(pulse, strength * 0.10));
+    return pk * k;
 }
 
 float3 he_watch_apply_signal(float3 color, float2 uv)
