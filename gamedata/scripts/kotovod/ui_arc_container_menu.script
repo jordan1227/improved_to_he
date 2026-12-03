@@ -1,5 +1,5 @@
-local fly_speed = 1
-local sig_inv_hide, sig_inv_drop = nil, nil
+local fly_speed = 3  -- flight progress per real second: every flight lasts 1 / fly_speed = 0.33 s
+local black_tip_boxes, black_tip_signals = {}, nil  -- black tips stored in containers (track_black_tip)
 -- Extra gate (besides debug_mode) for developer text in the tooltip, same as ui_inv_descr.
 local show_item_debug_info = false
 
@@ -157,7 +157,7 @@ function arc_8container_menu:detach_button(s)
     s.progress = nil
     if s.flying then
         for i, t in ipairs(self.flying) do
-            if s == t then
+            if rawequal(s, t) then  -- windows have no __eq: == on two different ones raises in luabind
                 table.remove(self.flying, i)
                 s.flying = nil
                 break
@@ -214,7 +214,8 @@ function arc_8container_menu:load_inventory()
                 end
                 table.insert(self.inventory, t)
                 if idx[obj:id()] then
-                    if t.condition < idx[obj:id()].condition then
+                    -- any change counts: a rise can reorder the list as well, and the bars must follow
+                    if t.condition ~= idx[obj:id()].condition then
                         changed = true
                     end
                     t.button = idx[obj:id()].button
@@ -488,6 +489,10 @@ function put_in_art(id, art_section, condition, cust)
         condition = condition,
 		custom_data = cust ~= nil and cust or nil
     }
+    -- drag-and-drop puts come through here; the menu registers its own puts in put_artefact
+    if art_section == "af_dummy_black_tip" then
+        this.track_black_tip(id)
+    end
 
     -- сохраняем обратно
     box_data.custom_data = arc_radiation.encode_custom_data(
@@ -573,7 +578,7 @@ function put_out_art(id, slot, art_section, condition)
         -- Итерируем по слотам, ищем по секции и условию
         for i = 1, slots do
             if arts[i] and arts[i].section == art_section then
-                if not condition or (arts[i].value and arts[i].value >= condition) then
+                if not condition or (arts[i].condition and arts[i].condition >= condition - 0.0001) then
                     local name = arts[i].section
                     arts[i] = {}
                     removed = true
@@ -987,7 +992,10 @@ end
 
 function arc_8container_menu:take_artefact(n)
     local src = self.artefacts[n]
-    if src and src.section and sivol_unknown_arts
+    local s   = src and src.button
+    -- a button still flying into its slot cannot be taken yet; check before touching the entry
+    if not s or s.flying then return end
+    if src.section and sivol_unknown_arts
         and sivol_unknown_arts.is_unknown_section(src.section)
         and not sivol_unknown_arts.read_custom(src.custom_data or "")
     then
@@ -996,8 +1004,16 @@ function arc_8container_menu:take_artefact(n)
         )
         if payload then src.custom_data = sivol_unknown_arts.encode(payload, src.custom_data) end
     end
-    local s   = src.button
-    if s.flying then return end
+
+    -- Spawn before emptying the slot: a failed spawn keeps the artefact in the container instead of losing it.
+    local sobj = misc.spawn_to( src.section, db.actor )
+    if not sobj then
+        log3("! [%s] take_artefact: spawn of %s failed, slot %d kept", script_name(), tostring(src.section), n)
+        return
+    end
+    if src.custom_data and sivol_unknown_arts then
+        sivol_unknown_arts.restore_server(alife():object(sobj.id), src.custom_data)
+    end
 
     self.artefacts[n] = {}
     self:save_artefacts()
@@ -1005,22 +1021,9 @@ function arc_8container_menu:take_artefact(n)
     local wpos = s:GetWndPos()
     self:detach_button(s)
 
-    -- Если достали, то не нужно его дополнительно переспавнивать
-    if src.section == "af_dummy_black_tip" then
-        if sig_inv_hide and not sig_inv_hide.unsubscribed then
-            ogse_signals.get_mgr():unsubscribe(sig_inv_hide)
-        end
-        sig_inv_hide = nil
-        if sig_inv_drop and not sig_inv_drop.unsubscribed then
-            ogse_signals.get_mgr():unsubscribe(sig_inv_drop)
-        end
-        sig_inv_drop = nil
-    end
+    -- A black tip taken out needs no separate handling: return_black_tips re-reads the containers when the
+    -- inventory closes and finds nothing in this slot.
 
-    local sobj = misc.spawn_to( src.section, db.actor )
-    if sobj and src.custom_data and sivol_unknown_arts then
-        sivol_unknown_arts.restore_server(alife():object(sobj.id), src.custom_data)
-    end
 	level.client_spawn_manager():add(
 		sobj.id, -1,
 		function( id, sobj )
@@ -1057,41 +1060,46 @@ function arc_8container_menu:take_artefact(n)
 	)
 end
 
+-- The engine runs only the first callback registered for a control name (CUIDialogWndEx::SendMessage), and the
+-- handlers find their item by the number in the name, so each put-button name gets its callbacks once per menu.
+-- Rebuilt buttons reuse the name and the existing callbacks.
+function arc_8container_menu:add_put_callbacks(btn_name)
+    if self.put_callbacks[btn_name] then return end
+    self.put_callbacks[btn_name] = true
+    local idx = tonumber(string.match(btn_name, "%d+"))
+
+    self:AddCallback(
+        btn_name, ui_events.BUTTON_CLICKED,
+        function(wnd) wnd:put_artefact(idx) end, self
+    )
+    self:AddCallback(
+        btn_name, ui_events.STATIC_FOCUS_RECEIVED,
+        function()
+            local t = self.inventory[idx]
+            if t and t.section then
+                self:show_art_info(self.info_wnd, t.section, t.condition, t.custom_data)
+            end
+        end
+    )
+    self:AddCallback(
+        btn_name, ui_events.STATIC_FOCUS_LOST,
+        function() self:schedule_clear_info() end
+    )
+end
+
 function arc_8container_menu:draw_inventory()
     local scrolled_h = self.min_scrolled_height
+    self.put_callbacks = {}
 
     for i, t in ipairs(self.inventory) do
         local s    = self:make_art_button(t, "put")
         local x, y = self:get_target_xy("put", i)
         s:SetWndPos(x, y)
-        
+
         local btn_name = "art_button_put_" .. i
         s.button:SetWindowName(btn_name)
         self:Register(s.button, btn_name)
-        
-        self:AddCallback(
-            btn_name, ui_events.BUTTON_CLICKED,
-            function(wnd) 
-                -- Получаем индекс из имени кнопки
-                local idx = tonumber(string.match(btn_name, "%d+"))
-                wnd:put_artefact(idx) 
-            end, self
-        )
-
-        self:AddCallback(
-            btn_name, ui_events.STATIC_FOCUS_RECEIVED,
-            function()
-                -- Получаем индекс из имени кнопки
-                local idx = tonumber(string.match(btn_name, "%d+"))
-                if self.inventory[idx] and self.inventory[idx].section then
-                    self:show_art_info(self.info_wnd, self.inventory[idx].section, self.inventory[idx].condition, self.inventory[idx].custom_data)
-                end
-            end
-        )
-        self:AddCallback(
-            btn_name, ui_events.STATIC_FOCUS_LOST,
-            function() self:schedule_clear_info() end
-        )
+        self:add_put_callbacks(btn_name)
 
         t.button = s
 
@@ -1102,8 +1110,6 @@ function arc_8container_menu:draw_inventory()
     if scrolled_h > self.min_scrolled_height then
         self.scrolled:SetHeight(scrolled_h)
     end
-
-    self.added_callbacks = table.getn(self.inventory)
 end
 
 function remove_item_from_inventory(remove_item, npc)
@@ -1150,7 +1156,7 @@ function arc_8container_menu:put_artefact(n)
 	
 	-- Что-то надо с ней сделать, мб на закрытии возвращать в инвентарь или вообще запретить помещать в конт, тогда удалить все лишнее
     if src.section == "af_dummy_black_tip" then
-        this.subscribe_black_tip(self.object:id(), src.condition)
+        this.track_black_tip(self.object:id())
     end
 	
 	-- для радейки
@@ -1174,7 +1180,7 @@ function arc_8container_menu:put_artefact(n)
     local s    = self:make_art_button(dst, "take")
     local x, y = self:get_target_xy("take", pos)
     s.flying   = {
-        progress   = 0.1,
+        progress   = 0,
         start_pos  = vector():set(wpos.x, wpos.y, 0),
         start_time = time_global(),
         target_pos = vector():set(x, y, 0),
@@ -1191,59 +1197,94 @@ function arc_8container_menu:put_artefact(n)
 		end )
 	end
 
-    remove_item_from_inventory(src.object)
+    -- release directly: amk.remove_item skips an id equal to the last one it released, and ids are recycled
+    misc.release_obj(src.id, 'arc_container_put')
 	vergas_lib.s_play( "scripts\\art_move", 1 )
 end
 
-function subscribe_black_tip(container_id, condition)
-    if sig_inv_hide or sig_inv_drop then return end
+-- A black tip does not stay in a container. When the inventory closes, every tracked container gives its tips
+-- back to the actor; a dropped container loses them. Tracking is per container, so a second tip, or a tip taken
+-- out of another box, cannot cancel the others. Both put paths register here: put_artefact (menu) and
+-- put_in_art (drag-and-drop). The handlers re-read the containers, so a tip already taken out is simply not found.
+local BLACK_TIP = "af_dummy_black_tip"
+local BLACK_TIP_TEXT  = "Етижи-пассатижи, вернулась зараза! \\nПохоже, нет никакого смысла помещать её в контейнер..."
+local BLACK_TIP_TITLE = "Мысли вслух"
 
-	local handled_bt = false
-
-    local function cleanup()
-        local hide_sub = sig_inv_hide
-        local drop_sub = sig_inv_drop
-        sig_inv_hide = nil
-        sig_inv_drop = nil
-        if hide_sub and not hide_sub.unsubscribed then
-            ogse_signals.get_mgr():unsubscribe(hide_sub)
-        end
-        if drop_sub and not drop_sub.unsubscribed then
-            ogse_signals.get_mgr():unsubscribe(drop_sub)
+local function black_tip_slots(container_id)
+    local found = {}
+    local box = level.object_by_id(container_id)
+    if not box then return found end
+    local sect  = box:section()
+    local slots = get_u32(sect, "container_slots") or 8
+    local arts  = arc_radiation.decode_custom_data(get_netpk(box):get().custom_data, sect, slots)
+    for i = 1, slots do
+        if arts[i] and arts[i].section == BLACK_TIP then
+            table.insert(found, { slot = i, condition = arts[i].condition or 1 })
         end
     end
+    return found
+end
 
-    sig_inv_hide = ogse_signals.get_mgr():subscribe_once({
-        signal = "on_inventory_hide",
-        fun = function()
-			if handled_bt then return end
-			handled_bt = true
-            cleanup()
-            this.put_out_art(container_id, nil, "af_dummy_black_tip")
-            kotovod.add_bad_item("af_dummy_black_tip", condition)
-            sak.send_tip_local(
-                "Етижи-пассатижи, вернулась зараза! \\nПохоже, нет никакого смысла помещать её в контейнер...",
-                "Мысли вслух", 2, 10, "g_g", "sak", "red"
-            )
+local function untrack_black_tips()
+    if black_tip_signals then
+        local sm = ogse_signals.get_mgr()
+        for _, s in ipairs(black_tip_signals) do
+            sm:unsubscribe(s)
         end
-    })
+        black_tip_signals = nil
+    end
+    black_tip_boxes = {}
+end
 
-    sig_inv_drop = ogse_signals.get_mgr():subscribe_once({
-        signal = "on_drop_before_all",
-        fun = function(obj)
-            if obj:id() ~= container_id then return end
-			if handled_bt then return end
-			handled_bt = true			
-            cleanup()
-			dsh.timeout( 10, function()
-				this.put_out_art(container_id, nil, "af_dummy_black_tip")
-				sak.send_tip_local(
-					"Етижи-пассатижи, вернулась зараза! \\nПохоже, нет никакого смысла помещать её в контейнер...",
-					"Мысли вслух", 2, 10, "g_g", "sak", "red"
-				)
-			end	)
+local function return_black_tips()
+    local boxes = black_tip_boxes
+    untrack_black_tips()
+    local returned = false
+    for container_id in pairs(boxes) do
+        for _, t in ipairs(black_tip_slots(container_id)) do
+            if this.put_out_art(container_id, t.slot) then
+                kotovod.add_bad_item(BLACK_TIP, t.condition)
+                returned = true
+            end
         end
-    })
+    end
+    if returned then
+        sak.send_tip_local(BLACK_TIP_TEXT, BLACK_TIP_TITLE, 2, 10, "g_g", "sak", "red")
+    end
+end
+
+local function drop_black_tip_box(obj)
+    local container_id = obj:id()
+    if not black_tip_boxes[container_id] then return end
+    black_tip_boxes[container_id] = nil
+    if next(black_tip_boxes) == nil then
+        untrack_black_tips()
+    end
+    dsh.timeout( 10, function()
+        local removed = false
+        for _, t in ipairs(black_tip_slots(container_id)) do
+            if this.put_out_art(container_id, t.slot) then
+                removed = true
+            end
+        end
+        if removed then
+            sak.send_tip_local(BLACK_TIP_TEXT, BLACK_TIP_TITLE, 2, 10, "g_g", "sak", "red")
+        end
+    end )
+end
+
+function track_black_tip(container_id)
+    black_tip_boxes[container_id] = true
+    if black_tip_signals then return end
+    -- fresh closures: a slot still waiting for a deferred unsubscribe must not compare equal to the new one
+    black_tip_signals = {
+        { signal = "on_inventory_hide",  fun = function() return_black_tips() end },
+        { signal = "on_drop_before_all", fun = function(obj) drop_black_tip_box(obj) end },
+    }
+    local sm = ogse_signals.get_mgr()
+    for _, s in ipairs(black_tip_signals) do
+        sm:subscribe(s)
+    end
 end
 
 function arc_8container_menu:subscribe_signals()
@@ -1275,8 +1316,8 @@ end
 
 function arc_8container_menu:reload_inventory()
     local changed = self:load_inventory()
-    if not changed then 
-        return 
+    if not changed then
+        return
     end
 
     local scrolled_h = self.min_scrolled_height
@@ -1284,50 +1325,26 @@ function arc_8container_menu:reload_inventory()
     for i, t in ipairs(self.inventory) do
         local btn_name = "art_button_put_" .. i
         local s = t.button
-        local need_recreate = false
+        local carry_fly, carry_pos
 
-        if s then
-            -- Проверяем, изменился ли индекс кнопки
-            local old_btn_name = s.button:WindowName()
-            if old_btn_name ~= btn_name then
-                -- Индекс изменился - пересоздаем кнопку
-                -- detach_button also drops s from self.flying; a bare DetachChild left a dead window there
-                self:detach_button(s)
-                need_recreate = true
-            else
-                self:Register(s.button, btn_name)
+        if s and s.button:WindowName() ~= btn_name then
+            -- The item moved to another index: rebuild its button under the new name. A button still flying
+            -- keeps its flight; detach_button drops it from self.flying and the new button rejoins below.
+            if s.flying then
+                carry_fly = s.flying
+                carry_pos = s:GetWndPos()
             end
-        else
-            need_recreate = true
+            self:detach_button(s)
+            s = nil
         end
 
-        if need_recreate then
+        if s then
+            self:Register(s.button, btn_name)
+        else
             s = self:make_art_button(t, "put")
             s.button:SetWindowName(btn_name)
             self:Register(s.button, btn_name)
-            
-            self:AddCallback(
-                btn_name, ui_events.BUTTON_CLICKED,
-                function(wnd) 
-                    local idx = tonumber(string.match(btn_name, "%d+"))
-                    wnd:put_artefact(idx) 
-                end, self
-            )
-
-            self:AddCallback(
-                btn_name, ui_events.STATIC_FOCUS_RECEIVED,
-                function()
-                    local idx = tonumber(string.match(btn_name, "%d+"))
-                    if self.inventory[idx] and self.inventory[idx].section then
-                        self:show_art_info(self.info_wnd, self.inventory[idx].section, self.inventory[idx].condition, self.inventory[idx].custom_data)
-                    end
-                end
-            )
-            self:AddCallback(
-                btn_name, ui_events.STATIC_FOCUS_LOST,
-                function() self:schedule_clear_info() end
-            )
-            
+            self:add_put_callbacks(btn_name)
             t.button = s
         end
 
@@ -1338,13 +1355,18 @@ function arc_8container_menu:reload_inventory()
 
         if fly_pos then
             s.flying = {
-                progress   = 0.1,
+                progress   = 0,
                 start_pos  = fly_pos,
                 start_time = time_global(),
                 target_pos = vector():set(x, y, 0),
             }
             s:SetWndPos(fly_pos.x, fly_pos.y)
             self.fly_it[t.id] = nil
+            table.insert(self.flying, s)
+        elseif carry_fly then
+            carry_fly.target_pos = vector():set(x, y, 0)
+            s.flying = carry_fly
+            s:SetWndPos(carry_pos.x, carry_pos.y)
             table.insert(self.flying, s)
         elseif s.flying then
             s.flying.target_pos = vector():set(x, y, 0)
@@ -1388,7 +1410,8 @@ function arc_8container_menu:update_flying()
             t.progress = t.progress + dt * fly_speed
             if t.progress > 1 then t.progress = 1 end
             local p = vector():sub(t.target_pos, t.start_pos)
-            p:mul(t.progress)
+            -- cubic ease-out: fast start, gentle landing; the timing itself stays linear and FPS-independent
+            p:mul(1 - (1 - t.progress) ^ 3)
             p:add(t.start_pos)
             s:SetWndPos(math.floor(p.x), math.floor(p.y))
             if t.progress == 1 then
