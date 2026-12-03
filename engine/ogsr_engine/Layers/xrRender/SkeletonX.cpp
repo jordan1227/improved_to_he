@@ -22,6 +22,7 @@ void CSkeletonX::_Copy(CSkeletonX* B)
 {
     Parent = nullptr;
     ChildIDX = B->ChildIDX;
+    m_nlc_offset_on = false; // NLC: offsets belong to one instance
     Vertices1W = B->Vertices1W;
     Vertices2W = B->Vertices2W;
     Vertices3W = B->Vertices3W;
@@ -37,6 +38,20 @@ void CSkeletonX::_Copy(CSkeletonX* B)
     RMS_bonecount = B->RMS_bonecount;
 
     m_Indices = B->m_Indices;
+}
+
+bool CSkeletonX::nlc_set_offset(const Fmatrix* offset)
+{
+    if (RM_SINGLE != RenderMode)
+        return false;
+    if (!offset)
+    {
+        m_nlc_offset_on = false;
+        return true;
+    }
+    m_nlc_offset = *offset;
+    m_nlc_offset_on = true;
+    return true;
 }
 
 bool fill_array(Fvector4* bones_array, CKinematics* parent, bool need_old, u32 size)
@@ -71,10 +86,21 @@ void CSkeletonX::_Render(CBackend& cmd_list, ref_geom& hGeom, u32 vCount, u32 iO
         ASSERT_FMT(RenderMode != RM_SKINNING_SOFT, "cannot use soft render!");
     }break;
     case RM_SINGLE: {
+        Fmatrix bone = Parent->LL_GetTransform_R(u16(RMS_boneid));
+        Fmatrix bone_old = Parent->LL_GetTransform_R_old(u16(RMS_boneid));
+        if (m_nlc_offset_on)
+        {
+            // NLC: the offset is applied to the vertex first (model space), then the bone
+            Fmatrix T;
+            T.mul_43(bone, m_nlc_offset);
+            bone = T;
+            T.mul_43(bone_old, m_nlc_offset);
+            bone_old = T;
+        }
         Fmatrix W;
-        W.mul_43(cmd_list.xforms.m_w, Parent->LL_GetTransform_R(u16(RMS_boneid)));
+        W.mul_43(cmd_list.xforms.m_w, bone);
         Fmatrix O;
-        O.mul_43(cmd_list.xforms.m_w_old, Parent->LL_GetTransform_R_old(u16(RMS_boneid)));
+        O.mul_43(cmd_list.xforms.m_w_old, bone_old);
         cmd_list.set_xform_world(W);
         cmd_list.set_xform_world_old(O);
         cmd_list.set_Geometry(hGeom);

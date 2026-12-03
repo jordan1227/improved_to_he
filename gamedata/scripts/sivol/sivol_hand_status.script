@@ -1149,15 +1149,30 @@ function show(on)
 	log2("[hand_status] tuning view %s", tuning and "on (all pods, no depth test)" or "off")
 end
 
+local anchor_rev = 0 -- counts writes of an anchor's own placement, so a follower can put its move back on top
+
+-- sivol: see sivol_watch_fit.script
+function anchor_revision()
+	return anchor_rev
+end
+
 local function apply_anchor(name)
 	local a = anchors[name]
 	if not a or not level.nlc_hud_anchor_offset then return end
 	a.tuned = true
+	anchor_rev = anchor_rev + 1
 	level.nlc_hud_anchor_offset(name, a.pos[1], a.pos[2], a.pos[3], a.rot[1], a.rot[2], a.rot[3])
 	if level.nlc_hud_anchor_scale then level.nlc_hud_anchor_scale(name, a.scale[1], a.scale[2], a.scale[3]) end
 end
 
 apply_anchor_now = apply_anchor
+
+-- sivol: the anchor's own placement (without a watch fit follow, sivol_watch_fit.script); nil before the config is read
+function anchor_pose(name)
+	local a = anchors[name or ""]
+	if not a then return nil end
+	return { a.pos[1], a.pos[2], a.pos[3] }, { a.rot[1], a.rot[2], a.rot[3] }
+end
 
 local function anchor_line(name)
 	local a = anchors[name]

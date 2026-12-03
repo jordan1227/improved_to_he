@@ -40,6 +40,10 @@ protected:
     u16 RenderMode{};
     u16 ChildIDX;
 
+    // NLC: extra model-space offset of a rigid (single-bone) child, e.g. the watch on the HUD hands
+    bool m_nlc_offset_on{};
+    Fmatrix m_nlc_offset{};
+
     // render-mode specifics
     union
     {
@@ -83,6 +87,8 @@ public:
     }
 
     virtual void SetParent(CKinematics* K) { Parent = K; }
+    u16 nlc_child_idx() const { return ChildIDX; }
+    bool nlc_set_offset(const Fmatrix* offset); // NLC: nullptr clears; false when the child is not rigid
     virtual void AfterLoad(CKinematics* parent, u16 child_idx) = 0;
     virtual void EnumBoneVertices(SEnumVerticesCallback& C, u16 bone_id) = 0;
     virtual BOOL PickBone(IKinematics::pick_result& r, float dist, const Fvector& start, const Fvector& dir, u16 bone_id) = 0;

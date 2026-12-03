@@ -450,6 +450,89 @@ void nlc_limp_health_set(float enter, float exit); // NLC: stalker_animation_leg
 #include "player_hud.h" // NLC: actor weapon handling speed factors
 #include "nlc_hud_anchors.h" // NLC: HUD anchors
 
+// NLC: live fit of rigid meshes on the HUD hands (the watch; sivol_watch_fit.script).
+// All points and the axis are in model (bind) space. rot = roll (around the arm axis, centre `wrist`),
+// tilt and spin (around `face`), degrees; shift = slide (along the arm), lift (out of the wrist), side, metres.
+// All zero clears the offset. Returns the number of hand models it was applied to.
+static Fvector nlc_rotate_about(const Fvector& v, const Fvector& k, float a)
+{
+    Fvector cross;
+    cross.crossproduct(k, v);
+    const float c = _cos(a), s = _sin(a), d = k.dotproduct(v) * (1.f - c);
+    return Fvector().set(v.x * c + cross.x * s + k.x * d, v.y * c + cross.y * s + k.y * d, v.z * c + cross.z * s + k.z * d);
+}
+
+static bool nlc_visual_is(IKinematicsAnimated* model, LPCSTR want)
+{
+    IRenderVisual* vis = model->dcast_RenderVisual();
+    if (!vis || !want || !*want)
+        return false;
+    const shared_str name = vis->getDebugName();
+    if (!name.size())
+        return false;
+    LPCSTR base = name.c_str();
+    for (LPCSTR p = base; *p; ++p)
+        if (*p == '\\' || *p == '/')
+            base = p + 1;
+    const size_t n = xr_strlen(want);
+    return !_strnicmp(base, want, n) && (!base[n] || !_stricmp(base + n, ".ogf"));
+}
+
+static int nlc_hud_mesh_offset(LPCSTR visual, int child, const Fvector& wrist, const Fvector& face, const Fvector& axis, const Fvector& rot, const Fvector& shift)
+{
+    if (!g_player_hud || child < 0 || child > 0xFFFE || !_valid(wrist) || !_valid(face) || !_valid(axis) || !_valid(rot) || !_valid(shift))
+        return 0;
+
+    Fmatrix offset;
+    offset.identity();
+    const bool active = rot.square_magnitude() > 1e-8f || shift.square_magnitude() > 1e-12f;
+    if (active)
+    {
+        Fvector a = axis;
+        if (a.square_magnitude() < 1e-8f)
+            return 0;
+        a.normalize();
+        Fvector up;
+        up.sub(face, wrist);
+        up.mad(a, -up.dotproduct(a));
+        if (up.square_magnitude() < 1e-10f)
+            return 0;
+        up.normalize();
+        Fvector side;
+        side.crossproduct(a, up);
+
+        const float roll = deg2rad(rot.x), tilt = deg2rad(rot.y), spin = deg2rad(rot.z);
+        const auto turn = [&](const Fvector& v) { return nlc_rotate_about(nlc_rotate_about(nlc_rotate_about(v, up, spin), side, tilt), a, roll); };
+
+        // image of the origin: spin and tilt around the face, then roll around the wrist, then shift
+        Fvector local = nlc_rotate_about(nlc_rotate_about(Fvector().set(-face.x, -face.y, -face.z), up, spin), side, tilt);
+        local.add(face);
+        local.sub(wrist);
+        Fvector origin = nlc_rotate_about(local, a, roll);
+        origin.add(wrist);
+        origin.mad(nlc_rotate_about(a, a, roll), shift.x);
+        origin.mad(nlc_rotate_about(up, a, roll), shift.y);
+        origin.mad(nlc_rotate_about(side, a, roll), shift.z);
+
+        offset.i = turn(Fvector().set(1.f, 0.f, 0.f));
+        offset.j = turn(Fvector().set(0.f, 1.f, 0.f));
+        offset.k = turn(Fvector().set(0.f, 0.f, 1.f));
+        offset.c = origin;
+    }
+
+    int applied = 0;
+    for (IKinematicsAnimated* model : {g_player_hud->Model(), g_player_hud->Model2()})
+    {
+        if (!model || !nlc_visual_is(model, visual))
+            continue;
+        IKinematics* K = model->dcast_PKinematics();
+        // child is a load index: hidden children are not in RChildCount, NlcSetChildOffset searches all of them
+        if (K && K->NlcSetChildOffset(u16(child), active ? &offset : nullptr))
+            ++applied;
+    }
+    return applied;
+}
+
 float GetTargetDist() { return ((CHUDManager*)g_hud)->GetTarget()->GetDist(); }
 
 script_rq_result GetCurrentRayQuery()
@@ -1314,6 +1397,8 @@ void CLevel::script_register(lua_State* L)
                 [](LPCSTR name, float x, float y, float z) {
                     return g_player_hud && g_player_hud->nlc_anchors() && g_player_hud->nlc_anchors()->set_scale(name, Fvector().set(x, y, z));
                 }),
+            // NLC: offset of one rigid mesh on the HUD hands (the watch), see nlc_hud_mesh_offset above
+            def("nlc_hud_mesh_offset", &nlc_hud_mesh_offset),
             // NLC: light on the view entity (hemi + sun + lamps, the value AI visibility uses), 0 when unknown
             def("nlc_view_luminocity", [] {
                 CObject* E = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;

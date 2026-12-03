@@ -482,9 +482,26 @@ void CKinematics::CalculateBones_Invalidate()
     UCalc_Visibox = psSkeletonUpdate;
 }
 
+bool CKinematics::NlcSetChildOffset(u16 child_idx, const Fmatrix* offset)
+{
+    for (auto* list : {&children, &children_invisible})
+        for (dxRender_Visual* child : *list)
+        {
+            CSkeletonX* X = dynamic_cast<CSkeletonX*>(child);
+            if (X && X->nlc_child_idx() == child_idx)
+                return X->nlc_set_offset(offset);
+        }
+    return false;
+}
+
 void CKinematics::Spawn()
 {
     inherited::Spawn();
+    // NLC: a pooled instance starts without child offsets
+    for (auto* list : {&children, &children_invisible})
+        for (dxRender_Visual* child : *list)
+            if (CSkeletonX* X = dynamic_cast<CSkeletonX*>(child))
+                X->nlc_set_offset(nullptr);
     // bones
     for (u32 i = 0; i < bones->size(); i++)
         bone_instances[i].construct();

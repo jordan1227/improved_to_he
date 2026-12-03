@@ -33,6 +33,8 @@ public:
     virtual bool GetRFlag(const u32 id) const = 0;
     // Возвращает количество мешей в модели.
     virtual u32 RChildCount() const = 0;
+    // NLC: model-space offset of one rigid child mesh by its load index; nullptr clears
+    virtual bool NlcSetChildOffset(u16 child_idx, const Fmatrix* offset) = 0;
 
     virtual Fvector3 RC_VisBox(const u32 id) = 0;
     virtual Fvector3 RC_VisCenter(const u32 id) = 0;

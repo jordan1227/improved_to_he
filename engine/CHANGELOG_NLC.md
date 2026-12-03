@@ -5,6 +5,14 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.265 (2026-12-03)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `9163A8FF907C2E2F2D0DBAF0996C9F1CC7AAF3244F4B49CAE2BA9C3A0900B549` (archived with its PDB in `nlc_tools/builds/20261203_080250_9163a8ff`).
+- **Status:** runtime accepted for the watch fit (2026-12-03, user: live tuning and pods link work). Built on `nlc-3.589.264`. Design: `docs/WATCH_DISPLAY_DESIGN.md` 7.24-7.25.
+- Shipped defaults (`misc/watch_fit.ltx`): roll 8 for every hand model, and the forearm status pods follow the watch (`link = 1`, script only).
+- Live watch fit: `level.nlc_hud_mesh_offset` offsets one rigid (single-bone) mesh of the HUD hands in model space (`IKinematics::NlcSetChildOffset`, applied before the bone, also for motion vectors; cleared on pool reuse). Used by `sivol/sivol_watch_fit.script` with `misc/watch_fit.ltx`.
+
 ## nlc-3.589.264 (2026-12-03)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
