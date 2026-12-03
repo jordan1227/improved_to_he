@@ -315,6 +315,8 @@ local function raw_band(p, v)
 end
 
 local function update_band(p, v)
+	-- nothing to report: straight to fine (bleeding's hysteresis exceeds its fine edge, so it never got back)
+	if p.mode == "dose" and v <= 0 then p.band = 0 return end
 	local raw = raw_band(p, v)
 	if raw >= p.band then
 		p.band = raw
@@ -511,6 +513,12 @@ local function zero_shader()
 	shader_set_custom_param("m_hand_status", 0, 1, 0, 10)
 	shader_set_custom_param("m_he_watch_heart", 0, 0, 0, 0)
 	shader_zeroed = true
+end
+
+-- the player's choice (options, Interface: status display; "icons only" turns the pods off). The control hints and the
+-- watch heart are not pods and stay.
+local function pods_on()
+	return not (game_options and game_options.HandStatusPods == false)
 end
 
 -- "check" = hand raised (watch key, with or without a watch); "moving" = the arm is on its way up (before raise_k)
@@ -933,7 +941,7 @@ local function on_update()
 	if check and not view_was_live then
 		view_live_since = now
 		log_hs("check view up (bare=%s)", tostring(bare))
-		if watch_view and not hidden then
+		if watch_view and not hidden and pods_on() then
 			-- the pods fade in over fade_in: the digits run through the first half of that, then acquire_ms more
 			glitch.acquire_until = now + cfg.fade_in * 500 + cfg.acquire_ms
 			tick_at = glitch.acquire_until
@@ -967,7 +975,7 @@ local function on_update()
 			-- 7.10 gates: requires (watch display / owning a watch), min_band (battery, bleeding: only when it matters)
 			local gated = (p.requires == "watch" and look_target < 1) or (p.requires == "has_watch" and not has_watch)
 				or p.band < p.min_band
-			if hidden or (gated and not tuning) then
+			if hidden or ((gated or not pods_on()) and not tuning) then
 				target = 0
 			elseif tuning then
 				target = 1
@@ -1049,7 +1057,7 @@ end
 
 -- read by allcore_hide: the bare-hand check needs the pods to be on
 function bare_check_allowed()
-	return cfg ~= nil and cfg.enabled == true and level.nlc_hud_anchor ~= nil
+	return cfg ~= nil and cfg.enabled == true and level.nlc_hud_anchor ~= nil and pods_on()
 end
 
 function attach(sm)
