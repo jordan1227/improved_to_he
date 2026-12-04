@@ -482,6 +482,16 @@ void CUICarBodyWnd::Draw() { inherited::Draw(); }
 
 void CUICarBodyWnd::Update()
 {
+    // NLC: a closed window still gets Update() while it fades out (CDialogHolder::OnFrame). Hide() has cleared the lists;
+    // refilling them here left cells after the close that pointed at items destroyed later (spent or merged ammo, a
+    // released corpse), and the next InitCarBody -> ClearAll -> CUIAmmoCellItem::UpdateItemText read them (AV, 2026-12-04).
+    // The other inventory may also be gone by then. Only the fade itself is updated.
+    if (!IsShown())
+    {
+        inherited::Update();
+        return;
+    }
+
     if (m_b_need_update || m_pOurObject->inventory().ModifyFrame() == Device.dwFrame || (m_pOthersObject && m_pOthersObject->inventory().ModifyFrame() == Device.dwFrame))
     {
         if (m_pUIOurBagList && m_pUIOthersBagList)

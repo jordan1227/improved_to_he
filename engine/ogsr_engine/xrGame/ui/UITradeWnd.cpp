@@ -291,6 +291,15 @@ extern void UpdateCameraDirection(CGameObject* pTo);
 
 void CUITradeWnd::Update()
 {
+    // NLC: a closed trade window still gets Update() while it fades out (through CUITalkWnd's children update).
+    // Hide() has cleared the lists; rebuilding them here would leave cells pointing at items destroyed later
+    // (same AV as the corpse window, 2026-12-04), and the partner may already be gone. Only the fade is updated.
+    if (!IsShown())
+    {
+        inherited::Update();
+        return;
+    }
+
     EListType et = eNone;
 
     if (m_pInv->ModifyFrame() == Device.dwFrame && m_pOthersInv->ModifyFrame() == Device.dwFrame)

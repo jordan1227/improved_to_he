@@ -350,6 +350,15 @@ void CUIInventoryWnd::Draw()
 
 void CUIInventoryWnd::Update()
 {
+    // NLC: a closed window still gets Update() while it fades out (CDialogHolder::OnFrame). Hide() has cleared the lists;
+    // InitInventory() here would refill them with cells that outlive the close and point at items destroyed later
+    // (same AV as the corpse window, 2026-12-04). Only the fade itself is updated.
+    if (!IsShown())
+    {
+        CUIWindow::Update();
+        return;
+    }
+
     if (m_b_need_reinit)
         InitInventory();
     UpdateBodyPreview(); // NLC

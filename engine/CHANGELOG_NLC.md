@@ -5,7 +5,12 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
-## nlc-3.612.5 (2026-12-04)
+## nlc-3.612.6 (2026-12-04)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `39C3B98837ABAB63C345343FC58BEA77B4A35247D952C7D0F3B539EE6F328AEC` (archived with its PDB in `nlc_tools/builds/20261204_190707_39c3b988`).
+- **Status:** runtime pending. Built on `nlc-3.612.5`.
+- Crash fix: opening a corpse or box could crash in `CUIAmmoCellItem::UpdateItemText` (`InitCarBody` -> `UpdateLists` -> `ClearAll` -> `PopChild`, tester log 04.12.26 21:48, fade on at 0.1 s). `CDialogHolder::OnFrame` updates a closed window during its fade-out, and `CUICarBodyWnd::Update` rebuilt the lists that `Hide()` had just cleared; those cells outlived the close and pointed at items destroyed later (spent or merged ammo, a released corpse). `CUICarBodyWnd`, `CUIInventoryWnd` and `CUITradeWnd` now only update the fade while `!IsShown()`; the trade window also no longer turns the camera toward the partner after closing.
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
 - **exe SHA-256:** `14C1E4B0344A3A7FE02226E94B61CD8AE4C4AFEB5FDA69E4E911F11BBD84415E` (archived with its PDB in `nlc_tools/builds/20261204_094336_14c1e4b0`).

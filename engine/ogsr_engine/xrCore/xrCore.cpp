@@ -133,7 +133,7 @@ const char* xrCore::GetEngineVersion()
     if (strlen(APPVEYOR_BUILD_VERSION))
         std::snprintf(buff, sizeof(buff), APPVEYOR_BUILD_VERSION " (%s) from repo: [" APPVEYOR_REPO_NAME "]", GetBuildConfiguration());
     else
-        std::snprintf(buff, sizeof(buff), "[OGSR Engine %s (nlc-3.612.5, OGSR main 68fbac8a 3.612_SoC) (%sbuild: " __DATE__ " " __TIME__ ")]", GetBuildConfiguration(), "DEV ");
+        std::snprintf(buff, sizeof(buff), "[OGSR Engine %s (nlc-3.612.6, OGSR main 68fbac8a 3.612_SoC) (%sbuild: " __DATE__ " " __TIME__ ")]", GetBuildConfiguration(), "DEV ");
     return buff;
 }
 
