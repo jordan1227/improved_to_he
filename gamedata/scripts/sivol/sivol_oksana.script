@@ -1,0 +1,809 @@
+-- sivol: Oksana (Swamp) escort. Design record: docs/OKSANA_QUEST.md section 5.
+--  * base teleports: the guide-in and mar_xod_baze_0004 move the actor ~147 m into the CS base; she follows
+--    (enter_base), and on the Cordon leg she is brought out to the actor (join_actor);
+--  * damage before the first talk: monster hits ignored (the mutant scale itself is xr_motivator.reinforced_scale);
+--  * escort ambushes: every ~150 m of her travel in an escort section one group spawns 60-80 m ahead of the actor,
+--    out of view, and drifts in at walking pace; 4 groups a leg (one bloodsucker_weak group), each leg once;
+--    a group that outlives its job is handed to OLR as an ordinary group (never released);
+--  * console: fl sivol_oksana.status(), fl sivol_oksana.ambush_status(), fl sivol_oksana.ambush_marks(true),
+--    fl sivol_oksana.force_ambush()
+
+local NAME          = "marsh_oksana"
+local LEVEL         = "marsh"
+local BASE_POS      = vector():set( -132.6, 0.5, -291.6 ) -- marsh_walk_1 wp00, where the guide-in lands the actor
+local BASE_R        = 90
+local NEAR_GUIDE    = 30                                  -- the guide sees her with the actor (dialog marsh_provodnik)
+
+local LEG_OF = {
+	[ "companion@to_marsh" ]  = "marsh",
+	[ "remark@wait_marsh" ]   = "marsh",
+	[ "companion@to_kordon" ] = "kordon",
+	[ "remark@wait_kordon" ]  = "kordon",
+}
+local ESCORT = { [ "companion@to_marsh" ] = true, [ "companion@to_kordon" ] = true }
+
+local GROUPS_PER_LEG = 4
+local FIRST_STEP     = { 60, 90 }    -- m of her travel before the first group of a leg
+local STEP           = { 130, 170 }  -- then between groups
+local SPAWN_DIST     = { 60, 80 }
+-- search passes, in order: ahead at the normal range, ahead further out, then to the sides (a sideways group still
+-- drifts in towards the point ahead of the pair)
+local SPAWN_PASSES   = {
+	{ dist = { 60, 80 },   angles = { 0, 25, -25, 50, -50, 80, -80 } },
+	{ dist = { 85, 110 },  angles = { 0, 20, -20, 40, -40, 65, -65 } },
+	{ dist = { 60, 90 },   angles = { 105, -105, 130, -130 } },
+}
+local MIN_SPAWN_DIST = 45
+local BASE_KEEP_OUT  = BASE_R + 30
+local VIEW_COS       = math.cos( math.rad( 70 ) ) -- inside this cone a point can be seen
+local HIDE_FACTOR    = 0.2                         -- see-through product below this = hidden
+local SPECIES        = { { "pseudodog_normal", 3 }, { "tushkano_normal", 10 }, { "dog_normal", 7 }, { "boar_normal", 5 } }
+local BLOODSUCKER    = "bloodsucker_weak"
+local HOME_MIN, HOME_MAX = 10, 25
+local DRIFT_MS       = 4000
+local DRIFT_STEP     = 10            -- m a drift tick (about walking pace)
+local AHEAD          = 20            -- the drift target: this far ahead of the actor
+local CONTACT_DIST   = 30
+local FIGHT_MAX      = 40            -- home radius on the actor once a group met the pair
+local GIVEUP_DIST    = 200
+local GIVEUP_MIN     = 15            -- game minutes unmet
+local TICK_MS        = 500
+local BAD_LV         = 4294967295
+
+local COMM_OF = {
+	pseudodog_normal = "pseudodog", tushkano_normal = "tushkano", dog_normal = "dog",
+	boar_normal = "boar", bloodsucker_weak = "bloodsucker",
+}
+
+local loaded      = false
+local groups      = {}       -- gid -> { gid, leg, state = "hunt"|"fight"|"wild", t0, sec, ids = { [id] = true }, home_lv }
+local next_gid    = 1
+local next_tick   = 0
+local next_drift  = 0
+local last_pos    = nil      -- her last sampled position (escort only)
+local travel_dir  = nil      -- smoothed horizontal travel direction
+local marks_on    = false
+local last_sec    = nil      -- her last logged section
+local guide_id    = nil
+-- the guide (profile mar_provodnik_in, dialog marsh_provodnik): all.spawn object mar_stalker (story id 1201);
+-- the old HE spawn named it mar_provodnik_in
+local GUIDE_NAMES = { "mar_stalker", "mar_provodnik_in" }
+local GUIDE_OK    = { mar_stalker = true, mar_provodnik_in = true }
+local GUIDE_TIP_DIST = 15
+local vis_over    = nil      -- [nlc_vis_transparency] overrides
+
+local function plog( fmt, ... )
+	log2( "[oksana] " .. fmt, ... )
+end
+
+local function gmin()
+	return timers.Get_Game_Minutes()
+end
+
+local function lv_ok( lv )
+	return lv ~= nil and lv >= 0 and lv < BAD_LV
+end
+
+local function flat_dist( a, b )
+	local dx, dz = a.x - b.x, a.z - b.z
+	return math.sqrt( dx * dx + dz * dz )
+end
+
+local function rotate_y( v, deg )
+	local a = math.rad( deg )
+	local c, s = math.cos( a ), math.sin( a )
+	return vector():set( v.x * c - v.z * s, 0, v.x * s + v.z * c )
+end
+
+------------------------------------------------------------------------------------------------ saved state
+
+local function key( leg, what )
+	return "sivol_oksana." .. what .. "." .. leg
+end
+
+local function leg_get( leg, what, default )
+	return get_value( key( leg, what ), default )
+end
+
+local function leg_put( leg, what, v )
+	set_value( key( leg, what ), v )
+end
+
+local function save_groups()
+	local out = {}
+	for gid, g in pairs( groups ) do
+		local ids = {}
+		for id in pairs( g.ids ) do table.insert( ids, tostring( id ) ) end
+		table.insert( out, table.concat( { gid, g.leg, g.state, g.t0, g.sec, table.concat( ids, "," ) }, "|" ) )
+	end
+	set_value( "sivol_oksana.groups", table.concat( out, ";" ) )
+	set_value( "sivol_oksana.next_gid", next_gid )
+end
+
+local function load_groups()
+	if loaded then return end
+	loaded = true
+	next_gid = get_value( "sivol_oksana.next_gid", 1 )
+	local s = get_value( "sivol_oksana.groups", "" )
+	for rec in string.gmatch( s, "[^;]+" ) do
+		local f = {}
+		for part in string.gmatch( rec .. "|", "([^|]*)|" ) do table.insert( f, part ) end
+		local gid = tonumber( f[ 1 ] )
+		if gid and f[ 5 ] and f[ 5 ] ~= "" then
+			local g = { gid = gid, leg = f[ 2 ], state = f[ 3 ], t0 = tonumber( f[ 4 ] ) or gmin(), sec = f[ 5 ], ids = {} }
+			for id in string.gmatch( f[ 6 ] or "", "%d+" ) do g.ids[ tonumber( id ) ] = true end
+			groups[ gid ] = g
+		end
+	end
+end
+
+------------------------------------------------------------------------------------------------ Oksana
+
+local oks_id, oks_retry = nil, 0
+
+-- by id once found; the name lookup again at most every 10 s, never after she left the swamp or died
+local function oksana_se()
+	local sim = alife()
+	if not sim then return nil end
+	if oks_id then
+		local se = sim:object( oks_id )
+		if se and se:name() == NAME then return se end
+		oks_id = nil
+	end
+	if has_alife_info( "oksana_kordon_out" ) or has_alife_info( "oksana_umer" ) then return nil end
+	local now = time_global()
+	if now < oks_retry then return nil end
+	oks_retry = now + 10000
+	local se = sim:object( NAME )
+	if se then oks_id = se.id end
+	return se
+end
+
+local function oksana()
+	local se = oksana_se()
+	return se and level.object_by_id( se.id )
+end
+
+local function section_of( npc )
+	local st = npc and db.storage[ npc:id() ]
+	return st and st.active_section
+end
+
+function current_leg()
+	if level.name() ~= LEVEL then return nil end
+	local npc = oksana()
+	return npc and npc:alive() and LEG_OF[ section_of( npc ) or "" ]
+end
+
+function actor_in_base()
+	return db.actor ~= nil and level.name() == LEVEL and flat_dist( db.actor:position(), BASE_POS ) <= BASE_R
+end
+
+-- xr_conditions.oksana_left_in_base: Cordon leg, she is in the base and the actor is outside (mar_xod_outbaze)
+function left_in_base( npc )
+	return npc ~= nil and flat_dist( npc:position(), BASE_POS ) <= BASE_R and not actor_in_base()
+end
+
+local function place( npc, pos, lv, gv, why )
+	if npc:is_talking() then
+		plog( "%s skipped: she is talking", why )
+		return false
+	end
+	npc:set_npc_position( pos, true )
+	plog( "%s: moved to (%.1f, %.1f) lv %s gv %s", why, pos.x, pos.z, tostring( lv ), tostring( gv ) )
+	return true
+end
+
+-- marsh_oksana.ltx companion@to_marsh: the actor was moved into the base (guide, mar_xod_baze_0004)
+function enter_base( actor, npc )
+	npc = npc or oksana()
+	if not npc then return end
+	local p = patrol( "oksana_base_way" )
+	place( npc, p:point( 0 ), p:level_vertex_id( 0 ), p:game_vertex_id( 0 ), "enter_base" )
+end
+
+-- marsh_oksana.ltx companion@to_kordon: the actor left the base through a teleport; she comes along
+function join_actor( actor, npc )
+	npc = npc or oksana()
+	if not ( npc and db.actor ) then return end
+	local back = vector():set( -db.actor:direction().x, 0, -db.actor:direction().z )
+	if back:magnitude() < 0.01 then back = vector():set( 1, 0, 0 ) end
+	back:normalize()
+	local lv = level.vertex_in_direction( db.actor:level_vertex_id(), back, 3 )
+	if not lv_ok( lv ) then lv = db.actor:level_vertex_id() end
+	place( npc, level.vertex_position( lv ), lv, db.actor:game_vertex_id(), "join_actor" )
+end
+
+-- marsh_oksana.ltx: the actor left her behind (over 140 m); she waits instead of dying
+function lost( actor, npc )
+	plog( "lost: the actor is %.0f m away, she waits (%s)", npc and npc:position():distance_to( db.actor:position() ) or -1,
+		tostring( section_of( npc ) ) )
+	sak.send_tip( game.translate_string( "sivol_oksana_lost_tip" ), game.translate_string( "sivol_oksana_tip_header" ),
+		0, 10, "g_g", "sak", "yellow" )
+end
+
+-- dialog marsh_provodnik: she is following the actor and close, so the guide sees her
+function escort_near( actor, npc )
+	local o = oksana()
+	local sec = o and section_of( o )
+	return o ~= nil and o:alive() and ( sec == "companion@to_marsh" or sec == "remark@wait_marsh" )
+		and o:position():distance_to( db.actor:position() ) <= NEAR_GUIDE
+end
+
+function escort_not_near( actor, npc )
+	return not escort_near( actor, npc )
+end
+
+local function guide()
+	local sim = alife()
+	if not guide_id then
+		for _, n in ipairs( GUIDE_NAMES ) do
+			local se = sim and sim:object( n )
+			if se then
+				guide_id = se.id
+				break
+			end
+		end
+		if not guide_id then return nil end
+	end
+	local o = level.object_by_id( guide_id )
+	if o and not GUIDE_OK[ o:name() ] then
+		guide_id = nil -- another save loaded in this session: the id is someone else now
+		return nil
+	end
+	return o and o:alive() and o or nil
+end
+
+-- dialog marsh_oksana_escort_dialog 140: the actor is close to the guide
+function guide_near( actor, npc )
+	local g = level.name() == LEVEL and guide()
+	return g and g:position():distance_to( db.actor:position() ) <= NEAR_GUIDE or false
+end
+
+-- once per game: walking up to the guide with her, she asks the actor to do the talking
+local function guide_tip( npc )
+	if get_value( "sivol_oksana.guide_tip", false ) then return end
+	local sec = section_of( npc )
+	if sec ~= "companion@to_marsh" and sec ~= "remark@wait_marsh" then return end
+	local g = guide()
+	if not g or g:position():distance_to( db.actor:position() ) > GUIDE_TIP_DIST
+		or npc:position():distance_to( db.actor:position() ) > NEAR_GUIDE then return end
+	set_value( "sivol_oksana.guide_tip", true )
+	plog( "guide tip" )
+	sak.send_tip( game.translate_string( "sivol_oksana_guide_tip" ), game.translate_string( "sivol_oksana_tip_header" ),
+		0, 10, "g_g", "sak", "yellow" )
+end
+
+------------------------------------------------------------------------------------------------ visibility
+
+local function load_vis_over()
+	vis_over = {}
+	local ini = system_ini()
+	local sect = "nlc_vis_transparency"
+	if not ini:section_exist( sect ) then return end
+	for i = 0, ini:line_count( sect ) - 1 do
+		local _, k, v = ini:r_line( sect, i, "", "" )
+		local n = tonumber( v and string.match( v, "^%s*([%d%.]+)" ) )
+		if k and n then table.insert( vis_over, { k, n } ) end
+	end
+end
+
+local function mtl_factor( mtl )
+	if not mtl then return 0 end
+	if not vis_over then load_vis_over() end
+	local name = tostring( mtl.m_Name or "" )
+	for i = 1, #vis_over do
+		if string.find( name, vis_over[ i ][ 1 ], 1, true ) then return vis_over[ i ][ 2 ] end
+	end
+	return mtl.fVisTransparencyFactor or 0
+end
+
+-- product of the see-through factors of the static triangles on the ray (1 = clear)
+local function see_through( from, to )
+	local dir = vector():sub( to, from )
+	local left = dir:magnitude()
+	if left < 0.1 then return 1 end
+	dir:div( left )
+	local start = vector():set( from )
+	local f = 1
+	for _ = 1, 8 do
+		local rq = level.ray_query( start, dir, left, rq_target.rqtStatic, db.actor )
+		if not ( rq and rq.result ) or rq.range >= left then return f end
+		f = f * mtl_factor( rq.mtl )
+		if f < HIDE_FACTOR then return f end
+		local step = rq.range + 0.05
+		start = vector():set( start.x + dir.x * step, start.y + dir.y * step, start.z + dir.z * step )
+		left = left - step
+		if left <= 0 then return f end
+	end
+	return f
+end
+
+local function seen( pos )
+	local cam, cdir = device().cam_pos, device().cam_dir
+	for _, h in ipairs( { 0.3, 0.9, 1.5 } ) do
+		local tgt = vector():set( pos.x, pos.y + h, pos.z )
+		local to = vector():sub( tgt, cam )
+		local d = to:magnitude()
+		if d > 0.1 then
+			to:div( d )
+			if to:dotproduct( cdir ) >= VIEW_COS and see_through( cam, tgt ) >= HIDE_FACTOR then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+------------------------------------------------------------------------------------------------ ambush spawn
+
+-- vertex_in_direction stops at the first obstacle (water, a wall); from there try the rest of the distance bent by up to
+-- 60 degrees, a few hops, so a lake between the pair and the point does not leave every candidate short
+local REACH_BEND = { 0, 30, -30, 60, -60 }
+local function reach( lv, dir, dist )
+	local cur, left = lv, dist
+	for hop = 1, 4 do
+		local best, bestd = nil, 0
+		local cp = level.vertex_position( cur )
+		for i = 1, #REACH_BEND do
+			if i > 1 and hop == 1 and best then break end -- the first hop bends only when straight on is blocked
+			local nl = level.vertex_in_direction( cur, rotate_y( dir, REACH_BEND[ i ] ), left )
+			if lv_ok( nl ) and nl ~= cur then
+				local d = flat_dist( level.vertex_position( nl ), cp )
+				if d > bestd then best, bestd = nl, d end
+			end
+		end
+		if not best or bestd < 2 then break end
+		cur, left = best, left - bestd
+		if left < 5 then break end
+	end
+	return cur
+end
+
+local function find_spawn_point( dir )
+	local apos, alv = db.actor:position(), db.actor:level_vertex_id()
+	for pass, sp in ipairs( SPAWN_PASSES ) do
+		for _, a in ipairs( sp.angles ) do
+			local d = rotate_y( dir, a )
+			local lv = reach( alv, d, math.random( sp.dist[ 1 ], sp.dist[ 2 ] ) )
+			if lv_ok( lv ) then
+				local p = level.vertex_position( lv )
+				if flat_dist( p, apos ) >= MIN_SPAWN_DIST and flat_dist( p, BASE_POS ) > BASE_KEEP_OUT and not seen( p ) then
+					plog( "spawn point: pass %d, %d deg, %.0f m", pass, a, flat_dist( p, apos ) )
+					return lv, p, a
+				end
+			end
+		end
+	end
+	plog( "spawn point: none hidden this try" )
+	return nil
+end
+
+local function home_logic( lv )
+	return "[smart_terrains]\nnone = true\n[logic]\nactive = mob_home\n[mob_home]\nhome_lvid = " .. lv ..
+		"\nhome_min_radius = " .. HOME_MIN .. "\nhome_max_radius = " .. HOME_MAX ..
+		"\naggressive_home\n" -- no mob_combat round trip: mob_home.set_scheme would reread this spawn home_lvid
+end
+
+local function spawn_group( leg, lv, pos, bloodsucker )
+	local sec, count
+	if bloodsucker then
+		sec, count = BLOODSUCKER, math.random( 1, 2 )
+	else
+		local s = SPECIES[ math.random( #SPECIES ) ]
+		sec, count = s[ 1 ], s[ 2 ]
+	end
+	local g = { gid = next_gid, leg = leg, state = "hunt", t0 = gmin(), sec = sec, ids = {}, home_lv = lv }
+	local sim = alife()
+	local gv = db.actor:game_vertex_id()
+	local logic = home_logic( lv )
+	local n = 0
+	for _ = 1, count do
+		local p = vector():set( pos.x + math.random() * 4 - 2, pos.y, pos.z + math.random() * 4 - 2 )
+		local se = sim:create( sec, p, lv, gv )
+		if se then
+			local pk = get_netpk( se )
+			local data = pk and pk:get()
+			if data then
+				data.custom_data = logic
+				pk:set( data )
+			end
+			se.smart_terrain_conditions = { none = xr_logic.parse_condlist( se, "smart_terrains", "none", "true" ) }
+			g.ids[ se.id ] = true
+			n = n + 1
+		end
+	end
+	if n == 0 then return nil end
+	groups[ g.gid ] = g
+	next_gid = next_gid + 1
+	save_groups()
+	plog( "spawn: leg %s group %d: %s x%d at (%.1f, %.1f) lv %d, %.0f m from the actor", leg, g.gid, sec, n, pos.x, pos.z,
+		lv, flat_dist( pos, db.actor:position() ) )
+	return g
+end
+
+-- one more group on this leg; returns true when it spawned
+local spawn_retry = 0
+
+local function try_spawn( leg, dir )
+	local n = leg_get( leg, "n", 0 )
+	if n >= GROUPS_PER_LEG then return false end
+	if time_global() < spawn_retry then return false end
+	local lv, pos = find_spawn_point( dir )
+	if not lv then
+		spawn_retry = time_global() + 2000
+		return false
+	end
+	local bs_slot = leg_get( leg, "bs", nil )
+	if not bs_slot then
+		bs_slot = math.random( 2, 3 )
+		leg_put( leg, "bs", bs_slot )
+	end
+	if not spawn_group( leg, lv, pos, n + 1 == bs_slot ) then return false end
+	leg_put( leg, "n", n + 1 )
+	return true
+end
+
+-- her travel while she follows the actor; a group each STEP metres
+local function track_travel( npc, leg )
+	local pos = npc:position()
+	if not last_pos then
+		last_pos = vector():set( pos )
+		return
+	end
+	local step = flat_dist( pos, last_pos )
+	if step < 0.3 then return end
+	local moved = vector():set( pos.x - last_pos.x, 0, pos.z - last_pos.z )
+	last_pos = vector():set( pos )
+	if step > 15 then return end -- a teleport, not travel
+	moved:div( step )
+	if travel_dir then
+		travel_dir = vector():set( travel_dir.x * 0.8 + moved.x * 0.2, 0, travel_dir.z * 0.8 + moved.z * 0.2 )
+		if travel_dir:magnitude() < 0.01 then travel_dir = moved else travel_dir:normalize() end
+	else
+		travel_dir = moved
+	end
+	local trav = leg_get( leg, "trav", 0 ) + step
+	leg_put( leg, "trav", trav )
+	local at = leg_get( leg, "next", nil )
+	if not at then
+		at = math.random( FIRST_STEP[ 1 ], FIRST_STEP[ 2 ] )
+		leg_put( leg, "next", at )
+	end
+	if trav >= at and leg_get( leg, "n", 0 ) < GROUPS_PER_LEG then
+		if try_spawn( leg, travel_dir ) then
+			leg_put( leg, "next", trav + math.random( STEP[ 1 ], STEP[ 2 ] ) )
+		end
+	end
+end
+
+------------------------------------------------------------------------------------------------ groups
+
+local function member_obj( id )
+	local o = level.object_by_id( id )
+	return o and o:alive() and o or nil
+end
+
+local function set_member_home( o, lv, maxr )
+	o:set_home( lv, HOME_MIN, maxr or HOME_MAX, true )
+	local st = db.storage[ o:id() ]
+	if st and st.mob_home then st.mob_home.home_lvid = lv end
+end
+
+local function group_home_pos( g )
+	if lv_ok( g.home_lv ) then return level.vertex_position( g.home_lv ) end
+	for id in pairs( g.ids ) do
+		local o = member_obj( id )
+		if o then
+			g.home_lv = o:level_vertex_id()
+			return o:position()
+		end
+	end
+	return nil
+end
+
+-- offline member of a finished group: into OLR as one of its own (olr_monster_squads.adopt); with no smart for it,
+-- a smartless lair at its spot, as AMK lairs keep theirs
+local function hand_over( se, g )
+	local ok, smart = false, nil
+	if olr_monster_squads and olr_monster_squads.adopt then
+		ok, smart = olr_monster_squads.adopt( se, COMM_OF[ g.sec ] or "dog" )
+	end
+	if not ok then
+		local pk = get_netpk( se )
+		local data = pk and pk:get()
+		if data then
+			data.custom_data = home_logic( se.m_level_vertex_id )
+			pk:set( data )
+		end
+		se.smart_terrain_conditions = { none = xr_logic.parse_condlist( se, "smart_terrains", "none", "true" ) }
+	end
+	plog( "hand_over: group %d %s id %d -> %s", g.gid, g.sec, se.id, ok and ( "OLR smart " .. tostring( smart ) ) or "lair at its spot" )
+end
+
+local function go_wild( g, why )
+	g.state = "wild"
+	plog( "group %d (%s, leg %s) is on its own: %s", g.gid, g.sec, g.leg, why )
+	for id in pairs( g.ids ) do
+		local o = member_obj( id )
+		if o then set_member_home( o, o:level_vertex_id() ) end
+	end
+end
+
+local function in_contact( g, npc )
+	local apos = db.actor:position()
+	for id in pairs( g.ids ) do
+		local o = member_obj( id )
+		if o then
+			local e = o:get_enemy()
+			if e and ( e:id() == db.actor:id() or ( npc and e:id() == npc:id() ) ) then return true end
+			local p = o:position()
+			if p:distance_to( apos ) <= CONTACT_DIST or ( npc and p:distance_to( npc:position() ) <= CONTACT_DIST ) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function drift( g )
+	local hp = group_home_pos( g )
+	if not ( hp and travel_dir ) then return end
+	local apos = db.actor:position()
+	local target = vector():set( apos.x + travel_dir.x * AHEAD, apos.y, apos.z + travel_dir.z * AHEAD )
+	local dir = vector():set( target.x - hp.x, 0, target.z - hp.z )
+	local d = dir:magnitude()
+	if d < 3 then return end
+	dir:div( d )
+	local step = math.min( DRIFT_STEP, d )
+	-- level.nearest_vertex_id cost about 21 ms a call on the swamp (2026-12-04 log), so only vertex_in_direction here
+	local lv
+	for _, a in ipairs( REACH_BEND ) do
+		local c = level.vertex_in_direction( g.home_lv, rotate_y( dir, a ), step )
+		if lv_ok( c ) and c ~= g.home_lv and flat_dist( level.vertex_position( c ), hp ) >= 2 then
+			lv = c
+			break
+		end
+	end
+	if not lv then
+		g.home_lv = nil -- boxed in: next tick starts from where a member stands
+		return
+	end
+	g.home_lv = lv
+	for id in pairs( g.ids ) do
+		local o = member_obj( id )
+		if o and not o:get_enemy() then set_member_home( o, lv ) end
+	end
+end
+
+-- a group that met the pair keeps its home on the actor, so the fight is not tethered to where it started
+local function follow_fight( g )
+	local lv = db.actor:level_vertex_id()
+	if not lv_ok( lv ) then return end
+	g.home_lv = lv
+	for id in pairs( g.ids ) do
+		local o = member_obj( id )
+		if o then set_member_home( o, lv, FIGHT_MAX ) end
+	end
+end
+
+local function groups_tick( leg, npc )
+	local sim = alife()
+	local here = level.name() == LEVEL
+	local changed = false
+	for gid, g in pairs( groups ) do
+		for id in pairs( g.ids ) do
+			local se = sim:object( id )
+			if not ( se and se:alive() and se:section_name() == g.sec ) then
+				g.ids[ id ] = nil
+				changed = true
+			end
+		end
+		if next( g.ids ) == nil then
+			plog( "group %d (%s) is gone", gid, g.sec )
+			groups[ gid ] = nil
+			changed = true
+		else
+			if g.state ~= "wild" then
+				local hp = here and group_home_pos( g )
+				if not ( here and ( leg == g.leg or g.leg == "debug" ) ) then
+					go_wild( g, "leg over or the actor left the level" )
+				elseif hp and flat_dist( hp, db.actor:position() ) > GIVEUP_DIST then
+					go_wild( g, "the actor is over " .. GIVEUP_DIST .. " m away" )
+				elseif g.state == "fight" then
+					follow_fight( g )
+				elseif g.state == "hunt" and in_contact( g, npc ) then
+					g.state = "fight"
+					plog( "group %d (%s) met the pair", gid, g.sec )
+				elseif g.state == "hunt" and gmin() - g.t0 > GIVEUP_MIN then
+					go_wild( g, "no contact for " .. GIVEUP_MIN .. " game minutes" )
+				elseif g.state == "hunt" then
+					drift( g )
+				end
+				changed = changed or g.state == "wild" or g.state == "fight"
+			end
+			if g.state == "wild" then
+				for id in pairs( g.ids ) do
+					local se = sim:object( id )
+					if se and not se.online then
+						hand_over( se, g )
+						g.ids[ id ] = nil
+						changed = true
+					end
+				end
+				if next( g.ids ) == nil then groups[ gid ] = nil end
+			end
+		end
+	end
+	if changed then save_groups() end
+end
+
+------------------------------------------------------------------------------------------------ signals
+
+local function on_update()
+	local now = time_global()
+	if now < next_tick then return end
+	next_tick = now + TICK_MS
+	if not db.actor then return end
+	load_groups()
+	local leg = current_leg()
+	local npc = leg and oksana()
+	local sec = npc and section_of( npc )
+	if sec ~= last_sec then
+		if npc then
+			plog( "section %s -> %s (wait info %s, %.0f m from the actor)", tostring( last_sec ), tostring( sec ),
+				tostring( has_alife_info( "oksana_escort_wait" ) ), npc:position():distance_to( db.actor:position() ) )
+		end
+		last_sec = sec
+	end
+	if npc and ESCORT[ sec ] then
+		track_travel( npc, leg )
+	else
+		last_pos = nil
+	end
+	if leg == "marsh" and npc then guide_tip( npc ) end
+	if now >= next_drift and next( groups ) ~= nil then
+		next_drift = now + DRIFT_MS
+		groups_tick( leg, npc )
+	end
+end
+
+local function on_npc_before_hit( npc, hit_data )
+	if not ( npc and hit_data ) or hit_data.ignore_hit or npc:name() ~= NAME then return end
+	if has_alife_info( "oksana_new_gg" ) or has_alife_info( "oksana_dont_new_gg" ) then return end
+	local who = hit_data.who_id and level.object_by_id( hit_data.who_id ) or hit_data.who
+	if who and IsMonster( who ) then hit_data.ignore_hit = true end
+end
+
+function attach( sm )
+	sm:subscribe( { signal = "on_update",         fun = on_update } )
+	sm:subscribe( { signal = "on_npc_before_hit", fun = on_npc_before_hit } )
+end
+
+------------------------------------------------------------------------------------------------ console
+
+local function say( lines )
+	local text = table.concat( lines, "\n" )
+	for _, l in ipairs( lines ) do log2( "[oksana] %s", l ) end
+	sak.send_tip_local( text, nil, 0, 20, "g_g", "no", "yellow" )
+end
+
+-- fl sivol_oksana.status()
+function status()
+	load_groups()
+	oks_retry = 0
+	local se = oksana_se()
+	local npc = oksana()
+	local l = {}
+	if not se then
+		table.insert( l, "no marsh_oksana object" )
+	else
+		table.insert( l, string.format( "id %d online %s alive %s section %s", se.id, tostring( se.online ), tostring( se:alive() ),
+			tostring( npc and section_of( npc ) ) ) )
+		if npc then
+			table.insert( l, string.format( "health %.2f, %.0f m from the actor, %.0f m from the base point",
+				npc.health, npc:position():distance_to( db.actor:position() ), flat_dist( npc:position(), BASE_POS ) ) )
+		end
+	end
+	local infos = {}
+	for _, i in ipairs( { "oksana_new_gg", "oksana_dont_new_gg", "oksana_go_to_marsh", "oksana_go_to_marsh_end",
+		"oksana_go_to_kordon", "oksana_go_to_kordon_end", "oksana_escort_wait", "oksana_base_talked",
+		"oksana_give_tip_first", "oksana_kordon_out", "oksana_umer" } ) do
+		if has_alife_info( i ) then table.insert( infos, i ) end
+	end
+	table.insert( l, "infos: " .. ( #infos > 0 and table.concat( infos, " " ) or "none" ) )
+	table.insert( l, string.format( "actor in base: %s (%.0f m)", tostring( actor_in_base() ),
+		flat_dist( db.actor:position(), BASE_POS ) ) )
+	for _, leg in ipairs( { "marsh", "kordon" } ) do
+		table.insert( l, string.format( "leg %s: groups %d/%d, travel %.0f m, next at %s, bloodsucker slot %s", leg,
+			leg_get( leg, "n", 0 ), GROUPS_PER_LEG, leg_get( leg, "trav", 0 ), tostring( leg_get( leg, "next", "-" ) ),
+			tostring( leg_get( leg, "bs", "-" ) ) ) )
+	end
+	say( l )
+end
+
+-- fl sivol_oksana.probe()  why she stands / will not talk: planner action, enemy, talk, panic, state
+function probe()
+	oks_retry = 0
+	local npc = oksana()
+	if not npc then
+		say( { "probe: she is not online" } )
+		return
+	end
+	local id = npc:id()
+	local l = {}
+	local mgr = npc:motivation_action_manager()
+	local ok_e, has_enemy = pcall( function() return mgr:evaluator( stalker_ids.property_enemy ):evaluate() end )
+	local be = npc:best_enemy()
+	table.insert( l, string.format( "section %s, action %s, property_enemy %s, best_enemy %s%s", tostring( section_of( npc ) ),
+		tostring( mgr:initialized() and mgr:current_action_id() or "-" ), ok_e and tostring( has_enemy ) or "?",
+		be and be:name() or "none", be and string.format( " %.0f m", be:position():distance_to( npc:position() ) ) or "" ) )
+	table.insert( l, string.format( "talk enabled %s, talking %s, wounded %s, critically %s, mental %s, state %s",
+		tostring( npc:is_talk_enabled() ), tostring( npc:is_talking() ), tostring( xr_wounded.is_wounded( npc ) ),
+		tostring( npc:critically_wounded() ), tostring( npc:mental_state() ), tostring( state_mgr.get_state( npc ) ) ) )
+	local st = db.storage[ id ] and db.storage[ id ].companion
+	local act = st and st.actions
+	table.insert( l, string.format( "companion enabled %s, panic_behind %s, relation to actor %s, %.0f m from the actor",
+		tostring( st and st.enabled ), tostring( st and st.panic_behind ), tostring( npc:relation( db.actor ) ),
+		npc:position():distance_to( db.actor:position() ) ) )
+	say( l )
+end
+
+-- fl sivol_oksana.ambush_status()
+function ambush_status()
+	load_groups()
+	local l = {}
+	local npc = oksana()
+	for gid, g in pairs( groups ) do
+		local alive, online = 0, 0
+		local near
+		for id in pairs( g.ids ) do
+			local se = alife():object( id )
+			if se and se:alive() then
+				alive = alive + 1
+				if se.online then online = online + 1 end
+				local d = se.position:distance_to( db.actor:position() )
+				near = near and math.min( near, d ) or d
+			end
+		end
+		local hp = level.name() == LEVEL and group_home_pos( g )
+		table.insert( l, string.format( "group %d leg %s %s: %s alive %d online %d, nearest %.0f m%s, %d game min old", gid, g.leg,
+			g.state, g.sec, alive, online, near or -1,
+			hp and npc and string.format( ", home %.0f m from her", flat_dist( hp, npc:position() ) ) or "", gmin() - g.t0 ) )
+	end
+	if #l == 0 then table.insert( l, "no tracked groups" ) end
+	say( l )
+end
+
+-- fl sivol_oksana.ambush_marks(true) / (false): map spots on tracked members (debug)
+function ambush_marks( on )
+	load_groups()
+	for _, g in pairs( groups ) do
+		for id in pairs( g.ids ) do
+			if on then
+				level.map_add_object_spot( id, "red_location", g.sec .. " (group " .. g.gid .. ", " .. g.state .. ")" )
+			else
+				level.map_remove_object_spot( id, "red_location" )
+			end
+		end
+	end
+	marks_on = on and true or false
+	plog( "marks %s", marks_on and "on" or "off" )
+end
+
+-- fl sivol_oksana.force_ambush() / (true) for bloodsuckers: one group ahead of the actor now; tagged with the current
+-- leg (or "debug"), not counted towards the leg's four
+function force_ambush( bloodsucker )
+	load_groups()
+	local dir = travel_dir or vector():set( db.actor:direction().x, 0, db.actor:direction().z )
+	if dir:magnitude() < 0.01 then dir = vector():set( 1, 0, 0 ) end
+	dir:normalize()
+	local lv, pos = find_spawn_point( dir )
+	if not lv then
+		say( { "force_ambush: no hidden point 60-80 m ahead; turn around or move" } )
+		return
+	end
+	local g = spawn_group( current_leg() or "debug", lv, pos, bloodsucker )
+	say( { g and string.format( "force_ambush: group %d %s at %.0f m", g.gid, g.sec, flat_dist( pos, db.actor:position() ) )
+		or "force_ambush: spawn failed" } )
+end

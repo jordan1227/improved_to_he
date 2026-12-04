@@ -8,6 +8,12 @@ load
 net_spawn
 --------------------------------------------------------------------------------------------------------------------]]
 
+-- sivol: non-actor hit scale per reinforced NPC instead of the flat x0.1; olr_population and he_npc_mutant_hit leave
+-- these names alone, so this is their whole layer (docs/OKSANA_QUEST.md pass 2)
+reinforced_scale = {
+	["marsh_oksana"] = { monster = 0.25, other = 1 },
+}
+
 reinforced_npcs = {
 	["agr_krot"] = true, -- Крот
 	["agr_ratcatcher"] = true, -- Дезертир
@@ -275,7 +281,12 @@ function motivator_binder:before_hit_callback(hit_data)
 		end
 		local is_actor = who:is_actor() -- sivol: after the nil check (who can be nil here)
 		if not is_actor then
-			hit_data.power = hit_data.power * 0.1
+			local sc = reinforced_scale[self.object:name()] -- sivol: per-NPC scale (reinforced_scale above)
+			if sc then
+				hit_data.power = hit_data.power * ( IsMonster(who) and sc.monster or sc.other )
+			else
+				hit_data.power = hit_data.power * 0.1
+			end
 		end
 	end
 

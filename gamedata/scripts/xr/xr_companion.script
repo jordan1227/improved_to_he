@@ -98,8 +98,18 @@ function action_companion_activity:finalize()
 	action_base.finalize(self)
 end
 
+-- sivol: xr_logic.switch_to_section sends "deactivate" to the scheme it leaves. The companion is a generic scheme, so only
+-- a full logic load (disable_generic_schemes) used to turn it off: after companion@... -> walker/remark the NPC kept
+-- following until a save was loaded (Oksana's wait and base sections, Matveev's walker@faze2). set_scheme turns it on again.
+function action_companion_activity:deactivate(npc)
+	self.st.enabled = false
+end
+
 function action_companion_activity:beh_walk_simple()
 	local actor = db.actor
+	if self.st.panic_behind and self:panic_behind() then
+		return
+	end
 	local select_new_pt = false
 	local dist_from_self_to_actor = self.object:position():distance_to(actor:position())
 	local dist_from_assist_pt_to_actor
@@ -148,6 +158,77 @@ function action_companion_activity:beh_walk_simple()
 		self.last_state = new_state
 	end 
 	-- xr_sound.set_sound(self.object, sound_wait)
+end
+
+-- sivol: opt-in panic_behind = true (docs/OKSANA_QUEST.md pass 3): a hostile monster within PANIC_RADIUS of her ->
+-- she runs to a point PANIC_BEHIND m behind the actor, on the side away from it, in sivol_rout's panic state (no cries)
+local PANIC_RADIUS = 20
+local PANIC_BEHIND = 3
+local PANIC_SCAN_MS = 500
+
+local function nearest_threat(npc)
+	local best, bd
+	local pos = npc:position()
+	local my_id = npc:id()
+	level.iterate_nearest(pos, PANIC_RADIUS, function(o)
+		if not o or o:id() == my_id then return end
+		if not ( IsMonster(o) and o:alive() ) then return end
+		if not npc:is_relation_enemy(o) then return end
+		local d = o:position():distance_to_sqr(pos)
+		if not bd or d < bd then best, bd = o, d end
+	end)
+	return best
+end
+
+function action_companion_activity:panic_behind()
+	local t = time_global()
+	if not self.panic_scan_at or t >= self.panic_scan_at then
+		self.panic_scan_at = t + PANIC_SCAN_MS
+		local threat = nearest_threat(self.object)
+		self.panic_from = threat and vector():set(threat:position()) or nil
+	end
+	if not self.panic_from then
+		if self.panicking then
+			-- back to a calm stand now: the follow code returns early while the actor is within desired_distance
+			-- and would leave her in the panic or hide state on the spot
+			self.panicking = false
+			self.assist_point = nil
+			self.keep_state_until = t
+			self.object:set_desired_position()
+			self.object:set_desired_direction()
+			state_mgr.set_state(self.object, "guard", nil, nil, nil, {animation = true})
+			self.last_state = "guard"
+		end
+		return false
+	end
+	local actor = db.actor
+	local apos = actor:position()
+	local away = vector():set(apos.x - self.panic_from.x, 0, apos.z - self.panic_from.z)
+	if away:magnitude() < 0.1 then
+		away = vector():set(-actor:direction().x, 0, -actor:direction().z)
+	end
+	if away:magnitude() < 0.01 then
+		away = vector():set(1, 0, 0)
+	end
+	away:normalize()
+	local lv = level.vertex_in_direction(actor:level_vertex_id(), away, PANIC_BEHIND)
+	if not lv or lv == actor:level_vertex_id() or self.object:accessible(lv) ~= true then
+		return false
+	end
+	self.panicking = true
+	self.object:set_path_type(game_object.level_path)
+	self.object:set_dest_level_vertex_id(lv)
+	local state
+	if self.object:level_vertex_id() == lv then
+		state = "hide"
+	else
+		state = state_lib.states.rout_panic and "rout_panic" or "sprint"
+	end
+	if state ~= self.last_state then
+		state_mgr.set_state(self.object, state, nil, nil, nil, {animation = true})
+		self.last_state = state
+	end
+	return true
 end
 
 function action_companion_activity:beh_wait_simple()
@@ -243,6 +324,8 @@ function add_to_binder(object, char_ini, scheme, section, st)
 	action:add_effect(world_property(properties["companion"], false))
 	
 	manager:add_action(operators["companion"], action)	
+	-- sivol: the companion action gets the scheme events too ("deactivate" turns it off on a section switch)
+	xr_logic.subscribe_action_for_events(object, st, action)
 	action = manager:action(xr_actions_id.alife)	
 	action:add_precondition	(world_property(properties["companion"], false))
 	xr_logic.subscribe_action_for_events(object, st, action)
@@ -254,6 +337,7 @@ function set_scheme(object, ini, scheme, section)
 	st.logic = xr_logic.cfg_get_switch_conditions(ini, section, object)
 	st.enabled = true
 	st.behavior = beh_walk_simple
+	st.panic_behind = utils.cfg_get_bool(ini, section, "panic_behind", object, false) -- sivol
 end
 
 function disable_scheme(npc, scheme)

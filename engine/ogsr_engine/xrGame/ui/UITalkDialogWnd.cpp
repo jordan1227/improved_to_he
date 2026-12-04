@@ -219,7 +219,7 @@ void CUITalkDialogWnd::AddQuestion(LPCSTR str, LPCSTR value, int number)
     }
 
     itm->Init(value, question_text.c_str());
-    itm->SetFadeDurationDefault();
+    // NLC: dialog lines and options appear at once; only the window fades (ui_fade)
     itm->Show(true);
     itm->SetWindowName("question_item");
     UIQuestionsList->AddWindow(itm, true);
@@ -234,7 +234,7 @@ void CUITalkDialogWnd::AddAnswer(LPCSTR SpeakerName, LPCSTR str, bool bActor)
     str = replace_lua_func(str);
     CUIAnswerItem* itm = xr_new<CUIAnswerItem>(m_uiXml, bActor ? "actor_answer_item" : "other_answer_item");
     itm->Init(str, SpeakerName);
-    itm->SetFadeDurationDefault();
+    // NLC: dialog lines and options appear at once; only the window fades (ui_fade)
     itm->Show(true);
     UIAnswersList->AddWindow(itm, true);
     UIAnswersList->ScrollToEnd();
@@ -266,7 +266,7 @@ void CUITalkDialogWnd::AddIconedAnswer(LPCSTR text, LPCSTR texture_name, Frect t
 {
     CUIAnswerItemIconed* itm = xr_new<CUIAnswerItemIconed>(m_uiXml, templ_name);
     itm->Init(text, texture_name, texture_rect);
-    itm->SetFadeDurationDefault();
+    // NLC: dialog lines and options appear at once; only the window fades (ui_fade)
     itm->Show(true);
     UIAnswersList->AddWindow(itm, true);
     UIAnswersList->ScrollToEnd();
@@ -276,7 +276,7 @@ void CUITalkDialogWnd::AddItemAnswer(LPCSTR text, LPCSTR item_section, LPCSTR te
 {
     CUIAnswerItemIconed* itm = xr_new<CUIAnswerItemIconed>(m_uiXml, templ_name);
     itm->InitItem(text, item_section);
-    itm->SetFadeDurationDefault();
+    // NLC: dialog lines and options appear at once; only the window fades (ui_fade)
     itm->Show(true);
     UIAnswersList->AddWindow(itm, true);
     UIAnswersList->ScrollToEnd();

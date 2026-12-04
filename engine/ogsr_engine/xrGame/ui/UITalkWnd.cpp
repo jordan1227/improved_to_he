@@ -221,6 +221,15 @@ void UpdateCameraDirection(CGameObject* pTo)
 
 void CUITalkWnd::Update()
 {
+    // NLC: a closed window still gets Update() while it fades out (CDialogHolder::OnFrame). The checks below would then
+    // reopen it through StartStopMenu, for good when a dialog action teleported the actor away (guide dialogs): the
+    // window blinked open and shut and "До встречи" led straight back into it (2026-12-04).
+    if (!IsShown())
+    {
+        inherited::Update();
+        return;
+    }
+
     //остановить разговор, если нужно
     if (g_actor && m_pActor && !m_pActor->IsTalking())
     {

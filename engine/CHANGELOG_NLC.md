@@ -5,6 +5,20 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.5 (2026-12-04)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `14C1E4B0344A3A7FE02226E94B61CD8AE4C4AFEB5FDA69E4E911F11BBD84415E` (archived with its PDB in `nlc_tools/builds/20261204_094336_14c1e4b0`).
+- **Status:** runtime pending. Built on `nlc-3.612.4` (its talk-window fix accepted 2026-12-04).
+- Dialog lines and answer options (`CUITalkDialogWnd` question, answer, iconed and item answer items) appear at once instead of fading in one by one; only the talk window itself follows `ui_fade_enabled` / `ui_fade_time`.
+
+## nlc-3.612.4 (2026-12-04)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `6CDF74B456B2287585E417688B59DF8C8D45192F189F62731E24B919C3D89FF4` (archived with its PDB in `nlc_tools/builds/20261204_091718_6cdf74b4`).
+- **Status:** accepted 2026-12-04 (guide teleport in the Swamp, no dialog loop). Built on `nlc-3.612.3`.
+- Talk and corpse windows no longer reopen themselves while fading out. `CDialogHolder::OnFrame` still updates a closed window during its fade-out, and `CUITalkWnd::Update` / `CUICarBodyWnd::Update` then ran their distance close, whose `StartStopMenu` reopened the window. A dialog action that teleports the actor (the Swamp guide, `sak.marsh_teleport_*`) left the talk window blinking open and shut, and "До встречи" led straight back into it. Both now skip their own close logic while `!IsShown()`; the corpse window also no longer calls a null `GetHolder()` in that state.
+
 ## nlc-3.612.3 (2026-12-04)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

@@ -496,7 +496,8 @@ void CUICarBodyWnd::Update()
 
     CGameObject* pOurGO = smart_cast<CGameObject*>(m_pOurObject);
     CGameObject* pOtherGO = smart_cast<CGameObject*>(m_pOthersObject);
-    if (pOtherGO && pOurGO->Position().distance_to(pOtherGO->Position()) - pOtherGO->Radius() - pOurGO->Radius() > m_pOurObject->inventory().GetTakeDist() + 0.5f)
+    // NLC: not while fading out after closing: StartStopMenu would reopen it, and GetHolder() is null by then
+    if (IsShown() && pOtherGO && pOurGO->Position().distance_to(pOtherGO->Position()) - pOtherGO->Radius() - pOurGO->Radius() > m_pOurObject->inventory().GetTakeDist() + 0.5f)
     {
         GetHolder()->StartStopMenu(this, true);
     }

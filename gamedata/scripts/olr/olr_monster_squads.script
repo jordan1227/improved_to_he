@@ -371,6 +371,31 @@ function seed_at(sections, spot, home)
 	return n
 end
 
+-- sivol_oksana: an escort ambush group that outlived its job joins OLR as one of its own (offline only:
+-- brain():update on an online object switches it offline). A smart on its level for its kind, else false and the
+-- caller keeps it as a smartless lair.
+function adopt(se, comm)
+	load_ids()
+	if not ( se and comm and not se.online and olr_smart_index.ensure() ) then return false end
+	local lvl = olr_smart_index.object_level(se)
+	local target = lvl and olr_smart_index.pick_name(comm, nil, nil, { [lvl] = true }, { no_territory = true, home = true })
+	if not target then return false end
+	local pk = get_netpk(se)
+	local data = pk and pk:get()
+	if data then
+		data.custom_data = ""
+		pk:set(data)
+	end
+	se.smart_terrain_conditions = nil
+	-- a smart that refuses it leaves it with none: the caller then keeps it as a lair
+	if not olr_smart_index.attach_checked(se, target) then return false end
+	spawned_ids[se.id] = true
+	store_ids()
+	counts_until = 0
+	olr_population.note_olr(lvl, false, 1)
+	return true, target
+end
+
 -- [HE-PORT] olr_population seeding: one squad on a level the player has not seen, on a smart the filter lets through
 function seed(lname, filter, max_size)
 	if not olr_smart_index.ensure() then return 0 end

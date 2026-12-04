@@ -3,14 +3,18 @@ active = walker
 on_death = death
 danger = danger_condition
 
+; sivol: escort rework (docs/OKSANA_QUEST.md section 5). Escort ambushes come from sivol_oksana (by her travel), not from
+; sak_spawn.marsh_monster_oksana. Losing her (over 140 m) makes her wait (remark@wait_*) instead of killing her.
 [walker]
 path_walk = marsh_oksana_walk
 path_look = marsh_oksana_look
-on_info  = {+oksana_go_to_kordon} companion@to_kordon %=sak_spawn.marsh_monster_oksana()%
-on_info2 = {+oksana_go_to_marsh} companion@to_marsh %=sak_spawn.marsh_monster_oksana()%
+on_info  = {+oksana_go_to_kordon} companion@to_kordon
+on_info2 = {+oksana_go_to_marsh} companion@to_marsh
 on_info3 = {+oksana_dont_new_gg} walker@dont_new_gg
 meet = meet@marsh
 danger = danger_condition
+combat_ignore_cond = always
+combat_ignore_keep_when_attacked = true
 show_spot = false 
 
 [walker@dont_new_gg]
@@ -25,9 +29,13 @@ show_spot = false
 path_walk = marsh_oksana_go_to_kordon_way
 path_look = marsh_oksana_go_to_kordon_look
 ;on_signal = oksana_go_to_kordon_end | %+oksana_go_to_kordon_end% walker@kordon_end
-on_info = {+oksana_go_to_kordon_end} walker@kordon_end
-on_actor_dist_ge_nvis = 140 | {-oksana_go_to_kordon_end} %=kill%
-meet = no_meet
+on_info = {+oksana_go_to_kordon_end} walker@kordon_end %-oksana_escort_wait%
+on_info2 = {+oksana_escort_wait} remark@wait_kordon
+on_actor_dist_ge_nvis = 140 | {-oksana_go_to_kordon_end =oksana_left_in_base} never %=sivol_oksana.join_actor()%, {-oksana_go_to_kordon_end} remark@wait_kordon %+oksana_escort_wait =sivol_oksana.lost()%
+meet = meet@escort
+panic_behind = true
+combat_ignore_cond = always
+combat_ignore_keep_when_attacked = true
 danger = danger_condition
 show_spot = false 
 
@@ -44,16 +52,40 @@ show_spot = false
 path_walk = marsh_oksana_go_to_marsh_way
 path_look = marsh_oksana_go_to_marsh_look
 ;on_signal = oksana_go_to_marsh_end | %+oksana_go_to_marsh_end% walker@marsh_end
-on_info = {+oksana_go_to_marsh_end} walker@marsh_end
-on_actor_dist_ge_nvis = 140 | {-oksana_go_to_marsh_end} %=kill%
-meet = no_meet
+on_info = {+oksana_go_to_marsh_end} walker@marsh_end %-oksana_escort_wait%
+on_info2 = {+oksana_escort_wait} remark@wait_marsh
+on_actor_dist_ge_nvis = 140 | {-oksana_go_to_marsh_end =oksana_actor_in_base} walker@marsh_end %=sivol_oksana.enter_base() +oksana_go_to_marsh_end%, {-oksana_go_to_marsh_end} remark@wait_marsh %+oksana_escort_wait =sivol_oksana.lost()%
+meet = meet@escort
+panic_behind = true
+combat_ignore_cond = always
+combat_ignore_keep_when_attacked = true
 danger = danger_condition
 show_spot = false 
+
+[remark@wait_marsh]
+on_info = {-oksana_escort_wait} companion@to_marsh
+on_info2 = {+oksana_go_to_marsh_end} walker@marsh_end %-oksana_escort_wait%
+on_actor_dist_ge_nvis = 140 | {-oksana_go_to_marsh_end =oksana_actor_in_base} walker@marsh_end %=sivol_oksana.enter_base() +oksana_go_to_marsh_end -oksana_escort_wait%
+meet = meet@escort
+combat_ignore_cond = always
+combat_ignore_keep_when_attacked = true
+danger = danger_condition
+show_spot = false
+
+[remark@wait_kordon]
+on_info = {-oksana_escort_wait} companion@to_kordon
+on_info2 = {+oksana_go_to_kordon_end} walker@kordon_end %-oksana_escort_wait%
+on_actor_dist_ge_nvis = 140 | {-oksana_go_to_kordon_end =oksana_left_in_base} companion@to_kordon %=sivol_oksana.join_actor() -oksana_escort_wait%
+meet = meet@escort
+combat_ignore_cond = always
+combat_ignore_keep_when_attacked = true
+danger = danger_condition
+show_spot = false
 
 [walker@marsh_end]
 path_walk = oksana_base_way
 path_look = oksana_base_look
-on_info  = {+oksana_go_to_kordon} companion@to_kordon %=sak_spawn.marsh_monster_oksana()%
+on_info  = {+oksana_go_to_kordon} companion@to_kordon
 meet = meet@marsh_end
 danger = danger_condition
 show_spot = false 
@@ -76,6 +108,12 @@ use = true
 use_wpn = true
 meet_talk_enabled = true
 meet_dialog	= marsh_end_oksana_start_dialog
+
+[meet@escort]
+use = true
+use_wpn = true
+meet_talk_enabled = true
+meet_dialog	= marsh_oksana_escort_dialog
 
 [meet@kordon_end]
 use = true
