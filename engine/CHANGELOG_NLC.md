@@ -5,6 +5,24 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.589.267 (2026-12-04)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `07CD5C9CE5BD59ED9CA4A8EAEF518481D34D0CCA50050048EA9B3DD2026C8D77` (archived with its PDB in `nlc_tools/builds/20261204_012845_07cd5c9c`).
+- **Status:** accepted 2026-12-04 on the test save: carried weight matches the inventory window, 18.5 kg base, thirst ramp at 0.15 kg over (x1.01); heavy-overload thirst and the PDA articles runtime pending. Built on `nlc-3.589.266`. Design: `docs/OVERWEIGHT_STAMINA_DESIGN.md` 8.6-8.8.
+- The cached carried weight no longer misses items scripts move into a carried bag: `CInventoryContainer::OnEvent` rebuilds the holder's total after every take / reject (the move rebuilt it before the item reached the bag). Fixes the 0.4 kg gap noted under `.266`.
+- Shipped with it, game data only: the player's base carry weight is 18.5 kg (`actor.ltx` `[actor] inv_max_weight`, read by `params.script`; NPCs keep 20), and the PDA Training articles on stamina and overload are rewritten.
+
+## nlc-3.589.266 (2026-12-03)
+
+- **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.
+- **exe SHA-256:** `E1AE37EA5117C4E4F9156F058ED993E569360580A7388FCC54C27C5503035BE9` (archived with its PDB in `nlc_tools/builds/20261203_091327_e1ae37ea`).
+- **Status:** accepted 2026-12-04 near the limit (logged at 0.17 kg over: jump, slow-walk regen, uphill, live switch) and past the ramps (9.3 kg over: jump, run, sprint, slow walk match the full penalty), with the weightless gear (carried weight -1.65 kg); the thirst ramp is runtime pending. Built on `nlc-3.589.265`. Design: `docs/OVERWEIGHT_STAMINA_DESIGN.md`.
+- Known, older than this build, not fixed: the actor's stored carried weight misses the last item scripts move into the hidden `shadow_inventory` bag (0.4 kg in the test), until another inventory move or a weight window rebuilds it.
+- Overweight no longer sets in all at once: the walking stamina regen (`walk_regen_k`) fades out over `walk_regen_fade_kg` over the carry limit, and `overweight_jump_k` (jump and uphill cost, `IsCantJump`) ramps in over `overweight_jump_ramp_kg`. Both keys are in `actor_condition`, Lua read/write; 0 or missing keeps the old step.
+- The version text in the exe was still `nlc-3.589.263` in builds `.264` and `.265`.
+- Required game data: `creatures/actor.ltx` (both keys, 5 kg). Shipped with it, script only: `thirst.script` ramps the moving-overweight thirst gain up to 2x instead of a flat 2x. Config only: the gear the game never lists in the inventory (`razgruzka`, `razgruzka_new`, `podsumok`, `bag_on_belt`, `bag_on_belt_n`, `detector_simple_fake`) weighs 0; contents keep their weight.
+
 ## nlc-3.589.265 (2026-12-03)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

@@ -39,6 +39,8 @@ CActorCondition::CActorCondition(CActor* object) : inherited(object)
     m_fAccelK = 0.f;
     m_fSprintK = 0.f;
     m_fWalkRegenK = 0.f;
+    m_fWalkRegenFadeKg = 0.f;
+    m_fOverweightJumpRampKg = 0.f;
     m_SprintKeepHitMask = 0;
     m_fAlcohol = 0.f;
     m_fSatiety = 1.0f;
@@ -90,6 +92,8 @@ void CActorCondition::LoadCondition(LPCSTR entity_section)
     m_fAccelK = pSettings->r_float(section, "accel_k");
     m_fSprintK = pSettings->r_float(section, "sprint_k");
     m_fWalkRegenK = READ_IF_EXISTS(pSettings, r_float, section, "walk_regen_k", 0.f); // NLC
+    m_fWalkRegenFadeKg = READ_IF_EXISTS(pSettings, r_float, section, "walk_regen_fade_kg", 0.f); // NLC
+    m_fOverweightJumpRampKg = READ_IF_EXISTS(pSettings, r_float, section, "overweight_jump_ramp_kg", 0.f); // NLC
     g_up_speed_k = READ_IF_EXISTS(pSettings, r_float, section, "up_speed_k", 1.3f);
 
     m_bJumpRequirePower = READ_IF_EXISTS(pSettings, r_bool, section, "jump_require_power", false);
@@ -768,11 +772,25 @@ void CActorCondition::PowerHit(float power, bool apply_outfit)
     clamp(m_fPower, 0.f, 1.f);
 }
 
+// NLC: how far the overweight penalty has set in: 0 up to the carry limit, 1 from ramp_kg over it.
+// ramp_kg <= 0 gives 1 for any excess (the original step).
+float CActorCondition::OverweightRamp(float weight, float ramp_kg) const
+{
+    if (weight <= 1.f)
+        return 0.f;
+    if (ramp_kg <= 0.f)
+        return 1.f;
+    return std::min((weight - 1.f) * object().MaxCarryWeight() / ramp_kg, 1.f);
+}
+
+// NLC: weight multiplier of the jump and uphill stamina cost
+float CActorCondition::OverweightJumpK(float weight) const { return 1.f + (m_fOverweightJumpK - 1.f) * OverweightRamp(weight, m_fOverweightJumpRampKg); }
+
 // weight - "удельный" вес от 0..1
 void CActorCondition::ConditionJump(float weight)
 {
     float power = m_fJumpPower;
-    power += m_fJumpWeightPower * weight * (weight > 1.f ? m_fOverweightJumpK : 1.f);
+    power += m_fJumpWeightPower * weight * OverweightJumpK(weight); // NLC
     m_fPower -= HitPowerEffect(power);
 }
 void CActorCondition::ConditionWalk(float weight, bool accel, bool sprint)
@@ -795,16 +813,16 @@ void CActorCondition::ConditionWalk(float weight, bool accel, bool sprint)
     last_y = y;
 
     if (up > 0.f)
-        power += up * g_up_speed_k * m_fJumpWeightPower * weight * (weight > 1.f ? m_fOverweightJumpK : 1.f);
+        power += up * g_up_speed_k * m_fJumpWeightPower * weight * OverweightJumpK(weight); // NLC
 
     m_fPower -= HitPowerEffect(power);
 
     // NLC: a plain walk keeps part of the standing regen (stand_power < 0 restores).
-    // Not while climbing, airborne, landing or overweight. Like ConditionStand,
-    // the regen bypasses the outfit power loss.
+    // Not while climbing, airborne or landing; fades out over walk_regen_fade_kg of
+    // overweight. Like ConditionStand, the regen bypasses the outfit power loss.
     const u32 mstate = object().mstate_real;
-    if (!accel && m_fWalkRegenK > 0.f && weight <= 1.f && !(mstate & (mcClimb | mcJump | mcFall | mcLanding | mcLanding2)))
-        m_fPower -= m_fStandPower * m_fWalkRegenK * m_fDeltaTime;
+    if (!accel && m_fWalkRegenK > 0.f && !(mstate & (mcClimb | mcJump | mcFall | mcLanding | mcLanding2)))
+        m_fPower -= m_fStandPower * m_fWalkRegenK * (1.f - OverweightRamp(weight, m_fWalkRegenFadeKg)) * m_fDeltaTime;
 }
 
 void CActorCondition::ConditionStand(float weight)
@@ -858,7 +876,7 @@ bool CActorCondition::IsCantJump(float weight)
     }
 
     float power = m_fJumpPower;
-    power += m_fJumpWeightPower * weight * (weight > 1.f ? m_fOverweightJumpK : 1.f);
+    power += m_fJumpWeightPower * weight * OverweightJumpK(weight); // NLC
     return m_fPower < HitPowerEffect(power);
 }
 

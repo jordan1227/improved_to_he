@@ -119,6 +119,8 @@ void CScriptActor::script_register(lua_State* L)
                .def_readwrite("accel_k", &CActorCondition::m_fAccelK)
                .def_readwrite("sprint_k", &CActorCondition::m_fSprintK)
                .def_readwrite("walk_regen_k", &CActorCondition::m_fWalkRegenK) // NLC
+               .def_readwrite("walk_regen_fade_kg", &CActorCondition::m_fWalkRegenFadeKg) // NLC
+               .def_readwrite("overweight_jump_ramp_kg", &CActorCondition::m_fOverweightJumpRampKg) // NLC
                .def_readwrite("sprint_keep_hit_mask", &CActorCondition::m_SprintKeepHitMask) // NLC
                .def_readwrite("max_walk_weight", &CActorCondition::m_MaxWalkWeight)
 

@@ -119,6 +119,8 @@ private:
     u16 m_nlc_hit_weapon{}; // NLC: weapon of the hit being processed (ammo nlc_blunt_k)
     bool m_nlc_dry{}; // NLC: nlc_dry_hit running, no outfit wear
     float nlc_bullet_outfit(float hit_power, s16 element, float AP, CCustomOutfit* outfit); // NLC
+    float OverweightRamp(float weight, float ramp_kg) const; // NLC: weight = share of the carry limit
+    float OverweightJumpK(float weight) const; // NLC
 
 protected:
     virtual float HitOutfitEffect(float hit_power, ALife::EHitType hit_type, s16 element, float AP) override; // NLC
@@ -206,6 +208,8 @@ protected:
     float m_fAccelK;
     float m_fSprintK;
     float m_fWalkRegenK; // NLC: share of stand_power regen kept while walking (not accelerated)
+    float m_fWalkRegenFadeKg; // NLC: kg over max carry at which that regen is gone (0 = at once)
+    float m_fOverweightJumpRampKg; // NLC: kg over max carry at which overweight_jump_k is fully applied (0 = at once)
     u32 m_SprintKeepHitMask; // NLC: hit types (bit 1 << ALife::EHitType) that do not break a sprint; set by scripts (sivol_glassbeads)
     float g_up_speed_k;
 

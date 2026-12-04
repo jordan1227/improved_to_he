@@ -26,6 +26,7 @@ private:
     bool m_opened;
 
     virtual u32 CalcItems(SItemsInfo& info) const;
+    void UpdateHolderWeight();
 
 public:
     CInventoryContainer();

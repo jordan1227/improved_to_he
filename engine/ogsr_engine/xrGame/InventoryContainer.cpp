@@ -9,6 +9,8 @@
 #include "Level.h"
 #include "InventoryContainer.h"
 #include "Artifact.h"
+#include "InventoryOwner.h"
+#include "Inventory.h"
 
 CInventoryContainer::CInventoryContainer() : CCustomInventoryBox<CInventoryItemObject>() { open(); }
 
@@ -83,6 +85,33 @@ void CInventoryContainer::OnEvent(NET_Packet& P, u16 type)
     //	Msg("CInventoryContainer %s received object", Name());
     // if (GE_OWNERSHIP_REJECT == type)
     //	Msg("CInventoryContainer %s lost object", Name());
+
+    switch (type)
+    {
+    case GE_OWNERSHIP_TAKE:
+    case GE_TRANSFER_TAKE:
+    case GE_OWNERSHIP_REJECT:
+    case GE_TRANSFER_REJECT: UpdateHolderWeight(); break;
+    }
+}
+
+// NLC: a bag's content changes the carried weight of whoever holds it. Moving an item from the holder
+// into the bag is a reject (holder) followed by a take (bag), so the holder rebuilds its cached total
+// before the item has arrived and would stay short by it.
+void CInventoryContainer::UpdateHolderWeight()
+{
+    if (Level().is_removing_objects())
+        return;
+
+    // up the parents: a bag can sit inside another bag
+    for (CObject* parent = H_Parent(); parent; parent = parent->H_Parent())
+    {
+        if (const auto owner = smart_cast<CInventoryOwner*>(parent))
+        {
+            owner->inventory().CalcTotalWeight();
+            return;
+        }
+    }
 }
 
 void CInventoryContainer::close()
