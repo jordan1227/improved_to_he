@@ -45,6 +45,7 @@ void RearrangeTabButtons(CUITabControl* pTab, xr_vector<Fvector2>& vec_sign_plac
 
 CUIPdaWnd::CUIPdaWnd()
 {
+    SetFadeDurationDefault();
     UIMapWnd = NULL;
     UIPdaContactsWnd = NULL;
     UIEncyclopediaWnd = NULL;
@@ -114,26 +115,32 @@ void CUIPdaWnd::Init()
     // Oкно карты
     UIMapWnd = xr_new<CUIMapWnd>();
     UIMapWnd->Init("pda_map.xml", "map_wnd");
+    UIMapWnd->SetFadeDurationDefault();
 
     // Oкно коммуникaции
     UIPdaContactsWnd = xr_new<CUIPdaContactsWnd>();
     UIPdaContactsWnd->Init();
+    UIPdaContactsWnd->SetFadeDurationDefault();
 
     // Oкно новостей
     UIDiaryWnd = xr_new<CUIDiaryWnd>();
     UIDiaryWnd->Init();
+    UIDiaryWnd->SetFadeDurationDefault();
 
     // Окно энциклопедии
     UIEncyclopediaWnd = xr_new<CUIEncyclopediaWnd>();
     UIEncyclopediaWnd->Init();
+    UIEncyclopediaWnd->SetFadeDurationDefault();
 
     // Окно статистики о актере
     UIActorInfo = xr_new<CUIActorInfoWnd>();
     UIActorInfo->Init();
+    UIActorInfo->SetFadeDurationDefault();
 
     // Окно рейтинга сталкеров
     UIStalkersRanking = xr_new<CUIStalkersRankingWnd>();
     UIStalkersRanking->Init();
+    UIStalkersRanking->SetFadeDurationDefault();
 
     UIEventsWnd = xr_new<CUIEventsWnd>();
     UIEventsWnd->Init();
@@ -142,6 +149,8 @@ void CUIPdaWnd::Init()
     UINotesWnd = xr_new<CUIWindow>();
     xml_init.InitWindow(uiXml, "script_tab_area", 0, UINotesWnd);
     UINotesWnd->SetWindowName("pda_tab_notes");
+    UIEventsWnd->SetFadeDurationDefault();
+
     // Tab control
     UITabControl = xr_new<CUITabControl>();
     UITabControl->SetAutoDelete(true);
@@ -344,6 +353,15 @@ void CUIPdaWnd::MouseMovement(float x, float y)
     g_player_hud->target_thumb02rot.set(0.f, 0.f, (x * .75f) + (buttonpressed ? .025f : 0.f));
 }
 
+bool CUIPdaWnd::Is3DPDAActive()
+{
+    CActor* actor = Actor();
+    if (!actor)
+        return false;
+    auto pda = actor->GetPDA();
+    return pda && pda->Is3DPDA() && psActorFlags.test(AF_3D_PDA);
+}
+
 void CUIPdaWnd::Show()
 {
     if (Core.Features.test(xrCore::Feature::more_hide_weapon) && !psActorFlags.test(AF_3D_PDA))
@@ -368,6 +386,16 @@ void CUIPdaWnd::Show()
     inherited::Show();
 
     NotifyTabChanged(m_pActiveSection == eptNoActiveTab ? -1 : int(m_pActiveSection)); // NLC
+    if (Is3DPDAActive())
+        FinishFade();
+
+    if (Core.Features.test(xrCore::Feature::pda_map_center_on_actor))
+    {
+        if (m_pActiveSection == eptMap)
+            UIMapWnd->CenterOnActor();
+        else if (m_pActiveSection == eptQuests)
+            UIEventsWnd->CenterMapOnActor();
+    }
 }
 
 void CUIPdaWnd::Hide()
@@ -376,6 +404,8 @@ void CUIPdaWnd::Hide()
         NotifyNotesTab(false); // NLC: lets the script save the open note
 
     inherited::Hide();
+    if (Is3DPDAActive())
+        FinishFade();
 
     NotifyTabChanged(-1); // NLC
 

@@ -12,6 +12,12 @@
 #define r2_RT_P "$user$position" // MRT
 #define r2_RT_albedo "$user$albedo" // MRT
 
+// Bend map (render_PLAN_bend_map.md B2): this frame's map and the previous frame's
+#define r2_RT_benders "$user$benders"
+#define r2_RT_benders_aux "$user$benders_aux"
+#define r2_RT_benders_old "$user$benders_old"
+#define r2_RT_benders_aux_old "$user$benders_aux_old"
+
 // other
 #define r2_RT_accum "$user$accum" // ---	16 bit fp or 16 bit fx
 
@@ -119,7 +125,6 @@
 #define r2_RT_ssfx_scene_prev "$user$ssfx_scene_prev" // NLC .209: last frame's finished scene ( before bloom ), reflection source
 #define r2_RT_ssfx_rain "$user$ssfx_rain" // NLC .85: rain refraction buffer, 1/8 res HDR scene + volumetrics
 
-constexpr const char* c_sbase = "s_base";
 
 #define r2_RT_ssfx_bloom1 "$user$ssfx_bloom1" // Bloom
 #define r2_RT_ssfx_bloom_emissive "$user$ssfx_bloom_emissive" // Bloom
@@ -148,7 +153,6 @@ const u32 TEX_jitter_count = 2; // Simp: реально в шейдерах ис
 
 const u32 BLOOM_size_X = 256;
 const u32 BLOOM_size_Y = 256;
-const u32 LUMINANCE_size = 16;
 
 // deffer
 #define SE_R2_NORMAL_HQ 0 // high quality/detail
@@ -174,12 +178,14 @@ const u32 LUMINANCE_size = 16;
 //	For rain R3 rendering
 #define SE_SUN_RAIN_SMAP 5
 
+inline float ps_r2_gloss_min{};
+
 inline float u_diffuse2s(const float x, const float y, const float z)
 {
     if (ps_ssfx_gloss_method == 0)
     {
         const float v = (x + y + z) / 3.f;
-        return /*ps_r2_gloss_min +*/ ps_r2_gloss_factor * ((v < 1) ? powf(v, 2.f / 3.f) : v);
+        return ps_r2_gloss_min + ps_r2_gloss_factor * ((v < 1) ? powf(v, 2.f / 3.f) : v);
     }
     else
     {

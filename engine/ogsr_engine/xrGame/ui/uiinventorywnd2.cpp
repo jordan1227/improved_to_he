@@ -498,7 +498,7 @@ bool CUIInventoryWnd::OnItemDrop(CUICellItem* itm)
                     if (!AllowPutInSlot(itm, i))
                         return true;
 
-                    if (item->IsPlaceable(i, i))
+                    if (item->IsPlaceableInSlot(i, i))
                     {
                         item->SetSlot(i);
                         can_put = true;

@@ -9,6 +9,7 @@
 #include "stdafx.h"
 #include "script_game_object.h"
 #include "script_entity_action.h"
+#include "ui/UICellCustomItems.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "script_entity.h"
@@ -679,6 +680,14 @@ void CScriptGameObject::SetMovementSpeedMultiplier(float _factor)
     }
     act->m_fMovementSpeedMultiplier = _factor;
     clamp(act->m_fMovementSpeedMultiplier, 0.1f, 1.2f);
+}
+
+// NLC 3.612: restored with m_cell_item ( upstream returns the cell, not a CUIStatic )
+CUICellItem* CScriptGameObject::GetCellItem() const
+{
+    if (auto obj = smart_cast<CInventoryItem*>(&object()))
+        return CUIInventoryCellItem::BoundCell(obj);
+    return NULL;
 }
 
 LPCSTR CScriptGameObject::GetBoneName(u16 id) const

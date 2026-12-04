@@ -29,6 +29,9 @@ BOOL CPhysicObject::net_Spawn(CSE_Abstract* DC)
     m_type = EPOType(po->type);
     m_mass = po->mass;
     m_collision_hit_callback = NULL;
+    // NLC 3.612: upstream 286805c8 keeps sleeping objects asleep at spawn, but alife():create/script spawns
+    // never set flActive ( _flags.zero() ), so a fresh runtime spawn ( no spawn-graph id, no saved state ) is still woken
+    const bool nlc_fresh_spawn = po->m_tSpawnID == ALife::_SPAWN_ID(-1) && !po->_flags.test(CSE_PHSkeleton::flSavedData);
     inherited::net_Spawn(DC);
     xr_delete(collidable.model);
     switch (m_type)
@@ -57,8 +60,11 @@ BOOL CPhysicObject::net_Spawn(CSE_Abstract* DC)
 
     PHObjectPositionUpdate();
 
-    // приложить небольшую силу для того, чтобы объект начал падать
-    PPhysicsShell()->applyImpulse(Fvector().set(0.f, -1.0f, 0.f), 0.5f * PPhysicsShell()->getMass());
+    if (po->_flags.test(CSE_PHSkeleton::flActive) || nlc_fresh_spawn)
+    {
+        // приложить небольшую силу для того, чтобы объект начал падать
+        PPhysicsShell()->applyImpulse(Fvector().set(0.f, -1.0f, 0.f), 0.5f * PPhysicsShell()->getMass());
+    }
 
     return TRUE;
 }

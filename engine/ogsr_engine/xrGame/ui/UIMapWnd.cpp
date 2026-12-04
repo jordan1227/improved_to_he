@@ -262,7 +262,9 @@ void CUIMapWnd::Show(bool status)
         // NLC: while the player's own marker is hidden (base PDA) the map must not reveal the position either:
         // no centring on the actor and no "centre on me" button.
         const bool nlc_actor_hidden = nlc_map_spot_type_hidden("actor_location");
-        if (m_flags.test(lmFirst))
+        const bool first = m_flags.test(lmFirst);
+
+        if (first)
         {
             inherited::Update(); // only maps, not action planner
             if (nlc_actor_hidden)
@@ -273,8 +275,6 @@ void CUIMapWnd::Show(bool status)
                     SetTargetMap(idx != u16(-1) ? GetMapByIdx(idx) : GlobalMap(), true);
                 }
             }
-            else
-                OnToolActorClicked(NULL, NULL);
             m_flags.set(lmFirst, FALSE);
         }
         if (m_ToolBar[eActor])
@@ -282,6 +282,11 @@ void CUIMapWnd::Show(bool status)
             m_ToolBar[eActor]->Show(!nlc_actor_hidden);
             m_ToolBar[eActor]->Enable(!nlc_actor_hidden);
         }
+
+        // upstream 143f84a8: first open, or every open with pda_map_center_on_actor; NLC: never while the marker is hidden
+        if (!nlc_actor_hidden && (first || Core.Features.test(xrCore::Feature::pda_map_center_on_actor)))
+            OnToolActorClicked(NULL, NULL);
+
         InventoryUtilities::SendInfoToActor("ui_pda_map_local");
     }
     else

@@ -100,4 +100,6 @@ public:
         target_joystickrot.set(0.f, 0.f, 0.f);
         target_buttonpress = 0.f;
     }
+
+    bool Is3DPDAActive();
 };

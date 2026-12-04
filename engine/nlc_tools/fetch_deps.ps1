@@ -5,9 +5,11 @@
 # given OGSR revision expect (e.g. mimalloc removed src\arena-meta.c on
 # 2026-07-27 while the 3.525 project still compiles it).
 #
-# The pins below match upstream OGSR main 2021123 (2026-09-27), merged into
-# branch `nlc`: tags as Update_Components.cmd names them, branch heads as of
-# that commit date. After merging a newer upstream, re-pin and rebuild.
+# The pins below match upstream OGSR main 68fbac8a (3.612_SoC, 2026-11-30),
+# merged into branch `nlc`: tags as Update_Components.cmd names them, branch
+# heads as of that commit date (3.612 moved Tracy out of the tree to
+# xrSimpAI/tracy; the other pins are unchanged from 2021123, upstream's script
+# did not change them). After merging a newer upstream, re-pin and rebuild.
 #
 # Usage (from any directory):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File nlc_tools\fetch_deps.ps1
@@ -30,7 +32,8 @@ $pins = @(
     @('cpputils\cpputils',                              'https://github.com/tzcnt/cpputils.git',           '1627271be1fc3a75b9398a17c2ef36c4f21d4eb3'), # main
     @('DiscordRPC\DiscordRPC',                          'https://github.com/OGSR/discord-rpc.git',         'd9fbcddc13bb51d58298c0e08b19a42a2e791975'), # master
     @('DiscordRPC\DiscordRPC\thirdparty\rapidjson-1.1.0','https://github.com/Tencent/rapidjson.git',       'f54b0e47a08782a6131cc3d60f94d038fa6e0a51'), # tag v1.1.0
-    @('FidelityFX-SDK\FidelityFX-SDK',                  'https://github.com/OGSR/FidelityFX-SDK.git',      '8adb7cf1650120987d84fcc8be7e73ad8a6f9945')  # release-FSR3-3.1.2-DX11-Native-API
+    @('FidelityFX-SDK\FidelityFX-SDK',                  'https://github.com/OGSR/FidelityFX-SDK.git',      '8adb7cf1650120987d84fcc8be7e73ad8a6f9945'), # release-FSR3-3.1.2-DX11-Native-API
+    @('tracy\tracy',                                    'https://github.com/xrSimpAI/tracy.git',           'b657d87bf78ef349bf6fbb02f09ad0cc0764d7d5')  # master 2026-10-06
 )
 
 foreach ($p in $pins) {

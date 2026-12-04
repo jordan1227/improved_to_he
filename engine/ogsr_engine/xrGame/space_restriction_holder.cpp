@@ -110,11 +110,8 @@ SpaceRestrictionHolder::CBaseRestrictionPtr CSpaceRestrictionHolder::restriction
 
 void CSpaceRestrictionHolder::register_restrictor(CSpaceRestrictor* space_restrictor, const RestrictionSpace::ERestrictorTypes& restrictor_type)
 {
-    string4096 m_temp_string;
-    shared_str space_restrictors = space_restrictor->cName();
-
-    // NLC: check the border before joining the defaults. A name left in the defaults with no restriction behind it never
-    // initializes, and then no list holding it does: every client on the level lost all its in-restrictions (anomalies).
+    // NLC .175 = upstream c4f6ef00: check the border before joining the defaults. A name left in the defaults with no restriction
+    // behind it never initializes, and then no list holding it does: every client on the level lost all its in-restrictions (anomalies).
     CSpaceRestrictionShape* shape = xr_new<CSpaceRestrictionShape>(space_restrictor, restrictor_type != RestrictionSpace::eDefaultRestrictorTypeNone);
     if (shape->border().empty())
     {
@@ -123,6 +120,9 @@ void CSpaceRestrictionHolder::register_restrictor(CSpaceRestrictor* space_restri
         xr_delete(shape);
         return;
     }
+
+    string4096 m_temp_string;
+    shared_str space_restrictors = space_restrictor->cName();
 
     if (restrictor_type != RestrictionSpace::eDefaultRestrictorTypeNone)
     {

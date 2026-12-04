@@ -30,6 +30,8 @@
 #include "debug_renderer.h"
 #endif
 
+#include "ui/UICellCustomItems.h"
+
 CInventoryItem::CInventoryItem()
 {
     SetSlot(NO_ACTIVE_SLOT);
@@ -73,6 +75,9 @@ CInventoryItem::~CInventoryItem()
 
         Msg("! ERROR item_id[%d] H_Parent=[%s][%d] [%d]", object().ID(), p ? p->cName().c_str() : "none", p ? p->ID() : -1, Device.dwFrame);
     }
+
+    // the icons of this item outside the lists (item info, HUD, scripts) no longer point to it
+    CUIInventoryCellItem::ForgetItem(this);
 }
 
 void CInventoryItem::Load(LPCSTR section)
@@ -102,9 +107,9 @@ void CInventoryItem::Load(LPCSTR section)
         for (int i = 0; i < count; ++i)
         {
             u8 slot = u8(atoi(_GetItem(m_slots_sect, i, buf)));
-            // вместо std::find(m_slots.begin(), m_slots.end(), slot) == m_slots.end() используется !IsPlaceable
-            if (slot < SLOTS_TOTAL && !IsPlaceable(slot, slot))
-                m_slots.push_back(slot);
+
+            if (slot < SLOTS_TOTAL && !IsPlaceableInSlot(slot))
+                m_slots.emplace_back(slot);
         }
         if (count)
             SetSlot(m_slots[0]);
@@ -195,11 +200,16 @@ u8 CInventoryItem::GetSlot() const
     {
         return NO_ACTIVE_SLOT;
     }
-    else
-        return (u8)m_slots[selected_slot];
+
+    return m_slots[selected_slot];
 }
 
-bool CInventoryItem::IsPlaceable(u8 min_slot, u8 max_slot)
+bool CInventoryItem::IsPlaceableInSlot(u8 slot) const
+{ 
+    return std::ranges::find(m_slots, slot) != m_slots.end(); 
+}
+
+bool CInventoryItem::IsPlaceableInSlot(u8 min_slot, u8 max_slot) const
 {
     for (u32 i = 0; i < GetSlotsCount(); i++)
     {
@@ -364,6 +374,9 @@ BOOL CInventoryItem::net_Spawn(CSE_Abstract* DC)
 
 void CInventoryItem::net_Destroy()
 {
+    // the icons of this item outside the lists keep its section, not the object going away
+    CUIInventoryCellItem::ForgetItem(this);
+
     //инвентарь которому мы принадлежали
     //.	m_pCurrentInventory = NULL;
 }

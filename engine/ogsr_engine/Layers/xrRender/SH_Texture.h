@@ -15,7 +15,7 @@ public:
         // NLC .241: 16 -> 32. Forward water uses t0-t15 with SSFX_WATER_PASS; the fog sky copy ( s_fog_bg ) and the
         // rain depth map ( s_fog_map ) make 18. D3D11 allows 128 SRVs per stage; samplers stay capped at 16
         mtMaxPixelShaderTextures = 32,
-        mtMaxVertexShaderTextures = 4,
+        mtMaxVertexShaderTextures = 8, // the grass VS: wind + the 4 bend maps (render_PLAN_bend_map.md B3)
         mtMaxGeometryShaderTextures = 16,
         mtMaxHullShaderTextures = 16,
         mtMaxDomainShaderTextures = 16,

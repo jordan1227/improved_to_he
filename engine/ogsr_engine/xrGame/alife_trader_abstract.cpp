@@ -185,6 +185,7 @@ static void add_online_children(CSE_ALifeDynamicObject* object, const ClientID& 
 
         // a container carried by this object brings its own contents online too, otherwise they stay
         // offline under an online parent and the server trips over them when it clears the level
+        // ( NLC; upstream ba13bfff does the same with add_online(); its offline line is dropped, see add_offline_impl )
         if (smart_cast<CSE_InventoryContainer*>(l_tpALifeDynamicObject))
             add_online_children(l_tpALifeDynamicObject, clientID);
     }
@@ -231,6 +232,10 @@ void add_offline_impl(CSE_ALifeDynamicObject* object, const xr_vector<ALife::_OB
 
         ALife::_OBJECT_ID item_id = inventory_item->base()->ID;
         inventory_item->base()->ID = object->alife().server().PerformIDgen(item_id);
+
+        // NLC 3.612: upstream ba13bfff's "remove_online(child)" for nested children is dropped: Perform_destroy in
+        // remove_online already rejected and destroyed the whole subtree, so child->children is always empty here,
+        // and a second remove_online would rewrite m_saved_chidren while the caller still iterates it
 
         if (!child->can_save())
         {

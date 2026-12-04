@@ -74,6 +74,7 @@ public:
     ////////////////////////////////////
     //торговля и общение с персонажем
 
+    bool bAllowBreakDialog{true};
     virtual bool AllowItemToTrade(CInventoryItem const* item, bool check_listed) const;
     virtual void OnFollowerCmd(int cmd){}; // redefine for CAI_Stalkker
     //инициализация объекта торговли

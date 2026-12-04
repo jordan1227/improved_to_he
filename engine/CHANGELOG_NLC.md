@@ -5,6 +5,35 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.3 (2026-12-04)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `D5554283DFBC1D515E91A786EBD864DF4D55D8CDDA3D4E146964776813471BEB` (archived with its PDB in `nlc_tools/builds/20261204_044418_d5554283`).
+- **Status:** accepted 2026-12-04 (script window fade-in, pouch and bags open and close with no crash, also at fade time 1.0). Built on `nlc-3.612.2`.
+- Script windows (`CUIDialogWndEx`) skip the fade-out: `CDialogHolder::RemoveDialogToRender` finishes their fade at once, because Lua may collect a closed script window while it is still in the render list (crash in `CWrapperBase<CUIDialogWndEx>::Update` on `.2` when the Tab menu faded out). Their fade-in stays.
+- `ui_fade_time` default back to 0.1 s (upstream).
+- Game data: the Tab menu (`ui_cheat_inv_buttons.rummaged`) opts into the fade again; option hints and the gameplay reset use 0.1.
+
+## nlc-3.612.2 (2026-12-04)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `6564EDD7C20B28176024DC58464FECD3F823A4D83AE9B11B5CA88BFE97D130EA` (archived with its PDB in `nlc_tools/builds/20261204_042255_6564edd7`).
+- **Status:** runtime pending. Built on `nlc-3.612.1` (its test pass mostly accepted 2026-12-04).
+- Defaults only: UI fade on (`AF_UI_FADE` in the default actor flags) with `ui_fade_time` 0.15 s (upstream 0.1; back to 0.1 in `.3`); light shadow maps `r__smap_lights_min` 256 / `r__smap_lights_max` 1536 (upstream 128 / 1280, its "high" preset). Saved `user.ltx` values still win.
+- Game data: "Window fade" and "Fade time" rows on the Interface page of the options (`ui_mm_opt.xml`, `ui_mm_opt_gameplay.script`, `ui_mm_opt_main.script` hints and gameplay reset, `ui_st_mm.xml` eng/rus); `fpslock165` menu string.
+
+## nlc-3.612.1 (2026-12-04)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (2026-11-30, tag `3.612_SoC`), 50 commits after `2021123`. Merge record: `nlc_tools/UPGRADE_CONFLICTS.md`.
+- **exe SHA-256:** `FBCF9591E57C7F9D287DC319863A8303BC1C5575C59AD7C5ED59E91425EECF5D` (archived with its PDB in `nlc_tools/builds/20261204_025321_fbcf9591`).
+- **Status:** runtime pending. Built on `nlc-3.589.267`.
+- From upstream: grass and bush bending through a compute-shader bend map (128 benders), wind by plant height, light shadow maps sized from the light's screen size (`r__smap_lights_min/max` replace `ssfx_shadows`), local-light slope bias (`r2_ls_slope_bias`), HOM and LOD work (parallel LOD prepare), skinning uploads only the used bones, soft particles header, decal shift fix, Present/FPS lock work (`r_mm_fps_lock`, default 60 as before), angular air drag only slows rotation, rain and grass off inside cars, car entry fix, snork threat animation fix, UI button fixes, message box background, weather Lua exports, `allow_break_dialog`, `is_placeable_in_slot`, intro starts on the key press, Tracy GPU zones.
+- Off by default in NLC (user decisions): 3D inventory icons (no `[ui3d_cell_icons]`), 3D outfit slot, UI fade (`AF_UI_FADE` bit 29, not in the default flags), PDA map centring on every open. Engine quicksave count stays 1 (`quick_save_count`); NLC's own campfire saves are unchanged.
+- Kept NLC over upstream: `rs_sheduler_max` default 10 (upstream 5), slot pickup (`use_all_available_slots_on_take`, upstream `7163b045` dropped), the container online recursion, the hidden player marker on the PDA map, NLC feature bits 44/45 (upstream's moved to 46/47) and actor flag bits 23-28.
+- Fixed in the merge: script-spawned physic objects fall again (upstream wakes only `flActive` objects at spawn), the item-to-cell link follows the data when a stack is split (it dangled after `PopChild`), `Lights_LastFrame` cleared by reference in the light destructor, upstream's dead nested `remove_online` dropped.
+- Required game data: the 3.612 shaders in `gamedata/shaders` (the exe FATALs without `benders_map.cs`): 37 upstream files plus NLC merges of `deffer_grass.vs`, `deffer_tree_branch_bump-hq.vs`, `screenspace_wind.h`, `deffer_terrain_high_flat.ps` (NLC keeps the splat gloss on dry terrain).
+- Dependencies: Tracy moved out of the tree, pinned to `xrSimpAI/tracy` `b657d87b` in `nlc_tools/fetch_deps.ps1`; C++20 for all projects (upstream `OgsrBuildProps.props`).
+
 ## nlc-3.589.267 (2026-12-04)
 
 - **Upstream base:** OGSR `main` `2021123` (2026-09-27), unchanged.

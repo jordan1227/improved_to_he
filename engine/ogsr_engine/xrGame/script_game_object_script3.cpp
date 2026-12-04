@@ -32,6 +32,7 @@
 #include "sight_manager_space.h"
 #include "../xr_3da/IGame_Persistent.h"
 #include "InventoryOwner.h"
+#include "ui/UICellItem.h"
 
 using namespace luabind;
 
@@ -133,6 +134,7 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
 
         .def("give_phrase", &AddTalkMessage)
         .def("give_talk_message", &AddIconedTalkMessage)
+        .def("give_talk_item_message", &AddItemTalkMessage)
 
         .def("has_info", &CScriptGameObject::HasInfo)
         .def("dont_has_info", &CScriptGameObject::DontHasInfo)
@@ -166,6 +168,7 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
         .def("switch_to_trade", &CScriptGameObject::SwitchToTrade)
         .def("switch_to_talk", &CScriptGameObject::SwitchToTalk)
         .def("run_talk_dialog", &CScriptGameObject::RunTalkDialog)
+        .def("allow_break_dialog", &CScriptGameObject::AllowBreakDialog)
 
         .def("hide_weapon", &CScriptGameObject::HideWeapon)
         .def("restore_weapon", &CScriptGameObject::RestoreWeapon)
@@ -336,6 +339,8 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
         .def("ruck_count", &CScriptGameObject::RuckSize)
         .def("invalidate_inventory", &CScriptGameObject::InvalidateInventory)
         .def("get_slot", &CScriptGameObject::GetSlot)
+        .def("is_placeable_in_slot", (bool(CScriptGameObject::*)(u8) const)(&CScriptGameObject::IsPlaceableInSlot))
+        .def("is_placeable_in_slot", (bool(CScriptGameObject::*)(u8, u8) const)(&CScriptGameObject::IsPlaceableInSlot))
 
         // functions for CInventoryItem class
         .def("set_inventory_item_flags", &CScriptGameObject::SetIIFlags)
@@ -451,6 +456,7 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
         // KD
 
         // by Real Wolf 11.07.2014
+        .def("get_cell_item", &CScriptGameObject::GetCellItem) // NLC 3.612: restored
         .def("get_bone_name", &CScriptGameObject::GetBoneName)
 
         .def("get_hud_item_state", &CScriptGameObject::GetHudItemState)

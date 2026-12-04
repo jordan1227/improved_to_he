@@ -16,6 +16,7 @@ private:
     vis_data hom{};    
 
     light* omnipart[6]{};
+    light* omniparent{};
 
     u32 m_xform_frame{};
 
@@ -62,6 +63,7 @@ public:
     u32 ssfx_uid{++ssfx_uid_counter}; // NLC .85: unique per light object ( a reused address is a new light )
 
     smapvis svis[R__NUM_CONTEXTS]; // used for 6-cubemap faces
+    bool in_last_frame{}; // in CRender::Lights_LastFrame (kept in sync wherever the list changes)
 
     ref_shader s_spot;
     ref_shader s_point;
@@ -96,6 +98,8 @@ public:
             u32 posY;
         } S; // spot
     } X;
+
+    u32 smap_size_frame{}; // frame X.S.size was last computed in (a point light computes it once for its 6 faces)
 
     RayPickAsync FlareRayPick;
 
@@ -160,7 +164,9 @@ public:
     float get_LOD() const;
 
     void xform_calc();
-    void optimize_smap_size();
+    void smap_xform_calc(); // X.S view/project/combine (unshadowed spots need them for the projective texture)
+    void optimize_smap_size(); // X.S.size, then smap_xform_calc()
+    u32 calc_smap_size() const;
     void export_to(light_Package& dest);
 
     void vis_prepare(CBackend& cmd_list, float safe_area);

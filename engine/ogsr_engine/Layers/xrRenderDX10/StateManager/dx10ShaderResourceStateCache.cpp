@@ -10,7 +10,7 @@ void dx10ShaderResourceStateCache::ResetDeviceState()
     ZeroMemory(m_VSViews, sizeof(m_VSViews));
     ZeroMemory(m_HSViews, sizeof(m_HSViews));
     ZeroMemory(m_DSViews, sizeof(m_DSViews));
-    ZeroMemory(m_CSViews, sizeof(m_CSViews)); // NLC .241: the compute views, range and flag were never reset
+    ZeroMemory(m_CSViews, sizeof(m_CSViews)); // NLC .241: the compute views, range and flag were never reset (upstream has the same fix since 3.612)
 
     m_uiMinPSView = 0xFFFFFFFF;
     m_uiMaxPSView = 0xFFFFFFFF;

@@ -335,7 +335,7 @@ CRenderTarget::CRenderTarget()
     s_flare.create("effects\\lensflare", "shaders\\lensflare");
     s_lut.create("ogsr_lut");
     s_ssr.create("ogsr_ssr");
-
+    InitBendersMap();
     s_ssfx_bloom.create("ogsr_bloom");
     s_ssfx_bloom_lens.create("ogsr_bloom_flares");
     s_ssfx_bloom_downsample.create("ogsr_bloom_downsample");
@@ -571,8 +571,6 @@ CRenderTarget::~CRenderTarget()
     if (pSurf)
         pSurf->Release();
     _SHOW_REF("t_envmap_1 - #small", pSurf);
-    //_SHOW_REF("t_envmap_0 - #small",t_envmap_0->pSurface);
-    //_SHOW_REF("t_envmap_1 - #small",t_envmap_1->pSurface);
 #endif // DEBUG
 
     t_envmap_0->surface_set(nullptr);
@@ -586,9 +584,6 @@ CRenderTarget::~CRenderTarget()
     }
     t_ssfx_clouds0.destroy();
     t_ssfx_clouds1.destroy();
-
-    //	TODO: DX10: Check if we need old style SMAPs
-    //	_RELEASE					(rt_smap_ZB);
 
     // Jitter
     for (int it = 0; it < TEX_jitter_count; it++)
@@ -609,6 +604,7 @@ CRenderTarget::~CRenderTarget()
 
     DestroyDLSS();
     DestroyFSR();
+    DestroyBendersMap();
 
     _RELEASE(m_ImguiSRV);
     _RELEASE(m_ImguiTex);
@@ -646,7 +642,6 @@ void CRenderTarget::increment_light_marker(CBackend& cmd_list)
 {
     dwLightMarkerID += 2;
 
-    // if (dwLightMarkerID>10)
     const u32 iMaxMarkerValue = 255;
 
     if (dwLightMarkerID > iMaxMarkerValue)
@@ -658,10 +653,11 @@ bool CRenderTarget::need_to_render_sunshafts()
 	if (!ps_r_sun_shafts)
 		return false;
 
-    const CEnvDescriptor&	E = *g_pGamePersistent->Environment().CurrentEnv;
-    const Fcolor sun_color= ((light*)RImplementation.Lights.sun_adapted._get())->color;
-    const float fValue = E.m_fSunShaftsIntensity * u_diffuse2s(sun_color.r,sun_color.g,sun_color.b);
-    if (fValue<EPS) return false;
+    const CEnvDescriptor& E = *g_pGamePersistent->Environment().CurrentEnv;
+    const Fcolor sun_color = ((light*)RImplementation.Lights.sun_adapted._get())->color;
+    const float fValue = E.m_fSunShaftsIntensity * u_diffuse2s(sun_color.r, sun_color.g, sun_color.b);
+    if (fValue < EPS)
+		return false;
 
     return true;
 }

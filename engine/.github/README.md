@@ -87,13 +87,19 @@ here as one commit:
 1. In the workbench: make its NLC branch equal to the current `engine/` contents
    (copy `engine/` over the working tree and commit), `git fetch upstream`, then
    `git merge <upstream commit>` (prefer a pinned `main` commit over a release tag;
-   OGSR release notes can describe commits after the tag).
+   OGSR release notes can describe commits after the tag). Upstream stores LF and
+   `engine/` stores CRLF (`* -text`): import `engine/` LF-normalized
+   (`core.autocrlf=input` on a temporary index), or every file conflicts. A long
+   upstream range merges more easily in slices (3.612: render, gameplay/UI, 3D icons).
 2. Resolve conflicts file by file: keep NLC behaviour, take upstream fixes; record
    decisions in `nlc_tools/UPGRADE_CONFLICTS.md`. Ask when both sides changed the same
    behaviour.
 3. Re-pin `nlc_tools/fetch_deps.ps1` to match the new `Update_Components.cmd`.
-4. Copy the merged tree back into `engine/` here (`git archive <branch> | tar -x` into
-   an emptied `engine/`), fetch deps, rebuild.
+4. Copy the merged tree back into `engine/` here, changed files only, each with the
+   line endings its `engine/` file had (CRLF for new text files; `Game/...` files
+   with `text eol=crlf` check out CRLF), then check that `git diff` shows only the
+   merge and that every file equals the merged tree after LF normalization. Fetch
+   deps, rebuild.
 5. Port upstream game-data changes the engine needs: shaders from
    `engine/Game/Resources_SoC_1.0006/gamedata/shaders` file by file into
    `gamedata/shaders` (keeping NLC-only and NLC-edited shaders), menu rows and strings

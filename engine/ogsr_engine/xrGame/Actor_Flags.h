@@ -31,6 +31,7 @@ enum
     AF_WEAPON_BOBBING = 1 << 26,
     AF_WEAPON_BOBBING_ADS_ONLY = 1 << 27, // NLC: g_weapon_bobbing_ads_only
     AF_WEAPON_LOOK_FACTOR = 1 << 28, // NLC: g_weapon_look_factor, per-weapon mouse sensitivity slowdown
+    AF_UI_FADE = 1 << 29, // upstream 25; NLC keeps 23-28 (flags persist by command name)
 };
 
 //enum
@@ -44,5 +45,9 @@ enum
 
 extern Flags32 psActorFlags;
 //extern Flags32 psCallbackFlags;
+
+// #+# Multiple quicksaves
+inline int psActorQuickSaveNumberCurrent{1};
+inline int psActorQuickSaveNumberMax{1}; // NLC: one engine quicksave as before 3.612 (NLC rotates its own campfire saves, dsh.make_quicksave)
 
 extern BOOL GodMode();
