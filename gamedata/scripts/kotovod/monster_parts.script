@@ -934,14 +934,36 @@ function on_monster_use( monster, who )
 			-- Сразу, если нож активен или 1500 мс
 			level.disable_input()
 			local token = begin_harvest(monster)
+			local monster_id = monster:id()
 			local function start_cut()
 				if not is_harvest_active(token) then return end
 				if not db.actor or not db.actor:alive() then
 					cleanup_harvest("actor_unavailable", true)
 					return
 				end
+				-- [sivol] 2026-12-05: up to 1.5 s have passed (knife draw). The corpse or its parts may have been released
+				-- (cleaner, decay, claim strip, a looter); their old objects are freed memory. Resolve the corpse by id and
+				-- rebuild the part lists from it.
+				local body = level.object_by_id(monster_id)
+				if not body then
+					cleanup_harvest("corpse_gone", true)
+					return
+				end
+				local live_mutant, live_additional = {}, {}
+				for i = 0, body:object_count() - 1 do
+					local item = body:object( i )
+					if item:section():sub( 1, 6 ) == "mutant" then
+						table.insert( live_mutant, item )
+					else
+						table.insert( live_additional, item )
+					end
+				end
+				if #live_mutant == 0 then
+					cleanup_harvest("parts_gone", true)
+					return
+				end
 				local ok, err = pcall(function()
-					process_monster_loot(monster, mutant_items, additional_items, token)
+					process_monster_loot(body, live_mutant, live_additional, token)
 				end)
 				if not ok and is_harvest_active(token) then
 					log2("[monster_parts] harvest error stage=prepare error=%s", tostring(err))
@@ -1090,8 +1112,16 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
     local age_cost
     mut_cond, age_cost = corpse_age_spoil( monster, part_section, mut_cond )
 
+    local monster_id = monster:id()
+    local knife_id = knife_item:id()
     local function start_animation(saved)
         if not is_harvest_active(token) then return end
+        -- [sivol] 2026-12-05: the crouch took a while; resolve the corpse again by id (see start_cut)
+        local monster = level.object_by_id(monster_id)
+        if not monster then
+            cleanup_harvest("corpse_gone", true)
+            return
+        end
 
         local state = harvest_state
         state.saved_stance = saved
@@ -1180,7 +1210,13 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
                 state.transferred = true
                 return
             end
-            params.add_condition(knife_item, new_cond)
+            -- [sivol] 2026-12-05: seconds after the start; use the re-resolved part, its corpse and the slot-0 knife
+            -- (only if it is still the same knife), never the objects captured at the start
+            local monster = part_owner
+            local part_to_take = part_now
+            local knife_now = db.actor:item_in_slot( 0 )
+            local knife_item = knife_now and knife_now:id() == knife_id and knife_now or nil
+            if knife_item then params.add_condition(knife_item, new_cond) end
 
 
             misc.easy_sound("interface\\item_usage\\harvest_use_success")
@@ -1191,7 +1227,7 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
                 sak.send_tip_local("Туша несвежая - часть успела подпортиться.", "Разделка", 0, 6, "g_g", "no", "yellow")
             end
 
-            if will_break then
+            if will_break and knife_item then
                 misc.release_obj(knife_item)
                 db.actor:drop_item(part_to_take)
                 sak.send_tip_local(

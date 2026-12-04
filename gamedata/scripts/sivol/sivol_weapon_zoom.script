@@ -291,7 +291,12 @@ end
 local was_aiming = false
 local hold_zoom_active = false
 local hold_zoom_section
-local hold_zoom_weapon
+local hold_zoom_weapon_id -- [sivol] 2026-12-05: id only; a weapon released mid-aim left the stored object freed
+-- the hold-zoom weapon if it still exists (online), else nil
+local function hold_zoom_weapon()
+	local o = hold_zoom_weapon_id and level.object_by_id(hold_zoom_weapon_id)
+	return o and o:get_weapon()
+end
 local hold_zoom_base_factor
 local hold_zoom_current_factor
 local hold_zoom_last_written_factor
@@ -357,6 +362,7 @@ local function update_hold_hud_fov(hold_active, strength, dt)
 end
 
 local function write_hold_zoom(wpn, factor)
+	if not wpn then return end -- the weapon is gone (released or offline)
 	if hold_zoom_last_written_factor
 		and math.abs(hold_zoom_last_written_factor - factor) <= HOLD_ZOOM_WRITE_EPSILON
 	then
@@ -369,14 +375,15 @@ end
 local function clear_hold_zoom(reason)
 	clear_hold_hud_fov(reason)
 	if hold_zoom_active then
-		if db.actor and hold_zoom_weapon and hold_zoom_base_factor then
-			hold_zoom_weapon.zoom_factor = hold_zoom_base_factor
+		local w = db.actor and hold_zoom_base_factor and hold_zoom_weapon()
+		if w then
+			w.zoom_factor = hold_zoom_base_factor
 		end
 		weapon_zoom_log("[weapon_zoom] hold zoom ended (%s)", reason)
 	end
 	hold_zoom_active = false
 	hold_zoom_section = nil
-	hold_zoom_weapon = nil
+	hold_zoom_weapon_id = nil
 	hold_zoom_base_factor = nil
 	hold_zoom_current_factor = nil
 	hold_zoom_last_written_factor = nil
@@ -440,7 +447,7 @@ local function update_hold_breath_zoom(actor, aiming, dt, now)
 		if not hold_zoom_active or hold_zoom_section ~= section then
 			hold_zoom_active = true
 			hold_zoom_section = section
-			hold_zoom_weapon = wpn
+			hold_zoom_weapon_id = item:id()
 			hold_zoom_base_factor = normal_factor
 			hold_zoom_current_factor = normal_factor
 			hold_zoom_last_written_factor = nil
@@ -457,7 +464,7 @@ local function update_hold_breath_zoom(actor, aiming, dt, now)
 		target_fov = clamp(target_fov, HOLD_ZOOM_MIN_FOV, base_fov)
 		local target_factor = target_fov / 0.75
 		hold_zoom_current_factor = exp_step(hold_zoom_current_factor, target_factor, HOLD_ZOOM_RATE, dt)
-		write_hold_zoom(hold_zoom_weapon, hold_zoom_current_factor)
+		write_hold_zoom(hold_zoom_weapon(), hold_zoom_current_factor)
 		update_hold_hud_fov(true, strength, dt)
 		return
 	end
@@ -465,10 +472,10 @@ local function update_hold_breath_zoom(actor, aiming, dt, now)
 	local hud_restored = update_hold_hud_fov(false, 0, dt)
 	if hold_zoom_active then
 		hold_zoom_current_factor = exp_step(hold_zoom_current_factor, hold_zoom_base_factor, HOLD_ZOOM_RATE, dt)
-		write_hold_zoom(hold_zoom_weapon, hold_zoom_current_factor)
+		write_hold_zoom(hold_zoom_weapon(), hold_zoom_current_factor)
 		if math.abs(hold_zoom_current_factor - hold_zoom_base_factor) <= HOLD_ZOOM_WRITE_EPSILON
 			and hud_restored then
-			write_hold_zoom(hold_zoom_weapon, hold_zoom_base_factor)
+			write_hold_zoom(hold_zoom_weapon(), hold_zoom_base_factor)
 			clear_hold_zoom(hold_zoom_exit_reason or "hold released")
 		end
 	elseif hud_restored then

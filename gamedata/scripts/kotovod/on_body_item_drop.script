@@ -5,13 +5,16 @@ end
 function on_body_open( npc )
     if not npc then return end
     if not (IsStalker( npc ) and not npc:alive()) then return end
+    -- [sivol] 2026-12-05: keep the id only. A cancelled search leaves this wait pending until any later
+    -- car-body window (a stash); the corpse may be released by then and npc:id() read freed memory (FATAL)
+    local npc_id = npc:id()
 
     dsh.wait_condition( function() return has_alife_info( "ui_car_body" ) end, function()
         -- [sivol] the window may open later (body search animation) or never (search cancelled):
         -- arm only for the body that is actually open, so a stale wait cannot bind another corpse
         local target = level.get_car_body_target()
-        if not target or target:id() ~= npc:id() then return end
-        local body = npc
+        if not target or target:id() ~= npc_id then return end
+        local body = target
         local sig_drop, sig_hide
 
         local function cleanup()

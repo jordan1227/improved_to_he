@@ -327,17 +327,22 @@ function sidearm(npc)
     if not sidearm_seen[id] then give_sidearm(npc) end
     local now = time_global()
     local c = side_c[id]
-    if c and c.t > now then return c.item end
+    if c and c.t > now then
+        -- [sivol] 2026-12-05: cache the id, not the object; a pistol dropped or released within 0.4 s left a dead item
+        if not c.item_id then return nil end
+        local p = npc:item_in_slot(1)
+        if p and p:id() == c.item_id then return p end
+    end
     local item = nil
     local rifle, pistol = npc:item_in_slot(2), npc:item_in_slot(1)
     if rifle and pistol and rifle:is_weapon_magazined() and rifle:get_ammo_in_magazine() == 0 and pistol:get_ammo_in_magazine() > 0 then
         local e = xrs_battle_ai.get_target(npc)
         if e and npc:position():distance_to(e:position()) < SIDEARM_DIST then item = pistol end
     end
-    if item and not (c and c.item) then
+    if item and not (c and c.item_id) then
         tlog("%s draws the pistol (rifle empty)", npc:name())
     end
-    side_c[id] = { t = now + 400, item = item }
+    side_c[id] = { t = now + 400, item_id = item and item:id() or nil }
     return item
 end
 

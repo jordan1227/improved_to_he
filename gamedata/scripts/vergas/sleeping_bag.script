@@ -5,7 +5,7 @@ Vergas
 ]]--
 
 local flag_bag
-local bag
+local bag_id -- [sivol] 2026-12-05: id only; the stored object was read after the bag was released
 local flag_sleep
 
 function add_sleep_zone(obj)
@@ -13,7 +13,7 @@ function add_sleep_zone(obj)
 
   if obj_i ~= nil and obj_i.parent_id == BAD_OBJ_ID and obj:section()=="sleeping_bag" then  --мешок выложен именно на землю
     flag_bag = true
-    bag      = obj
+    bag_id   = obj:id()
   end
 end
 
@@ -22,7 +22,9 @@ function remove_sleep_zone()
     local radius_zone_dream  = vergas_lib.set_pr_from_config("sleeping_bag","radius_zone_dream")
     local radius_start_dream = vergas_lib.set_pr_from_config("sleeping_bag","radius_start_dream")
     local apos = db.actor:position()
-    if g_sim:object(bag:id())==nil or bag:position() == nil then return end
+    local bag = bag_id and level.object_by_id(bag_id)
+    if not bag then flag_bag = false bag_id = nil return end
+    if bag:position() == nil then return end
     if bag:parent() then return end -- мешок был подобран, или помещен в контейнер?
 
     if  bag:position():distance_to(apos) < radius_start_dream then
@@ -47,9 +49,9 @@ end
 
 function take_bag(obj)
   if flag_bag then
-    if obj:section()=="sleeping_bag" and obj:id()==bag:id() then
+    if obj:section()=="sleeping_bag" and obj:id()==bag_id then
         flag_bag = false
-      bag = nil
+      bag_id = nil
     end
   end
 end
