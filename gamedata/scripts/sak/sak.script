@@ -2321,6 +2321,9 @@ function check_used_item(obj)
 	elseif sect=="sak_document2" then sak.send_tip_local(game.translate_string("sak_document2_sms"),game.translate_string("thinking_out_loud"),5,15,"g_g","sak","yellow")	
 	elseif sect=="sak_document4" and not act:has_info("info_amk_recipt_giant_small_brother") then info="info_amk_recipt_giant_small_brother" info_amk_received()  
 	elseif sect=="aver_bandit_letter" then info="info_artmod_ameba_slug_mincer"
+	elseif sect=="marsh_tuzla_document" and not act:has_info("sivol_scare_tuzla_folder_done") then
+		info="sivol_scare_tuzla_folder_done"
+		sivol_scares.play("tuzla_folder")
 	elseif sect=="volkodav_pda" then info="info_artmod_fireball_buzz"							   
 	elseif sect=="soldier_letter_bandit" then info="bandit_pda_trading"
 	elseif sect=="x18_botan_book" and not act:has_info("info_artmod_recipt_simbion") then info="info_artmod_recipt_simbion" info_artmod()
@@ -2451,15 +2454,7 @@ function check_used_item(obj)
 	elseif lvl=="k01_darkscape" then
 		if sect=="bar_lucky_pda" and act:has_info("volk_prisoner_start") and not has_alife_info("volk_prisoner_pda") then
 			info="volk_prisoner_pda"
-			-- sivol: a bloodsucker psy illusion behind the player after the growl; the "thinking out loud" tip waits until
-			-- it is gone (shot, timed out, left behind, or no spawn point within 15 s), the info above is given at once
-			local function volk_pda_tip()
-				sak.send_tip_local(game.translate_string("volk_prisoner_pda"),game.translate_string("thinking_out_loud"),2,15,"g_g","sak","yellow")
-			end
-			if not (sivol_psy_phantoms and sivol_psy_phantoms.request_scripted_spawn("bloodsucker", "volk_prisoner_pda", 1500, { on_done = volk_pda_tip })) then
-				volk_pda_tip()
-			end
-			vergas_lib.s_play("monsters\\bloodsucker\\sucker_growl_1",1) -- рёв кровососа		
+			sivol_scares.play("volk_pda") -- the info above is given at once, the tip waits for the phantom
 		end
 	elseif lvl=="generators" and sect=="item_kamaz_accum" and act:has_info("petrenko_tesla_job_info") and get_value("phys_akk",false) ~= false then
 		remove_value("phys_akk")
@@ -6156,7 +6151,9 @@ function some_updates()
 				misc.release_by_name("marsh_ecolog1_sev_khutor")
 				db.actor:give_info_portion("marsh_botan_return")
 			end
-			if has_alife_info("oksana_give_tip_first") and not has_alife_info("oksana_go_to_kordon_end") then
+			-- sivol: not when she is safe at the CS base or already gone from the swamp (docs/OKSANA_QUEST.md 3.4)
+			if has_alife_info("oksana_give_tip_first") and not has_alife_info("oksana_go_to_kordon_end")
+				and not has_alife_info("oksana_go_to_marsh_end") and not has_alife_info("oksana_kordon_out") then
 				kill_offline_npc(9535)
 				db.actor:give_info_portion("oksana_umer")
 			end

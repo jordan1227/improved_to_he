@@ -1,0 +1,95 @@
+-- -*- mode: lua; coding: windows-1251-dos -*-
+-- sivol: scripted psy-phantom scares for story moments. Definitions only: spawning, damage conversion and cleanup
+-- belong to sivol_psy_phantoms. The caller owns the trigger conditions and the one-shot info portion.
+--
+-- =====================================================================================================================
+-- HOW TO ADD A SCARE
+-- =====================================================================================================================
+--
+-- 1. ENTRY. Add it to SCARES below. The key is the scare name used everywhere else.
+--      variant   required  phantom key from sivol_psy_phantoms:
+--                          mutants:  dog, flesh, boar, tushkano, pseudodog, snork, bloodsucker, cat
+--                          stalkers: bandit, dolg, freedom, zombied
+--      count     optional  bodies, default 1. Mutants only; tushkano always rolls 2-4. Fewer may spawn if there is no
+--                          room. All phantoms in the game share one cap (MAX_BODIES).
+--      delay_ms  optional  pause between the sound and the spawn, default 0 (1500 works well)
+--      sound     optional  path under gamedata\sounds without extension, backslashes doubled
+--      tip       optional  string id of a "thinking out loud" line, shown after the LAST body is gone
+--
+-- 2. TEXT (only with tip). Add the string id to config\text\rus\script_strings.xml AND config\text\eng\
+--    script_strings.xml. Both files are Windows-1251 with CRLF: do not resave them as UTF-8
+--    (agents: use .claude\hooks\cp1251_replace.ps1). Use a plain "-", no long dashes.
+--
+-- 3. ONE-SHOT INFO. Declare it in an info_portions file (the pickup ones are in config\gameplay\info_sak_way.xml):
+--      <info_portion id="sivol_scare_<name>_done"></info_portion>
+--
+-- 4. TRIGGER. Pick one:
+--    a) Item pickup: a branch in sak.check_used_item (sak.script, Windows-1251). It is one long if/elseif chain and
+--       the first match wins, so check the item has no branch already, and put a section-only branch above the
+--       "elseif lvl==..." blocks. The info assigned to `info` is given after the chain.
+--         elseif sect=="my_item" and not act:has_info("sivol_scare_my_item_done") then
+--             info="sivol_scare_my_item_done"
+--             sivol_scares.play("my_item")
+--       ammo_* sections return before the chain, and bind_stalker's spec_item sections never reach it.
+--    b) Dialog: XML <action> passes the two speakers, not a string, so add a named wrapper in this file:
+--         function dialog_my_scare(first_speaker, second_speaker) play("my_scare") end
+--       and use <action>sivol_scares.dialog_my_scare</action>.
+--    c) Logic .ltx: effects are called as func(actor, npc, params), so also use a wrapper here:
+--         function logic_my_scare(actor, npc) play("my_scare") end
+--       and use %=sivol_scares.logic_my_scare%.
+--    For b) and c), give and check the one-shot info in the XML / condlist itself.
+--    d) Position and radius: nothing exists yet. It needs an on_update check here and "sivol_scares" added to
+--       ogse\ogse_signals_addons_list.script.
+--
+-- 5. NEW MUTANT VARIANT (only if the creature is not listed above):
+--    - creature .ltx: [<name>_weak_psy_phantom]:<name>_weak with Spawn_Inventory_Item_Probability = 0.0 (and
+--      evade_enabled = false for a straightforward target). Switch off any passive field such as boar radiation.
+--    - sivol_psy_phantoms.MUTANT_VARIANTS: section, lifetime_ms, psy_hit_power, psy_hit_cooldown_ms. Lower the power
+--      for packs, every body hits separately. Add it to MUTANT_VARIANT_KEYS only if random psy phantoms should use it.
+--    - binders\bind_monster.script: find the creature's CLID_ blocks and guard its special effects on the player
+--      with "not scripted_psy_phantom" (psy, sleepiness, screen effects and so on).
+--
+-- RULES
+--    - Flavour only. A save or level change removes live phantoms, and a spawn still waiting in the queue is not
+--      saved. Give quest infos, items and tasks in the trigger, never from the tip callback.
+--    - The tip also appears when nothing could spawn (no out-of-view point within 15 s), and the sound plays even
+--      then. Write the line so it still makes sense, and test the real location.
+--
+-- TEST (restart the game after .ltx / .xml changes)
+--    fl sivol_scares.play("volk_pda")
+--    fl sivol_scares.play("tuzla_folder")
+--    fl sivol_psy_phantoms.request_scripted_spawn("cat", "console", 0, { count = 3 })
+--    Log lines are tagged [sivol_scares] and [sivol_psy_phantoms].
+-- =====================================================================================================================
+
+local SCARES = {
+	volk_pda = {
+		variant = "bloodsucker", count = 1, delay_ms = 1500,
+		sound = "monsters\\bloodsucker\\sucker_growl_1",
+		tip = "volk_prisoner_pda",
+	},
+	tuzla_folder = {
+		variant = "cat", count = 3, delay_ms = 1500,
+		sound = "monsters\\cat\\attack_1",
+		tip = "sivol_scare_tuzla_folder",
+	},
+}
+
+function play(name)
+	local scare = SCARES[name]
+	if not scare then
+		log2("[sivol_scares] unknown scare=%s", tostring(name))
+		return
+	end
+	local function done()
+		if scare.tip then
+			sak.send_tip_local(game.translate_string(scare.tip), game.translate_string("thinking_out_loud"),
+				2, 15, "g_g", "sak", "yellow")
+		end
+	end
+	if not (sivol_psy_phantoms and sivol_psy_phantoms.request_scripted_spawn(scare.variant, name, scare.delay_ms,
+		{ count = scare.count, on_done = done })) then
+		done()
+	end
+	if scare.sound then vergas_lib.s_play(scare.sound, 1) end
+end

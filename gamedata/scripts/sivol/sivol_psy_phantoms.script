@@ -33,6 +33,10 @@ local MUTANT_VARIANTS = {
 		section = "bloodsucker_weak_psy_phantom", lifetime_ms = 30000,
 		psy_hit_power = 0.035, psy_hit_cooldown_ms = 900,
 	},
+	cat = {
+		section = "cat_weak_psy_phantom", lifetime_ms = 27000,
+		psy_hit_power = 0.015, psy_hit_cooldown_ms = 700,
+	},
 }
 local MUTANT_VARIANT_KEYS = { "dog", "flesh", "boar", "tushkano", "pseudodog", "snork" }
 local STALKER_VARIANTS = {
@@ -1291,9 +1295,10 @@ end
 -- Story hook: queue one phantom of MUTANT_VARIANTS[key] or STALKER_VARIANTS[key] for a scripted moment. It spawns
 -- after delay_ms, retried every SCRIPTED_RETRY_MS until a spawn point is found or SCRIPTED_TIMEOUT_MS passes.
 -- Channel "scripted": no budget of its own, only the shared body cap.
--- opts (optional): on_done = function(reason) runs exactly once when
--- the phantom ends for any reason (hit, timeout, far, save, level change) or when no spawn point was found in time
--- ("no_spawn"), so a story beat tied to it can never be lost.
+-- opts (optional): count = pack size for a mutant variant (tushkano keeps its own 2-4); fewer may spawn.
+-- on_done = function(reason) runs exactly once when the last body of the request ends for any reason (hit, timeout,
+-- far, save, level change) or when no spawn point was found in time ("no_spawn"), so a story beat tied to it can
+-- never be lost.
 -- Console: fl sivol_psy_phantoms.request_scripted_spawn("bloodsucker", "console", 0)
 function request_scripted_spawn(key, reason, delay_ms, opts)
 	if not (MUTANT_VARIANTS[key] or STALKER_VARIANTS[key]) then
@@ -1305,6 +1310,7 @@ function request_scripted_spawn(key, reason, delay_ms, opts)
 	table.insert(scripted_requests, {
 		key = key, reason = tostring(reason or "scripted"), due = now + delay,
 		expires = now + delay + SCRIPTED_TIMEOUT_MS,
+		count = opts and opts.count or nil,
 		on_done = opts and opts.on_done or nil,
 	})
 	log("scripted spawn queued variant=%s reason=%s delay_ms=%d", key, tostring(reason), delay)
@@ -1322,15 +1328,26 @@ local function scripted_update(now)
 			log("scripted spawn expired variant=%s reason=%s", req.key, req.reason)
 			table.insert(expired, req)
 		else
-			local ctx = { channel = "scripted", on_done = req.on_done }
-			local id
+			local ctx = { channel = "scripted" }
+			local alive_bodies = 0
+			local on_done = req.on_done
+			if on_done then
+				-- every body of a pack calls this; the story callback waits for the last one
+				ctx.on_done = function(reason)
+					alive_bodies = alive_bodies - 1
+					if alive_bodies == 0 then on_done(reason) end
+				end
+			end
+			local id, count
 			if MUTANT_VARIANTS[req.key] then
-				id = spawn_mutant(ctx, req.reason, req.key)
+				id, count = spawn_mutant(ctx, req.reason, req.key, req.count)
 			else
 				id = spawn_stalker(ctx, req.reason, req.key)
+				count = 1
 			end
 			if id then
-				log("scripted spawn id=%s variant=%s reason=%s", tostring(id), req.key, req.reason)
+				alive_bodies = count
+				log("scripted spawn id=%s variant=%s reason=%s bodies=%d", tostring(id), req.key, req.reason, count)
 			else
 				req.due = now + SCRIPTED_RETRY_MS
 				table.insert(keep, req)
