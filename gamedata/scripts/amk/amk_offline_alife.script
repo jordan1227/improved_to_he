@@ -2220,9 +2220,12 @@ function npc_has_same_wo( npc, obj )
     return false
 end
 
-function pick_item( npc, obj )
+-- force: the caller moves a quest thing on purpose (olr_stash pockets the player's GPS marker)
+function pick_item( npc, obj, force )
     local new = nil
     if npc and obj and db.actor and obj.id ~= db.actor:id() then
+        -- [HE-PORT] sivol 2026-12-04: no NPC takes a quest thing, from a box, a body or the ground (is_quest_thing)
+        if not force and is_quest_thing( obj:section_name() ) then return new end
         --npc does not take a weapon or an outfit if he already has the same
         if npc_has_same_wo( npc, obj ) then return new end
         -- [HE-PORT]
@@ -2432,6 +2435,7 @@ local function he_sell_arts( npc )
             and isArt( obj )
             and not always_keep_item[ obj:section_name() ]
             and not get_bool( obj:section_name(), "quest_item", false )
+            and not is_quest_thing( obj:section_name() ) -- [HE-PORT] sivol 2026-12-04
             and lua_random() > he_art_keep
         then
             money = money + get_item_cost( obj )
@@ -2487,6 +2491,7 @@ function process_trade( npc, vdata )
                     always_keep_item[ obj:section_name() ]
                     or ( sell_table[ obj:section_name() ] == nil and not art_sell[ obj:section_name() ] and string.sub( obj:section_name(), 1, 7 ) ~= "mutant_" ) -- [HE-PORT] plain artefacts, any mutant_ part
                     or get_bool( obj:section_name(), "quest_item", false ) -- [HE-PORT] never a quest item
+                    or is_quest_thing( obj:section_name() ) -- [HE-PORT] sivol 2026-12-04: bad_item too
                 then
                     --ODS("[~T]. #DBG: Process_trade: "..npc:name().." ["..m_comm.."] filtered "..obj:section_name().." ["..obj:name().."]")
                 else
@@ -2939,8 +2944,10 @@ function empty_box_for_steal( box, kids )
                 and not IsMonster( it )
             then
                 seen[ it.id ] = true
-                do_drop_object( it )
-                dropped = dropped + 1
+                if not is_quest_thing( it:section_name() ) then -- [HE-PORT] sivol 2026-12-04: quest things stay
+                    do_drop_object( it )
+                    dropped = dropped + 1
+                end
             end
         end
     end
@@ -2952,18 +2959,29 @@ function empty_box_for_steal( box, kids )
                 local it = g_sim:object( v.id )
                 if it and it.parent_id == box_id then
                     seen[ v.id ] = true
-                    do_drop_object( it )
-                    dropped = dropped + 1
+                    if not is_quest_thing( it:section_name() ) then -- [HE-PORT] sivol 2026-12-04
+                        do_drop_object( it )
+                        dropped = dropped + 1
+                    end
                 end
             end
         end
     end
 
     if _G.he_magic_box and he_magic_box.is_virtual( box_id ) then
-        if table.getn( he_magic_box.load( box_id ) ) > 0 then
+        -- [HE-PORT] sivol 2026-12-04: the stored quest things stay (as sak.script does for the faction-base wipe)
+        local stored, keep = he_magic_box.load( box_id ), {}
+        for _, item in ipairs( stored ) do
+            if is_quest_thing( item.section ) then table.insert( keep, item ) end
+        end
+        if table.getn( stored ) > table.getn( keep ) then
             dropped = dropped + 1
         end
-        he_magic_box.drop_storage( box_id )
+        if table.getn( keep ) > 0 then
+            he_magic_box.save( box_id, keep )
+        else
+            he_magic_box.drop_storage( box_id )
+        end
     end
 
     items[ box_id ] = nil
@@ -2990,6 +3008,7 @@ function steal_level_on_leave( level_name )
             ( box.parent_id == nil or box.parent_id == BAD_OBJ_ID )
             and object_level_name_safe( box ) == level_name
             and not box_skip_leave_steal( box )
+            and not is_quest_thing( it:section_name() ) -- [HE-PORT] sivol 2026-12-04: quest things stay (and stay tracked)
         then
             t[ key ] = nil
             if theft_log then -- [HE-PORT] 8.47
@@ -3028,7 +3047,9 @@ function steal_level_on_leave( level_name )
         if theft_log then -- [HE-PORT] 8.47
             local secs = {}
             for _, it in ipairs( kids_by_box[ box_id ] or {} ) do
-                if not ( IsStalker( it ) or IsMonster( it ) ) then table.insert( secs, it:section_name() .. "#" .. it.id ) end
+                if not ( IsStalker( it ) or IsMonster( it ) ) then
+                    table.insert( secs, it:section_name() .. "#" .. it.id .. ( is_quest_thing( it:section_name() ) and " (quest, kept)" or "" ) )
+                end
             end
             if _G.he_magic_box and he_magic_box.is_virtual( box_id ) then
                 table.insert( secs, "virtual storage: " .. table.getn( he_magic_box.load( box_id ) ) .. " things" )
@@ -3147,7 +3168,7 @@ end
 function is_valuable( item )
     local result = false
     if item and not ( IsMonster( item ) or IsStalker( item ) ) then
-        if always_keep_item[ item:section_name() ] then
+        if always_keep_item[ item:section_name() ] or is_quest_thing( item:section_name() ) then -- [HE-PORT] sivol 2026-12-04
             return false
         else
             result = true
@@ -4121,6 +4142,33 @@ function check_bad_item(s)
         cache_bad[s] = get_bool(s, 'watcher_act.bad_item', false) or get_bool(s, 'quest_item', false)
     end
     return cache_bad[s]
+end
+
+-- [HE-PORT] sivol 2026-12-04: a thing no NPC takes, sells or destroys, so the a-life cannot lose a quest for the player:
+-- quest_item or watcher_act.bad_item (check_bad_item; nearly every section of quest_items.ltx and sak_quest_items.ltx
+-- inherits bad_item), or [keep_items] of death_generic.ltx (the old quest list: bar_ecolog_flash, unique guns and suits).
+-- The dollar notes and lot_many carry quest_item only so the player cannot sell them to a trader: they are money, NPCs
+-- may take them. Not the engine flag quest_item, which also forbids the player to drop or sell a thing.
+local quest_cache = {}
+local keep_list = nil
+function is_quest_thing( s )
+    if not s then return false end
+    local v = quest_cache[ s ]
+    if v == nil then
+        if not keep_list then
+            keep_list = {}
+            local ini = ini_death_generic
+            if ini:section_exist( "keep_items" ) then
+                for i = 0, ini:line_count( "keep_items" ) - 1 do
+                    local _, id, value = ini:r_line( "keep_items", i, "", "" )
+                    if value == "true" then keep_list[ id ] = true end
+                end
+            end
+        end
+        v = ( check_bad_item( s ) or keep_list[ s ] == true ) and s ~= "lot_many" and string.sub( s, 1, 7 ) ~= "dollars"
+        quest_cache[ s ] = v
+    end
+    return v
 end
 
 function get_protected_sids()
