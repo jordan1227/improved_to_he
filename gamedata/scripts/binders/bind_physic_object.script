@@ -5,8 +5,9 @@
 -- Доработки: Andrey Fidrya(Zmey) af@svitonline.com
 ----------------------------------------------------------------------------------------------------
 
-local ruck_id = nil
-local ret_item_name = nil
+-- [HE-PORT] box id -> time until which further arrivals of a rejected overweight batch go back too
+local REJECT_BATCH_MS = 500
+local rejecting = {}
 local container_weight_xml = nil
 -- [HE-PORT]
 local he_used_box_id, he_used_box_tm = nil, 0
@@ -194,9 +195,12 @@ function generic_physics_binder:use_callback(obj, who)
 	if self.he_magic_box and who and who:id() == 0 then
 		local sch = self.st.active_scheme and self.st[ self.st.active_scheme ]
 		if sch and sch.nonscript_usable == false then return end
+		if he_rucksack_pickup.on_use(self.object, who, true) then return end
 		he_magic_box.open(self.object)
 		return
 	end
+	-- [HE-PORT] Shift+Use on an empty rucksack takes it; the rest of the use handling still runs
+	he_rucksack_pickup.on_use(self.object, who, false)
 	-- [HE-PORT]
 	if who and who:id() == 0 and obj:is_inventory_box() then
 		he_used_box_id, he_used_box_tm = obj:id(), time_global()
@@ -291,22 +295,24 @@ function generic_physics_binder:on_inv_box_item_take_callback(obj)
 	end
 	
 	if weight > self.st["max_weight"] then
+		local id = self.object:id()
+		local now = time_global()
+		local in_batch = rejecting[id] ~= nil and now < rejecting[id]
+		-- [HE-PORT] the limit is for the player's own transfers, scripts may overfill a stash
+		if not (in_use or in_batch) then return end
+		rejecting[id] = now + REJECT_BATCH_MS
 		local act = db.actor
-		sak.close_window()
-		get_hud():AddCustomStatic("box_no_space_msg",true)
-		alert_snd:play(act, 0, sound_object.s2d)
-		level.disable_input()
-		schedule.add("restore_input", "bind_physic_object.restore_input()", 3500)
+		if not in_batch then
+			sak.close_window()
+			get_hud():AddCustomStatic("box_no_space_msg",true)
+			alert_snd:play(act, 0, sound_object.s2d)
+			level.disable_input()
+			schedule.add("restore_input", "bind_physic_object.restore_input()", 3500)
+		end
 		if self.object:section() ~= "rucksack" then
-			-- if self.pos:distance_to(act:position()) < 2 then
-			if in_use then
-				self.object:transfer_item(obj, act)
-			end
-			-- end
+			self.object:transfer_item(obj, act)
 		else
-			ruck_id = self.object:id()
-			ret_item_name = obj:name()
-			schedule.add("item_return", "bind_physic_object.rucksack_item_return()", 2000)
+			dsh.timeout(2000, rucksack_item_return, id, obj:id())
 		end
 	end
 end
@@ -394,21 +400,12 @@ function set_counter(id, rem)
         end
     end
 end
-function rucksack_item_return()
-	local id = ruck_id
-	local item_name = ret_item_name
-	-- log2("rucksack_item_return: ruck_name %s, item_name %s",tostring(id),tostring(item_name))
+function rucksack_item_return(ruck_id, item_id)
 	local ruck = client_obj(ruck_id)
-	if ruck then
-		for i=0,ruck:object_count()-1 do
-			local item = ruck:object(i)
-			if item and item:name() == item_name then
-				-- log2("item %s FOUND!!!",item:name())
-				ruck:transfer_item(item,db.actor)
-				break
-			end
-		end
+	local item = client_obj(item_id)
+	if not (ruck and item) then return end
+	local parent = item:parent()
+	if parent and parent:id() == ruck_id then
+		ruck:transfer_item(item, db.actor)
 	end
-	ruck_id = nil
-	ret_item_name = nil
 end

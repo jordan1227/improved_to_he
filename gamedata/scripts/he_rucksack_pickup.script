@@ -1,24 +1,86 @@
 -- [HE-PORT]
-function attach(sm)
-	sm:subscribe({ signal = "on_body_open", fun = this.on_body_open })
+-- Pickup rules for the placeable stash bag [rucksack]. Opening a bag never picks it up:
+-- Shift+Use on an empty bag takes it (both the stock and the MagicBox window); nothing else does.
+
+local PICKUP_DELAY_MS = 100
+local ENGINE_VETO_MS = 400      -- covers the delayed take and a still held Use key
+
+local quick_pending = {}
+local veto_until = 0
+
+local function is_rucksack(box)
+	return box ~= nil and box:section() == "rucksack"
 end
 
-function on_body_open()
-	local box = level.get_car_body_target()
-	if box then on_take_item_from_box(box) end
-end
-
-function on_take_item_from_box(box)
-	if not box or box:section() ~= "rucksack" then return end
-	local id = box:id()
-	dsh.timeout(100, function() try_pickup(id) end)
-end
-
-function try_pickup(id)
-	local box = level.object_by_id(id)
-	if not box or box:section() ~= "rucksack" or box:parent() then return end
+local function is_empty(box)
 	local cont = box:get_container()
-	if not cont or not cont:empty() then return end
-	if has_alife_info("ui_car_body") then sak.close_window() end
+	if not cont or not cont:empty() then return false end
+	local id = box:id()
+	if _G.he_magic_box and he_magic_box.is_virtual(id) then
+		return table.getn(he_magic_box.load(id)) == 0
+	end
+	return true
+end
+
+local function has_backpack()
+	return db.actor:object("shadow_inventory") ~= nil
+end
+
+local function shift_down()
+	local function down(dik)
+		local v = key_state(dik)
+		return v == true or (type(v) == "number" and v ~= 0)
+	end
+	return down(DIK_keys.DIK_LSHIFT) or down(DIK_keys.DIK_RSHIFT)
+end
+
+local function take(box)
+	local id = box:id()
+	if _G.he_magic_box and he_magic_box.is_virtual(id) then
+		he_magic_box.drop_storage(id)
+	end
 	box:transfer_item(box, db.actor)
+end
+
+local function can_take(box)
+	return is_rucksack(box) and not box:parent() and has_backpack() and is_empty(box)
+end
+
+local function finish_quick(id, restore_usable)
+	quick_pending[id] = nil
+	local box = level.object_by_id(id)
+	if not box then return end
+	if restore_usable then box:set_nonscript_usable(true) end
+	if db.actor:alive() and can_take(box) then take(box) end
+end
+
+-- The quick take press falls through to the engine pickup (pickup assist);
+-- sivol_loot_anim.on_item_before_pickup refuses it while this is true.
+function engine_pickup_blocked()
+	return time_global() < veto_until
+end
+
+-- Called from the physic binder use callback, before the engine opens the car body.
+-- Returns true when this use press picks the bag up instead of opening it.
+function on_use(box, who, magic)
+	if not (who and who:is_actor() and is_rucksack(box)) then return false end
+	local id = box:id()
+	if quick_pending[id] then
+		box:set_nonscript_usable(false)
+		return true
+	end
+	if not shift_down() or box:parent() or not is_empty(box) then return false end
+	-- a scheme may lock the bag; MagicBox keeps every managed bag non-usable for the engine
+	if not magic and not box:get_nonscript_usable() then return false end
+	if not has_backpack() then
+		vergas_rucksack.sound_no_ruck()
+		return false
+	end
+	quick_pending[id] = true
+	veto_until = time_global() + ENGINE_VETO_MS
+	-- the engine reads this right after the callback and skips both the window and the physics grab;
+	-- needed for MagicBox bags too, on_saw_object may have just made them usable again
+	box:set_nonscript_usable(false)
+	dsh.timeout(PICKUP_DELAY_MS, finish_quick, id, not magic)
+	return true
 end
