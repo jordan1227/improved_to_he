@@ -5,6 +5,24 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.8 (2026-12-06)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `235231F23455C05EFB01B8157E2FDA0A1D2B42A60D915D9DE5CDA273D7F0CC10` (archived with its PDB in `nlc_tools/builds/20261206_222716_235231f2`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.7`.
+- Blind dog packs: `CStateManagerDog::execute` no longer turns panic into attack in a squad of 3 or more when the panic was forced by a script (`panic_threshold() >= 0.999`, set by `bind_monster` for the Puzyrok artifact `af_dummy_fire` within `dog_dist_panic`). Every config threshold is at most 0.2, so only that script reaches it; stock behaviour is unchanged otherwise.
+- Required game data: `gamedata/scripts/binders/bind_monster.script` (forced panic, Puzyrok dulls the dog chorus and aura), `gamedata/scripts/sivol/sivol_dram_pass.script` and `gamedata/config/gameplay/info_sak_way.xml` (timed Kordon hunter pass, unrelated to the exe).
+- Version string now `nlc-3.612.8`.
+
+## nlc-3.612.7 (2026-12-04)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `1B8EE29EA23C3A51D69122613EC08C2CBBC4C496C1615ADEBFC9EAC261BEED57` (archived with its PDB in `nlc_tools/builds/20261204_234847_1b8ee29e`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.6`.
+- Tushkano hop (`docs/TUSHKANO_JUMP_DESIGN.md`): an attacking tushkano hops at an enemy 1.2-3.5 m away with `CControlJump` (`jump_*` keys copied from Prosector's Project, 8.6 s cooldown). Glide clip `stand_run_attack_0` (no prepare or landing clip). One hit on landing, power and impulse from `nlc_jump_hit_power` / `nlc_jump_impulse` (weak 0.08 / 30, strong 0.12 / 40). The jump is gated so only the hop's own call can start it. Logs `[tushkano_hop]`.
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (jump keys and hit keys in `[m_tushkano_e]`, strong override in `[tushkano_strong]`).
+- Version string now `nlc-3.612.7`.
+
 ## nlc-3.612.6 (2026-12-04)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

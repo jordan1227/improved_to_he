@@ -1016,6 +1016,13 @@ local siege_chorus_inner = [[ambient\rnd_outdoor\ambient_dog_5]]
 local siege_chorus_snd = {}     -- ring of playing sound objects (a collected sound_object stops its sound)
 local siege_chorus_slot = 0
 local siege_dog_aura_grace_until = 0 -- the old dog aura skips its hit this long after a chorus hit
+-- NLC: the Puzyrok artifact (af_dummy_fire) on a powered belt dulls the dog psy: chorus power, weapon-drop chance, the
+-- pitched in-head layer and the aura. Its panic effect on a close dog is the set_custom_panic_threshold block in update().
+local dog_art_dulls = 0.5
+local function dog_art_k()
+	if sak.arts_operate == true and sak_inventory.belt_items[ "af_dummy_fire" ] then return dog_art_dulls end
+	return 1
+end
 
 -- NLC siege pass 4 (docs/DESIGN_monster_siege_pass2.md 22): the difficulty read at fire time (0 = easy, 3 = the balance
 -- reference)
@@ -1203,9 +1210,10 @@ local function siege_psy_dog( sfobj, actor, dist )
 	local dist_k = siege_chorus_dist_k( near )
 	local psy = sak.dog_psy or 0
 	local mk = get_cached_mask_k()
+	local art_k = dog_art_k() -- NLC: Puzyrok on the belt
 	local power = 0
 	if psy > 0 then
-		power = siege_psy.chorus_power * math.pow( n, 0.7 ) * ( 0.5 + psy ) * mk * ( 0.8 + 0.2 * diff / 3 ) * dist_k
+		power = siege_psy.chorus_power * math.pow( n, 0.7 ) * ( 0.5 + psy ) * mk * ( 0.8 + 0.2 * diff / 3 ) * dist_k * art_k
 	end
 	local s = power / 0.1
 	local echo_k = math.min( math.max( 0.3 + 0.7 * s, 0.3 ), 1.5 )
@@ -1218,7 +1226,7 @@ local function siege_psy_dog( sfobj, actor, dist )
 			if dog and dog:alive() then siege_chorus_howl( dog, path, pitched, echo_k ) end
 		end )
 	end
-	if pitched then
+	if pitched and art_k >= 1 then -- NLC: the in-head layer is what the Puzyrok dulls
 		dsh.timeout( 120, function()
 			local a = db.actor
 			if not a or not a:alive() then return end
@@ -1253,6 +1261,7 @@ local function siege_psy_dog( sfobj, actor, dist )
 		h.draftsman = a
 		h.direction = vector():set( 0, 0, 0 )
 		a:hit( h )
+		if art_k < 1 then arc_arts.discharge_art_on_belt( "af_dummy_fire", 0.001 ) end -- NLC: Puzyrok pays for the dulling
 		-- NLC siege pass 3/4: the old dog aura waits after the chorus: 5 s on difficulty 0, 3 s otherwise (no hit cancel)
 		siege_dog_aura_grace_until = time_global() + ( diff == 0 and 5000 or 3000 )
 		-- NLC siege pass 3: radiation.ppe kept here only as an extra tell of the chorus; a stand-in, needs a better effect
@@ -1275,13 +1284,13 @@ local function siege_psy_dog( sfobj, actor, dist )
 			sivol_psy_vision.burst( 0.4 * math.min( math.max( s / 0.6, 0.5 ), 1.75 ), nil, nil, src and { from = src:position() } or nil )
 		end
 		if sivol_weapon and sivol_weapon.start_psy_divert then
-			sivol_weapon.start_psy_divert( ( 0.5 - lua_random() ) * 0.15 * mk, ( 0.5 - lua_random() ) * 0.1 * mk, 150 )
+			sivol_weapon.start_psy_divert( ( 0.5 - lua_random() ) * 0.15 * mk * art_k, ( 0.5 - lua_random() ) * 0.1 * mk * art_k, 150 )
 		end
 		-- NLC siege pass 4: the chorus can shake the weapon loose: (12% + 2% x difficulty) x level psy x mask x distance,
 		-- then the usual modifiers (sleep, dog_shield, pistol 0.7, exo 0.7) and the dog family's drop cooldown
-		local dropped = panic_item_drop( ( 0.12 + 0.02 * diff ) * ( 1 + 0.5 * ( psy - 0.21 ) ) * mk * dist_k, "dog", true )
-		diagnostic_log( "dog_chorus", 0, "dog chorus n=%d power=%.4f mask_k=%.3f dog_psy=%.2f diff=%s near=%.1f dist_k=%.2f echo=%.2f dropped=%s",
-			n, h.power, mk, psy, tostring( diff ), near, dist_k, echo_k, tostring( dropped ) )
+		local dropped = panic_item_drop( ( 0.12 + 0.02 * diff ) * ( 1 + 0.5 * ( psy - 0.21 ) ) * mk * dist_k * art_k, "dog", true )
+		diagnostic_log( "dog_chorus", 0, "dog chorus n=%d power=%.4f mask_k=%.3f dog_psy=%.2f diff=%s near=%.1f dist_k=%.2f echo=%.2f art_k=%.2f dropped=%s",
+			n, h.power, mk, psy, tostring( diff ), near, dist_k, echo_k, art_k, tostring( dropped ) )
 	end )
 end
 
@@ -1870,11 +1879,12 @@ function generic_object_binder:update( delta )
 		local npc = sfobj:get_enemy()
 		if npc and npc:id() == actor:id() and sfobj:see( npc ) then
 			local dog_dist_attack = balance_conf.dog_dist_attack or bconf.dog_dist_attack
-			if lua_random() < sak.dog_psy and dist_to_actor < dog_dist_attack and time_global() >= siege_dog_aura_grace_until then -- NLC siege pass 3/4: grace after a chorus
+			local art_k = dog_art_k() -- NLC: Puzyrok on the belt halves the aura's chance, power and drop chance
+			if lua_random() < sak.dog_psy * art_k and dist_to_actor < dog_dist_attack and time_global() >= siege_dog_aura_grace_until then -- NLC siege pass 3/4: grace after a chorus
 				-- level.add_pp_effector( "radiation.ppe", 2012, false ) -- NLC siege pass 3: removed, the psy visuals show the hit
 				local h = hit()
 				h.type = hit.telepatic
-				h.power = ( 0.02 + 0.014 * sak.dog_psy ) * mask_k
+				h.power = ( 0.02 + 0.014 * sak.dog_psy ) * mask_k * art_k
 				h.impulse = 0.0
 				h:bone( "bip01_spine" )
 				h.draftsman = sfobj
@@ -1890,7 +1900,7 @@ function generic_object_binder:update( delta )
 					coord_params.camera_angles( cam_h + dh, cam_p + dp )
 				end
 
-				local dropped = panic_item_drop( 0.05, "dog" ) -- NLC siege pass 4: the dog family's drop cooldown
+				local dropped = panic_item_drop( 0.05 * art_k, "dog" ) -- NLC siege pass 4: the dog family's drop cooldown
 				diagnostic_log( "dog_psy_" .. sfobj:id(), 500, "dog id=%d psy power=%.4f mask_k=%.3f dropped=%s dist=%.1f", sfobj:id(), h.power, mask_k, tostring( dropped ), dist_to_actor )
 				if dropped then
 					local dh1 = ( 0.5 - lua_random() ) * 0.35 * mask_k

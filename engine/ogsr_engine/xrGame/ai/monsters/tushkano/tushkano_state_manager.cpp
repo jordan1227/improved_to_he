@@ -79,5 +79,9 @@ void CStateManagerTushkano::execute()
     // выполнить текущее состояние
     get_state_current()->execute();
 
+    // NLC: an attacking tushkano may hop at its enemy (docs/TUSHKANO_JUMP_DESIGN.md)
+    if (state_id == eStateAttack && !object->is_under_control())
+        object->nlc_try_jump();
+
     prev_substate = current_substate;
 }

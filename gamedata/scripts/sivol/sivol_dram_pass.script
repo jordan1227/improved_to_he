@@ -1,0 +1,329 @@
+-- sivol: Kordon hunters' pass (Dan at post1 and the second hunter at post4; gulag esc_dram, the tunnel to Kishka).
+-- Design record: docs/HUNTER_PASS_DESIGN.md. Both hunters are one group and share one standing value.
+--
+-- esc_dram_pass_on is a timed pass. Its info portion runs start() (info_sak_way.xml) whenever it is given; the dialogs
+-- store what was handed over first (set_part / set_money), so start() knows the part, the speaker and the rank:
+--   * points of the handover (1-5) add to the standing (daily cap), which gives a rank (Stranger .. Trusted);
+--   * pass length = clamp( 30 min x points x rank multiplier, 60, 360 ) game minutes;
+--   * Dan also pays buckshot: (5 + 5 x points) x inflation(day) x rank multiplier, once, from his daily pool;
+--   * the talk window shows the timer line, Dan's buckshot line and a rank-up line.
+-- Crossing to another level does not clear the pass; only the timer does. The timer is frozen while the actor talks or
+-- trades with a hunter. Standing never decays.
+--
+-- Safety: esc_dram_restrictor.ltx sets esc_dram_pass_fire (the hunters turn hostile) when the actor stands in the camp
+-- without esc_dram_pass_on, so the pass never expires while the actor is near a hunter; expire() re-arms itself.
+--
+-- Console: fl sivol_dram_pass.status()           - standing, rank, pass state, next pass lengths
+--          fl sivol_dram_pass.expire()           - run the expiry now (cleared unless a hunter is near)
+--          fl sivol_dram_pass.debug_standing(n)  - set the standing points (and reset today's gain)
+
+local TIMER_NAME     = "esc_dram_pass_timer"
+local KEY_STANDING   = "nlc_vars.hunter_standing"
+local KEY_DAY        = "nlc_vars.hunter_standing_day"
+local KEY_TODAY      = "nlc_vars.hunter_standing_today"
+local KEY_FROZEN     = "nlc_vars.hunter_pass_frozen"   -- game minutes kept while a talk with a hunter is open
+local POOL_KEY       = "ammo_den_buck"                 -- Dan's daily buckshot pool (sak.lysyi_art_new refills it)
+
+local MIN_PER_POINT  = 30    -- game minutes of pass per point
+local MIN_PASS       = 60    -- floor, game minutes
+local MAX_PASS       = 360   -- cap, game minutes
+local RECHECK_MIN    = 10    -- game minutes between expiry retries while the actor is at the camp
+local CAMP_RADIUS    = 80    -- m from any living esc_dram hunter (the restrictor size is not known from the repo)
+local FREEZE_MIN     = 43200 -- a frozen timer is re-armed this far away (30 game days) instead of being stopped
+local DAILY_CAP      = 4     -- standing points a day can add
+
+local RANK_AT        = { 0, 5, 15, 30 }            -- standing needed: 1 Stranger, 2 Known, 3 Regular, 4 Trusted
+local RANK_MULT      = { 1.0, 1.15, 1.3, 1.5 }
+
+local SHELL_SECT     = "ammo_12x70_buck"
+local SHELL_BASE     = 5     -- shells = ( SHELL_BASE + SHELL_PER_POINT x points ) x inflation x rank multiplier
+local SHELL_PER_POINT = 5
+local INFL_PER_DAY   = 0.01  -- inflation = clamp( 1 - 0.01 x day, 0.2, 1 ): players finish around day 50-80
+local INFL_MIN       = 0.2
+
+-- points per part (docs/HUNTER_PASS_DESIGN.md 3)
+local PART_POINTS = {
+	mutant_dog_tail          = 1, mutant_boar_leg        = 1, mutant_face_tushkano   = 1, mutant_zombie_hand     = 1,
+	mutant_tail_cat          = 2, mutant_flesh_eye       = 2, mutant_psevdodog_tail  = 2,
+	mutant_snork_leg         = 3, mutant_krovosos_jaw    = 3, mutant_burer_hand      = 3,
+	mutant_flesh_shkura      = 4,
+	mutant_psevdogigant_hand = 5, mutant_hand_kontroler  = 5, mutant_chimera_kogot   = 5, mutant_poltergeist_glas = 5,
+}
+-- parts that get their own reaction line
+local PART_KIND = {
+	mutant_dog_tail = "pair", mutant_boar_leg = "pair", mutant_face_tushkano = "tush",
+	mutant_psevdogigant_hand = "giant", mutant_hand_kontroler = "ctrl",
+	mutant_chimera_kogot = "claw", mutant_poltergeist_glas = "polt",
+}
+
+local pending                -- last handover: { who = "dan" | "zg", section = part or nil, points = n }
+local hunter_talk = false    -- a talk with a hunter is open
+
+local function clamp( v, lo, hi ) return math.min( math.max( v, lo ), hi ) end
+local function round( v ) return math.floor( v + 0.5 ) end
+local function tr( id ) return game.translate_string( id ) end
+
+local function rank_of( standing )
+	local r = 1
+	for i = 2, 4 do
+		if standing >= RANK_AT[i] then r = i end
+	end
+	return r
+end
+
+local function pass_minutes( points, rank )
+	return clamp( round( MIN_PER_POINT * points * RANK_MULT[rank] ), MIN_PASS, MAX_PASS )
+end
+
+local function inflation( day )
+	return clamp( 1 - INFL_PER_DAY * day, INFL_MIN, 1 )
+end
+
+local function say( text )
+	if db.actor and text and text ~= "" then
+		db.actor:give_talk_message( text, "ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0 ), "simple_answer_item" )
+	end
+end
+
+local function time_phrase( minutes )
+	local id
+	if minutes < 75 then id = "hunter_pass_time_1"
+	elseif minutes < 105 then id = "hunter_pass_time_2"
+	elseif minutes < 135 then id = "hunter_pass_time_3"
+	elseif minutes < 165 then id = "hunter_pass_time_4"
+	elseif minutes < 195 then id = "hunter_pass_time_5"
+	elseif minutes < 255 then id = "hunter_pass_time_6"
+	elseif minutes < 315 then id = "hunter_pass_time_7"
+	else id = "hunter_pass_time_8" end
+	return string.format( "%%c[255, 238, 153, 26]%s%%c[default]", tr( id ) )
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- timer
+------------------------------------------------------------------------------------------------------------------
+local function arm( minutes )
+	timers.start_timer( TIMER_NAME, 0, 0, minutes, "sivol_dram_pass.expire()" )
+end
+
+local function timer_left()
+	local info = timers.get_timer_info( TIMER_NAME )
+	if info and info.action and info.action ~= "" then return info.time_left end   -- a stopped timer has an empty action
+	return nil
+end
+
+-- Freeze = keep the same timer row alive but push it far out, and remember the minutes. timers.stop_timer is NOT used:
+-- it leaves a dead row (empty param) that start_timer does not replace and get_timer_info may return instead of the
+-- live one, which made ensure() and the next freeze read "no timer".
+local function freeze( minutes )
+	set_value( KEY_FROZEN, minutes )
+	arm( FREEZE_MIN )
+end
+
+local function arm_or_freeze( minutes )
+	if hunter_talk then
+		freeze( minutes )   -- the handover happens inside the talk: start the clock when it closes
+	else
+		arm( minutes )
+	end
+end
+
+local function is_hunter( npc )
+	local gulag = xr_gulag.get_gulag( "esc_dram" )
+	return gulag ~= nil and gulag.Object ~= nil and gulag.Object[ npc:id() ] ~= nil
+end
+
+local function hunter_near( actor )
+	if level.name() ~= "l01_escape" then return false end
+	local gulag = xr_gulag.get_gulag( "esc_dram" )
+	if not gulag or not gulag.Object then return false end
+	local apos = actor:position()
+	for id, v in pairs( gulag.Object ) do
+		local obj = ( type( v ) == "userdata" and v ) or level.object_by_id( id )
+		if obj and obj:alive() and obj:position():distance_to( apos ) < CAMP_RADIUS then
+			return true
+		end
+	end
+	return false
+end
+
+local function drop_stale_talk()
+	if hunter_talk and db.actor and not db.actor:is_talking() then hunter_talk = false end
+end
+
+local function resume()
+	hunter_talk = false
+	local minutes = get_value( KEY_FROZEN, 0 )
+	if minutes > 0 then
+		set_value( KEY_FROZEN, 0 )
+		arm( minutes )
+	end
+end
+
+function on_talk_open()
+	local npc = level:get_second_talker()
+	if not ( npc and is_hunter( npc ) ) then return end
+	hunter_talk = true
+	if get_value( KEY_FROZEN, 0 ) == 0 then
+		local left = timer_left()
+		if left and left > 0 then freeze( math.max( 1, math.ceil( left ) ) ) end
+	end
+end
+
+function on_talk_hide()
+	if hunter_talk then resume() end
+end
+
+function on_trade_hide()
+	if hunter_talk and db.actor and not db.actor:is_talking() then resume() end
+end
+
+function attach( sm )
+	sm:subscribe( { signal = "on_talk_open", fun = this.on_talk_open } )
+	sm:subscribe( { signal = "on_talk_hide", fun = this.on_talk_hide } )
+	sm:subscribe( { signal = "on_trade_hide", fun = this.on_trade_hide } )
+end
+
+-- called on every level load and save load (sak.some_updates): a pass from an older save has no timer, give it one;
+-- a frozen value left by a game quit inside a talk is resumed
+function ensure()
+	drop_stale_talk()
+	if hunter_talk then return end
+	if get_value( KEY_FROZEN, 0 ) > 0 then
+		resume()
+	elseif has_alife_info( "esc_dram_pass_on" ) and not timer_left() then
+		arm( MIN_PASS )
+	end
+end
+
+function expire()
+	local actor = db.actor
+	if not actor or not actor:has_info( "esc_dram_pass_on" ) then return end
+	drop_stale_talk()
+	if hunter_talk or hunter_near( actor ) then
+		arm( RECHECK_MIN )
+		return
+	end
+	actor:disable_info_portion( "esc_dram_pass_on" )
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- dialog hooks: what was handed over, and which reaction line fits
+------------------------------------------------------------------------------------------------------------------
+function set_part( who, section )
+	pending = { who = who, section = section, points = PART_POINTS[ section ] or 1 }
+end
+
+function set_money( amount )
+	pending = { who = "zg", points = ( amount >= 5000 ) and 2 or 1 }
+end
+
+local function dan_kind()
+	if not pending or pending.who ~= "dan" then return "any" end
+	local k = PART_KIND[ pending.section ]
+	if k then return k end
+	if pending.points >= 1 and pending.points <= 4 then return "p" .. pending.points end
+	return "any"
+end
+
+local function zg_kind()
+	if not pending or pending.who ~= "zg" then return "any" end
+	if pending.section == "mutant_chimera_kogot" then return "claw" end
+	if pending.points >= 5 then return "high" end
+	if pending.points >= 2 then return "mid" end
+	return "any"
+end
+
+-- preconditions of the reaction phrases: exactly one kind is true at a time (the dialog asserts if none is)
+function dan_react( kind ) return dan_kind() == kind end
+function zg_react( kind ) return zg_kind() == kind end
+
+------------------------------------------------------------------------------------------------------------------
+-- Dan's buckshot
+------------------------------------------------------------------------------------------------------------------
+local function give_shells( n )
+	local actor = db.actor
+	local box = vergas_lib.get_box_size( SHELL_SECT ) or 10
+	local boxes = math.floor( n / box )
+	local rest = n - boxes * box
+	for i = 1, boxes do
+		g_sim:create( SHELL_SECT, actor:position(), actor:level_vertex_id(), actor:game_vertex_id(), actor:id() )
+	end
+	if rest > 0 then
+		g_sim:create_ammo( SHELL_SECT, actor:position(), actor:level_vertex_id(), actor:game_vertex_id(), actor:id(), rest )
+	end
+	sak.relocate_item( "in", SHELL_SECT, n, true )
+end
+
+local function dan_shells( points, rank, day )
+	if has_alife_info( "info_green_bad_reputation" ) then return end   -- the no-ammo phrase 20 already told him so
+	local pool = get_value( POOL_KEY, 0 )
+	if pool <= 0 then
+		say( tr( "hunter_pass_dan_ammo_empty" ) )
+		return
+	end
+	local infl = inflation( day )
+	local n = math.max( 1, round( ( SHELL_BASE + SHELL_PER_POINT * points ) * infl * RANK_MULT[ rank ] ) )
+	n = math.min( n, pool )
+	set_value( POOL_KEY, pool - n )
+	give_shells( n )
+	local id = ( infl >= 0.75 ) and "hunter_pass_dan_ammo_1" or ( ( infl >= 0.40 ) and "hunter_pass_dan_ammo_2" or "hunter_pass_dan_ammo_3" )
+	local text = string.format( tr( id ), n )
+	if rank >= 3 and infl < 0.75 then text = text .. " " .. tr( "hunter_pass_dan_ammo_bonus" ) end
+	say( text )
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- the info portion action: runs on every payment
+------------------------------------------------------------------------------------------------------------------
+function start()
+	local p = pending
+	pending = nil
+	local who = ( p and p.who ) or "dan"
+	local points = ( p and p.points ) or 1
+	local day = timers.Get_Game_Days()
+
+	local standing = get_value( KEY_STANDING, 0 )
+	local rank_before = rank_of( standing )
+	if get_value( KEY_DAY, -1 ) ~= day then
+		set_value( KEY_DAY, day )
+		set_value( KEY_TODAY, 0 )
+	end
+	local today = get_value( KEY_TODAY, 0 )
+	local gain = math.min( points, math.max( 0, DAILY_CAP - today ) )
+	standing = standing + gain
+	set_value( KEY_STANDING, standing )
+	set_value( KEY_TODAY, today + gain )
+	local rank = rank_of( standing )
+
+	local minutes = pass_minutes( points, rank )
+	arm_or_freeze( minutes )
+
+	say( string.format( tr( "hunter_pass_" .. who .. "_time_" .. rank ), time_phrase( minutes ) ) )
+	if who == "dan" and p and p.section then
+		dan_shells( points, rank, day )
+	end
+	if rank > rank_before then
+		say( tr( "hunter_pass_" .. who .. "_rankup_" .. rank ) )
+	end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- console helpers
+------------------------------------------------------------------------------------------------------------------
+function status()
+	local standing = get_value( KEY_STANDING, 0 )
+	local rank = rank_of( standing )
+	local left = timer_left()
+	local frozen = get_value( KEY_FROZEN, 0 )
+	wprintf( "[sivol_dram_pass] pass_on=%s standing=%d rank=%d (x%.2f) today=%d/%d timer=%s frozen=%d (min kept while talking) day=%d infl=%.2f",
+		tostring( has_alife_info( "esc_dram_pass_on" ) ), standing, rank, RANK_MULT[ rank ], get_value( KEY_TODAY, 0 ), DAILY_CAP,
+		left and string.format( "%.0f game min left", left ) or "none", frozen, timers.Get_Game_Days(), inflation( timers.Get_Game_Days() ) )
+	wprintf( "[sivol_dram_pass] pass minutes for 1..5 points: %d %d %d %d %d", pass_minutes( 1, rank ), pass_minutes( 2, rank ),
+		pass_minutes( 3, rank ), pass_minutes( 4, rank ), pass_minutes( 5, rank ) )
+end
+
+function debug_standing( n )
+	set_value( KEY_STANDING, n or 0 )
+	set_value( KEY_TODAY, 0 )
+	status()
+end

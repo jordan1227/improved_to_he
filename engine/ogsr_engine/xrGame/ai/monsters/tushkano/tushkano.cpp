@@ -8,6 +8,8 @@
 CTushkano::CTushkano()
 {
     StateMan = xr_new<CStateManagerTushkano>(this);
+    // NLC: added before control().load() so the jump_* keys are read (docs/TUSHKANO_JUMP_DESIGN.md)
+    com_man().add_ability(ControlCom::eControlJump);
 
     CControlled::init_external(this);
 }
@@ -24,6 +26,12 @@ void CTushkano::Load(LPCSTR section)
     anim().accel_load(section);
     anim().accel_chain_add(eAnimWalkFwd, eAnimRun);
     // anim().accel_chain_add		(eAnimWalkDamaged,	eAnimRunDamaged);
+
+    // NLC hop: glide clip only (no prepare, no landing clip; the landing ends the jump), docs/TUSHKANO_JUMP_DESIGN.md
+    com_man().load_jump_data(0, 0, "stand_run_attack_0", 0, u32(-1), u32(-1), 0);
+    // not in attack_params: an attack entry would fire the generic melee check (eAnimationHit) in the middle of the glide
+    m_nlc_jump_hit_power = READ_IF_EXISTS(pSettings, r_float, section, "nlc_jump_hit_power", 0.08f);
+    m_nlc_jump_impulse = READ_IF_EXISTS(pSettings, r_float, section, "nlc_jump_impulse", 30.f);
 
     SVelocityParam& velocity_none = move().get_velocity(MonsterMovement::eVelocityParameterIdle);
     SVelocityParam& velocity_turn = move().get_velocity(MonsterMovement::eVelocityParameterStand);
@@ -74,6 +82,41 @@ void CTushkano::Load(LPCSTR section)
 #endif
 
     PostLoad(section);
+}
+
+void CTushkano::HitEntityInJump(const CEntity* pEntity)
+{
+    Fvector dir;
+    dir.set(0.f, 0.3f, 0.7f); // as the bite entries of attack_params
+    HitEntity(pEntity, m_nlc_jump_hit_power, m_nlc_jump_impulse, dir);
+    Msg("~ [tushkano_hop] [%s]: hop hit", cName().c_str());
+}
+
+// NLC: an attacking tushkano hops at its enemy when the enemy is 1.2-3.5 m away (jump_* keys); jump_delay is the cooldown
+void CTushkano::nlc_try_jump()
+{
+    const u32 now = Device.dwTimeGlobal;
+    if (now < m_nlc_next_jump_check)
+        return;
+    m_nlc_next_jump_check = now + 250;
+
+    const CEntityAlive* enemy = EnemyMan.get_enemy();
+    if (!enemy || !enemy->g_Alive() || !EnemyMan.see_enemy_now())
+        return;
+
+    m_nlc_allow_hop = true;
+    const bool hopped = com_man().jump_if_possible(enemy->Position(), const_cast<CEntityAlive*>(enemy), false, true, true);
+    m_nlc_allow_hop = false;
+
+    if (hopped)
+        Msg("~ [tushkano_hop] [%s]: hop at %.2f m", cName().c_str(), enemy->Position().distance_to(Position()));
+}
+
+bool CTushkano::check_start_conditions(ControlCom::EControlType type)
+{
+    if (type == ControlCom::eControlJump)
+        return m_nlc_allow_hop && inherited::check_start_conditions(type);
+    return inherited::check_start_conditions(type);
 }
 
 void CTushkano::CheckSpecParams(u32 spec_params)

@@ -83,7 +83,9 @@ void CStateManagerDog::execute()
             case eStrong: state_id = eStatePanic; break;
             case eWeak: state_id = eStateAttack; break;
             }
-            if (state_id == eStatePanic && squad->squad_alife_count() > 2)
+            // NLC: a panic forced by a script (bind_monster sets threshold 1 for the Puzyrok artifact) holds in a pack too;
+            // every config threshold is <= 0.2, so only the script reaches 0.999
+            if (state_id == eStatePanic && squad->squad_alife_count() > 2 && object->panic_threshold() < 0.999f)
             {
                 state_id = eStateAttack;
             }
