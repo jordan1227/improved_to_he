@@ -7,6 +7,7 @@ of the tag in this repository.
 
 ## nlc-3.612.19 (2026-12-08)
 
+- RPC rebuild: Discord Rich Presence sends `HE OGSR` as the application name. Exe SHA-256 `CB77E97A9CC4E33D6029082194EA34D037F0A2EED22EDAEB65F0ECE35ABF8172`. Archived with its PDB in `nlc_tools/builds/20261208_191200_cb77e97a`.
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
 - **exe SHA-256:** `66093C4FFBD86A0C4446C9027D6D20DE3EFCE6F629478B766D4FABD82D7C49B6` (archived with its PDB in `nlc_tools/builds/20261208_154024_66093c4f`).
 - **Status:** experimental. Built on `nlc-3.612.18` (tushkano weave accepted in game).

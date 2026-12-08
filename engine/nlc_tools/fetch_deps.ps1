@@ -54,4 +54,15 @@ foreach ($p in $pins) {
     if ($LASTEXITCODE -ne 0) { throw "checkout failed: $($p[0])" }
     Write-Host "fetch  $($p[0]) $($sha.Substring(0,9))"
 }
+$discordDir = Join-Path $src 'DiscordRPC\DiscordRPC'
+$discordPatch = Join-Path $PSScriptRoot 'discord_rpc_name.patch'
+$patchCheck = & {
+    $ErrorActionPreference = 'Continue'
+    git -C $discordDir apply --reverse --check --quiet $discordPatch 2>$null
+    $LASTEXITCODE
+}
+if ($patchCheck -ne 0) {
+    git -C $discordDir apply $discordPatch
+    if ($LASTEXITCODE -ne 0) { throw 'Discord RPC name patch failed' }
+}
 Write-Host 'Dependencies are at the pinned commits.'

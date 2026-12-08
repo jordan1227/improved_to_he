@@ -35,6 +35,7 @@ void DiscordRPC::Update(const char* level_name_translated, const char* level_nam
 {
 #ifndef DISABLE_DISCORD
     DiscordRichPresence presenseInfo{};
+    presenseInfo.name = "HE OGSR";
 
     presenseInfo.startTimestamp = start_time; //время с момента запуска
 
