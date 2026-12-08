@@ -12,6 +12,30 @@ using System.Windows.Forms;
 
 namespace NlcLauncher
 {
+    static class UiText
+    {
+        static readonly bool Russian = HasRussianLayout();
+
+        static bool HasRussianLayout()
+        {
+            foreach (InputLanguage language in InputLanguage.InstalledInputLanguages)
+                if (IsRussianLayout(language.Handle)) return true;
+            return false;
+        }
+
+        static bool IsRussianLayout(IntPtr layout)
+        {
+            const int PrimaryLanguageMask = 0x03ff;
+            const int RussianLanguageId = 0x19;
+            return (layout.ToInt64() & PrimaryLanguageMask) == RussianLanguageId;
+        }
+
+        public static string Get(string russian, string english)
+        {
+            return Russian ? russian : english;
+        }
+    }
+
     static class Cfg
     {
         public static string GameRoot;
@@ -55,22 +79,27 @@ namespace NlcLauncher
         static readonly List<System.Text.RegularExpressions.Regex> ExcludeMasks =
             new List<System.Text.RegularExpressions.Regex>();
 
-        const string ExcludeTemplate =
-            "# Исключения апдейтера: файлы и папки, которые он не скачивает, не заменяет и не удаляет.\r\n" +
-            "# Один путь на строку: от папки gamedata (config\\weapons) или от корня игры (gamedata\\config\\weapons).\r\n" +
-            "# Строки, начинающиеся с # или ;, не читаются.\r\n" +
+        static readonly string ExcludeTemplate =
+            UiText.Get("# Исключения апдейтера: файлы и папки, которые он не скачивает, не заменяет и не удаляет.\r\n",
+                "# Updater exclusions: files and folders it will not download, replace, or delete.\r\n") +
+            UiText.Get("# Один путь на строку: от папки gamedata (config\\weapons) или от корня игры (gamedata\\config\\weapons).\r\n",
+                "# One path per line, relative to gamedata (config\\weapons) or the game root (gamedata\\config\\weapons).\r\n") +
+            UiText.Get("# Строки, начинающиеся с # или ;, не читаются.\r\n", "# Lines starting with # or ; are ignored.\r\n") +
             "#\r\n" +
-            "# Вся папка со всем содержимым:\r\n" +
+            UiText.Get("# Вся папка со всем содержимым:\r\n", "# An entire folder and its contents:\r\n") +
             "# gamedata\\config\\weapons\r\n" +
             "#\r\n" +
-            "# Один файл:\r\n" +
+            UiText.Get("# Один файл:\r\n", "# A single file:\r\n") +
             "# gamedata\\config\\system.ltx\r\n" +
             "#\r\n" +
-            "# Маска: * - любые символы (в том числе во вложенных папках), ? - один символ:\r\n" +
+            UiText.Get("# Маска: * - любые символы (в том числе во вложенных папках), ? - один символ:\r\n",
+                "# Wildcards: * matches any characters, including subfolders; ? matches one character:\r\n") +
             "# gamedata\\textures\\act\\*.dds\r\n" +
             "#\r\n" +
-            "# Исключённые файлы остаются такими, какие лежат у вас; обновления сборки до них не дойдут.\r\n" +
-            "# Чтобы снова получать обновления файла, удалите или закомментируйте его строку.\r\n";
+            UiText.Get("# Исключённые файлы остаются такими, какие лежат у вас; обновления сборки до них не дойдут.\r\n",
+                "# Excluded files stay as they are on disk and do not receive updates.\r\n") +
+            UiText.Get("# Чтобы снова получать обновления файла, удалите или закомментируйте его строку.\r\n",
+                "# To resume updates for an excluded file, delete or comment out its line.\r\n");
 
         public static void LoadExcludes()
         {
@@ -431,9 +460,9 @@ namespace NlcLauncher
 
         public static string Mb(long bytes)
         {
-            if (bytes >= 1048576L * 1024) return (bytes / 1073741824.0).ToString("0.00", CultureInfo.InvariantCulture) + " ГБ";
-            if (bytes >= 1048576L) return (bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " МБ";
-            return (bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " КБ";
+            if (bytes >= 1048576L * 1024) return (bytes / 1073741824.0).ToString("0.00", CultureInfo.InvariantCulture) + UiText.Get(" ГБ", " GB");
+            if (bytes >= 1048576L) return (bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + UiText.Get(" МБ", " MB");
+            return (bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + UiText.Get(" КБ", " KB");
         }
 
         public static void Unprotect(string file)
@@ -577,9 +606,9 @@ namespace NlcLauncher
         public MainForm()
         {
 #if NLC_PROTECTED_ASSETS
-            Text = "Апдейтер — без meshes/weapons и levels";
+            Text = UiText.Get("Апдейтер — без meshes/weapons и levels", "Updater - excluding meshes/weapons and levels");
 #else
-            Text = "Апдейтер";
+            Text = UiText.Get("Апдейтер", "Updater");
 #endif
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(620, 440);
@@ -587,7 +616,7 @@ namespace NlcLauncher
             Font = new Font("Segoe UI", 9f);
 
             lblStatus = new Label();
-            lblStatus.Text = "Запуск...";
+            lblStatus.Text = UiText.Get("Запуск...", "Starting...");
             lblStatus.SetBounds(12, 12, 596, 20);
             lblStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
@@ -611,8 +640,9 @@ namespace NlcLauncher
             log.Dock = DockStyle.Fill;
 
             var hint = new Label();
-            hint.Text = "Снятая галочка добавляет файл в исключения — апдейтер больше не будет его трогать. "
-                + "Папки и маски — кнопка «Исключения…».";
+            hint.Text = UiText.Get("Снятая галочка добавляет файл в исключения — апдейтер больше не будет его трогать. ",
+                "Uncheck a file to exclude it from updates. ")
+                + UiText.Get("Папки и маски — кнопка «Исключения…».", "Use Exclusions... for folders and wildcards.");
             hint.ForeColor = SystemColors.GrayText;
             hint.Dock = DockStyle.Top;
             hint.Height = 36;
@@ -636,14 +666,14 @@ namespace NlcLauncher
             split.Panel2Collapsed = true;
 
             btnExclude = new Button();
-            btnExclude.Text = "Исключения…";
+            btnExclude.Text = UiText.Get("Исключения…", "Exclusions...");
             btnExclude.SetBounds(12, 402, 110, 26);
             btnExclude.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             btnExclude.Enabled = false;
             btnExclude.Click += delegate { EditExcludes(); };
 
             btnUpdate = new Button();
-            btnUpdate.Text = "Обновить";
+            btnUpdate.Text = UiText.Get("Обновить", "Update");
             btnUpdate.SetBounds(348, 402, 80, 26);
             btnUpdate.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             btnUpdate.Enabled = false;
@@ -661,14 +691,14 @@ namespace NlcLauncher
             };
 
             btnPlay = new Button();
-            btnPlay.Text = "Играть";
+            btnPlay.Text = UiText.Get("Играть", "Play");
             btnPlay.SetBounds(438, 402, 80, 26);
             btnPlay.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             btnPlay.Enabled = false;
             btnPlay.Click += delegate { LaunchAndExit(); };
 
             btnCancel = new Button();
-            btnCancel.Text = "Отмена";
+            btnCancel.Text = UiText.Get("Отмена", "Cancel");
             btnCancel.SetBounds(528, 402, 80, 26);
             btnCancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             btnCancel.Click += delegate
@@ -677,7 +707,7 @@ namespace NlcLauncher
                 cancelRequested = true;
                 btnCancel.Enabled = false;
                 answered.Set();
-                Say("Отмена...");
+                Say(UiText.Get("Отмена...", "Cancelling..."));
             };
 
             Controls.AddRange(new Control[] { lblStatus, lblDetail, bar, split,
@@ -692,7 +722,7 @@ namespace NlcLauncher
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
             }
-            Say("Исключения сохранены: правил — " + Cfg.ExcludeRules.Count + ".");
+            Say(UiText.Get("Исключения сохранены: правил — ", "Exclusions saved. Rules: ") + Cfg.ExcludeRules.Count + ".");
             if (!picking) return;
             btnUpdate.Enabled = false;
             btnPlay.Enabled = false;
@@ -762,7 +792,7 @@ namespace NlcLauncher
                 btnUpdate.Enabled = false;
                 btnPlay.Enabled = File.Exists(Util.Local(Cfg.GameExe));
                 if (btnPlay.Enabled) btnPlay.Focus();
-                btnCancel.Text = "Выход";
+                btnCancel.Text = UiText.Get("Выход", "Exit");
                 btnExclude.Enabled = true;
                 btnCancel.Enabled = true;
                 cancelRequested = true;
@@ -810,16 +840,16 @@ namespace NlcLauncher
                 string exe = Util.Local(Cfg.GameExe);
                 if (!File.Exists(exe))
                 {
-                    Say("Не найден " + Cfg.GameExe + ".");
-                    Say("Лаунчер должен лежать в корне игры, рядом с папкой bin_x64.");
-                    Say("Текущая папка: " + Cfg.GameRoot);
-                    OfferPlay("Не найден " + Cfg.GameExe);
+                    Say(UiText.Get("Не найден ", "Missing file: ") + Cfg.GameExe + ".");
+                    Say(UiText.Get("Лаунчер должен лежать в корне игры, рядом с папкой bin_x64.", "Place the updater in the game folder, next to bin_x64."));
+                    Say(UiText.Get("Текущая папка: ", "Current folder: ") + Cfg.GameRoot);
+                    OfferPlay(UiText.Get("Не найден ", "Missing file: ") + Cfg.GameExe);
                     return;
                 }
 
                 if (Cfg.NoUpdate)
                 {
-                    Say("Проверка обновлений отключена (-noupdate).");
+                    Say(UiText.Get("Проверка обновлений отключена (-noupdate).", "Update checks are disabled (-noupdate)."));
                     LaunchAndExit();
                     return;
                 }
@@ -828,18 +858,20 @@ namespace NlcLauncher
                 // ahead of the repository, and syncing it to the manifest destroys work.
                 if (!Cfg.DevOk && Directory.Exists(Path.Combine(Cfg.GameRoot, @"to_git\.git")))
                 {
-                    Say("Рядом лежит рабочая копия to_git — это папка разработки, не сборка игрока.");
-                    Say("Обновление пропущено, чтобы не затереть несохранённые правки (-devok снимает запрет).");
-                    OfferPlay("Папка разработки — обновление пропущено");
+                    Say(UiText.Get("Рядом лежит рабочая копия to_git — это папка разработки, не сборка игрока.",
+                        "A to_git checkout is present. This folder is a development copy."));
+                    Say(UiText.Get("Обновление пропущено, чтобы не затереть несохранённые правки (-devok снимает запрет).",
+                        "Update skipped to preserve local edits. Use -devok to allow updates here."));
+                    OfferPlay(UiText.Get("Папка разработки — обновление пропущено", "Update skipped in development folder"));
                     return;
                 }
 
-                Status("Проверка обновлений...");
-                Say("Репозиторий: " + Cfg.Repo + " (" + Cfg.Ref + ")");
+                Status(UiText.Get("Проверка обновлений...", "Checking for updates..."));
+                Say(UiText.Get("Репозиторий: ", "Repository: ") + Cfg.Repo + " (" + Cfg.Ref + ")");
                 if (Cfg.ProtectedPrefixes.Length > 0)
-                    Say("Защищённые папки: "
+                    Say(UiText.Get("Защищённые папки: ", "Protected folders: ")
                         + string.Join(", ", Cfg.ProtectedPrefixes)
-                        + " — скачивание, замена и удаление отключены.");
+                        + UiText.Get(" — скачивание, замена и удаление отключены.", " - downloads, replacements, and deletions are disabled."));
 
                 Dictionary<string, Entry> manifest;
                 try
@@ -849,20 +881,21 @@ namespace NlcLauncher
                 }
                 catch (Exception ex)
                 {
-                    Say("Не удалось получить список файлов: " + ex.Message);
-                    Say("Похоже, нет сети. Игру можно запустить без обновления.");
-                    OfferPlay("Обновление недоступно");
+                    Say(UiText.Get("Не удалось получить список файлов: ", "Could not fetch the file list: ") + ex.Message);
+                    Say(UiText.Get("Похоже, нет сети. Игру можно запустить без обновления.",
+                        "The connection appears to be unavailable. You can play without updating."));
+                    OfferPlay(UiText.Get("Обновление недоступно", "Update unavailable"));
                     return;
                 }
 
                 if (manifest.Count == 0)
                 {
-                    Say("Манифест пуст или повреждён — обновление пропущено.");
-                    OfferPlay("Обновление недоступно");
+                    Say(UiText.Get("Манифест пуст или повреждён — обновление пропущено.", "The manifest is empty or invalid. Update skipped."));
+                    OfferPlay(UiText.Get("Обновление недоступно", "Update unavailable"));
                     return;
                 }
-                Say("Версия сборки: " + (Manifest.Version.Length > 0 ? Manifest.Version : "?")
-                    + ", файлов в сборке: " + manifest.Count);
+                Say(UiText.Get("Версия сборки: ", "Build version: ") + (Manifest.Version.Length > 0 ? Manifest.Version : "?")
+                    + UiText.Get(", файлов в сборке: ", ", files in build: ") + manifest.Count);
 
                 // Files an installed optional variant owns are left alone: the build
                 // ships the stock weapons, watch and hands, and putting those back is
@@ -871,8 +904,8 @@ namespace NlcLauncher
                 var variants = Util.InstalledVariants();
                 string variant = variants.Count > 0 ? string.Join(", ", variants.ToArray()) : null;
                 if (variant != null && Cfg.NoKeep)
-                    Say("-nokeep: файлы вариантов " + variant
-                        + " будут заменены версиями из сборки.");
+                    Say(UiText.Get("-nokeep: файлы вариантов ", "-nokeep: files for variants ") + variant
+                        + UiText.Get(" будут заменены версиями из сборки.", " will be replaced with files from the build."));
                 else
                     foreach (string name in variants)
                     {
@@ -880,7 +913,8 @@ namespace NlcLauncher
                         if (Manifest.Keep.TryGetValue(name, out owned))
                             foreach (string p in owned) keep.Add(p);
                         else
-                            Say("Вариант " + name + " не описан в манифесте — его файлы не защищены.");
+                            Say(UiText.Get("Вариант ", "Variant ") + name + UiText.Get(" не описан в манифесте — его файлы не защищены.",
+                                " is missing from the manifest. Its files are unprotected."));
                     }
 
                 var state = State.Load();
@@ -895,12 +929,14 @@ namespace NlcLauncher
                     Cfg.LoadExcludes();
                     if (Cfg.ExcludeRules.Count > 0)
                     {
-                        Say("Исключения (" + Cfg.ExcludeFile + "): "
+                        Say(UiText.Get("Исключения (", "Exclusions (") + Cfg.ExcludeFile + "): "
                             + string.Join(", ", Cfg.ExcludeRules.ToArray()));
                         var paths = new List<string>(manifest.Keys);
                         paths.AddRange(state.Keys);
                         foreach (string rule in Cfg.UnusedExcludes(paths))
-                            Say("Исключение \"" + rule + "\" не совпало ни с одним файлом сборки — проверьте путь (например config\\weapons или gamedata\\config\\weapons).");
+                            Say(UiText.Get("Исключение \"",
+                                "Exclusion \"") + rule + UiText.Get("\" не совпало ни с одним файлом сборки — проверьте путь (например config\\weapons или gamedata\\config\\weapons).",
+                                "\" matched no files in the build. Check the path, for example config\\weapons or gamedata\\config\\weapons."));
                     }
 
                     todo = new List<Entry>();
@@ -911,7 +947,7 @@ namespace NlcLauncher
                     int protectedStale = 0;
                     int excludedFiles = 0;
 
-                    Status("Сверка файлов...");
+                    Status(UiText.Get("Сверка файлов...", "Checking files..."));
                     Marquee(false);
                     int i = 0;
                     foreach (var kv in manifest)
@@ -997,22 +1033,22 @@ namespace NlcLauncher
 
                     Detail("");
                     if (excludedFiles > 0)
-                        Say("Исключения: " + excludedFiles + " файл(ов) сборки пропущено.");
+                        Say(UiText.Get("Исключения: ", "Exclusions: ") + excludedFiles + UiText.Get(" файл(ов) сборки пропущено.", " build file(s) skipped."));
                     if (protectedFiles > 0)
-                        Say("Защищённые папки: " + protectedFiles
-                            + " файл(ов) в манифесте пропущено.");
+                        Say(UiText.Get("Защищённые папки: ", "Protected folders: ") + protectedFiles
+                            + UiText.Get(" файл(ов) в манифесте пропущено.", " manifest file(s) skipped."));
                     if (protectedStale > 0)
-                        Say("Защищённые папки: " + protectedStale
-                            + " устаревших записей пропущено при очистке.");
+                        Say(UiText.Get("Защищённые папки: ", "Protected folders: ") + protectedStale
+                            + UiText.Get(" устаревших записей пропущено при очистке.", " obsolete entries skipped during cleanup."));
                     if (keep.Count > 0)
-                        Say("Установленные варианты: " + variant + " — " + kept
-                            + " файл(ов) пропущено (-nokeep снимает защиту).");
+                        Say(UiText.Get("Установленные варианты: ", "Installed variants: ") + variant + " — " + kept
+                            + UiText.Get(" файл(ов) пропущено (-nokeep снимает защиту).", " file(s) skipped. Use -nokeep to update them."));
                     if (todo.Count == 0 && removed.Count == 0 && shadows.Count == 0)
                     {
                         State.Save(state);
                         Progress(100);
-                        Status("Сборка актуальна — запуск игры");
-                        Say("Обновлений нет.");
+                        Status(UiText.Get("Сборка актуальна — запуск игры", "Build is up to date. Starting the game..."));
+                        Say(UiText.Get("Обновлений нет.", "No updates found."));
                         LaunchAndExit();
                         return;
                     }
@@ -1024,49 +1060,54 @@ namespace NlcLauncher
                     foreach (Entry e in todo)
                         if (e.LocalExists && !e.Ours) foreign.Add(e);
 
-                    Say("К загрузке: " + todo.Count + " файл(ов), " + Util.Mb(todoBytes)
-                        + (removed.Count > 0 ? "; удалить: " + removed.Count : ""));
+                    Say(UiText.Get("К загрузке: ", "To download: ") + todo.Count + UiText.Get(" файл(ов), ", " file(s), ") + Util.Mb(todoBytes)
+                        + (removed.Count > 0 ? UiText.Get("; удалить: ", "; to delete: ") + removed.Count : ""));
 
                     if (shadows.Count > 0)
                     {
-                        Say("Найдены лишние копии модулей сборки — X-Ray адресует скрипт по имени файла,");
-                        Say("поэтому такие копии подменяют собой настоящие модули и ломают игру:");
+                        Say(UiText.Get("Найдены лишние копии модулей сборки — X-Ray адресует скрипт по имени файла,",
+                            "Duplicate script modules found. X-Ray loads scripts by filename,"));
+                        Say(UiText.Get("поэтому такие копии подменяют собой настоящие модули и ломают игру:",
+                            "so these duplicates can override the original modules and break the game:"));
                         foreach (string p in shadows) Say("  " + p);
-                        Say("Они будут убраны в appdata\\updater\\backup.");
+                        Say(UiText.Get("Они будут убраны в appdata\\updater\\backup.", "They will be moved to appdata\\updater\\backup."));
                     }
 
                     if (foreign.Count > 0)
                     {
-                        Say("Из них " + foreign.Count + " файл(ов) в папке игры отличаются, и ставил их не апдейтер:");
+                        Say(UiText.Get("Из них ", "Of these, ") + foreign.Count + UiText.Get(" файл(ов) в папке игры отличаются, и ставил их не апдейтер:",
+                            " local file(s) differ and were installed outside the updater:"));
                         int shown = 0;
                         foreach (Entry e in foreign)
                         {
-                            if (shown++ == 15) { Say("  ... и ещё " + (foreign.Count - 15)); break; }
+                            if (shown++ == 15) { Say(UiText.Get("  ... и ещё ", "  ... and ") + (foreign.Count - 15)); break; }
                             Say("  " + e.Path);
                         }
-                        Say("Они будут заменены версиями из сборки. Копии сохранятся в appdata\\updater\\backup.");
+                        Say(UiText.Get("Они будут заменены версиями из сборки. Копии сохранятся в appdata\\updater\\backup.",
+                            "The updater will replace them and save backups in appdata\\updater\\backup."));
                     }
 
                     if (Cfg.AssumeYes) break;
 
                     var items = new List<PickItem>();
                     foreach (Entry e in todo)
-                        items.Add(new PickItem(e.Path, !e.LocalExists ? "новый"
-                            : e.Ours ? "обновление" : "ваш файл, будет заменён"));
-                    foreach (string p in removed) items.Add(new PickItem(p, "удаление"));
-                    foreach (string p in shadows) items.Add(new PickItem(p, "лишняя копия модуля, будет убрана"));
+                        items.Add(new PickItem(e.Path, !e.LocalExists ? UiText.Get("новый", "new")
+                            : e.Ours ? UiText.Get("обновление", "update") : UiText.Get("ваш файл, будет заменён", "your file, will be replaced")));
+                    foreach (string p in removed) items.Add(new PickItem(p, UiText.Get("удаление", "delete")));
+                    foreach (string p in shadows) items.Add(new PickItem(p, UiText.Get("лишняя копия модуля, будет убрана",
+                        "duplicate module, will be moved")));
 
-                    int answer = Choose(items, "Найдено обновлений: " + items.Count + " файл(ов), "
-                        + Util.Mb(todoBytes) + ". Снимите галочки с ненужного.");
+                    int answer = Choose(items, UiText.Get("Найдено обновлений: ", "Updates found: ") + items.Count + UiText.Get(" файл(ов), ", " file(s), ")
+                        + Util.Mb(todoBytes) + UiText.Get(". Снимите галочки с ненужного.", ". Uncheck any files you want to skip."));
                     if (answer == ChoiceRescan)
                     {
-                        Say("Исключения изменены — повторная сверка.");
+                        Say(UiText.Get("Исключения изменены — повторная сверка.", "Exclusions changed. Checking files again."));
                         continue;
                     }
                     if (answer != ChoiceUpdate)
                     {
-                        Say("Обновление отменено пользователем.");
-                        OfferPlay("Обновление отменено");
+                        Say(UiText.Get("Обновление отменено пользователем.", "Update cancelled by the user."));
+                        OfferPlay(UiText.Get("Обновление отменено", "Update cancelled"));
                         return;
                     }
 
@@ -1078,15 +1119,15 @@ namespace NlcLauncher
                         try
                         {
                             Cfg.SaveExcludes(rules);
-                            Say("В исключения добавлено: " + skipped.Count + " файл(ов).");
+                            Say(UiText.Get("В исключения добавлено: ", "Added to exclusions: ") + skipped.Count + UiText.Get(" файл(ов).", " file(s)."));
                             int shown = 0;
                             foreach (string p in skipped)
                             {
-                                if (shown++ == 15) { Say("  ... и ещё " + (skipped.Count - 15)); break; }
+                                if (shown++ == 15) { Say(UiText.Get("  ... и ещё ", "  ... and ") + (skipped.Count - 15)); break; }
                                 Say("  " + p);
                             }
                         }
-                        catch (Exception ex) { Say("не удалось сохранить исключения: " + ex.Message); }
+                        catch (Exception ex) { Say(UiText.Get("не удалось сохранить исключения: ", "Could not save exclusions: ") + ex.Message); }
                         var skip = new HashSet<string>(skipped, StringComparer.OrdinalIgnoreCase);
                         todo.RemoveAll(x => skip.Contains(x.Path));
                         removed.RemoveAll(skip.Contains);
@@ -1101,13 +1142,13 @@ namespace NlcLauncher
                 {
                     State.Save(state);
                     Progress(100);
-                    Status("Нечего обновлять — запуск игры");
-                    Say("Все файлы обновления сняты.");
+                    Status(UiText.Get("Нечего обновлять — запуск игры", "No files to update. Starting the game..."));
+                    Say(UiText.Get("Все файлы обновления сняты.", "All update files were unchecked."));
                     LaunchAndExit();
                     return;
                 }
 
-                Status("Загрузка обновления...");
+                Status(UiText.Get("Загрузка обновления...", "Downloading update..."));
                 string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
 
                 Directory.CreateDirectory(Cfg.TempDir);
@@ -1137,7 +1178,7 @@ namespace NlcLauncher
                             string sha = Util.Sha256(tmp);
                             if (!string.Equals(sha, e.Sha, StringComparison.OrdinalIgnoreCase))
                             {
-                                lastError = "контрольная сумма не совпала";
+                                lastError = UiText.Get("контрольная сумма не совпала", "checksum mismatch");
                                 Thread.Sleep(500 * attempt);
                                 continue;
                             }
@@ -1145,7 +1186,7 @@ namespace NlcLauncher
                             if (e.LocalExists && !e.Ours)
                             {
                                 try { Util.Backup(e.Path, stamp); }
-                                catch (Exception bex) { Say("не удалось сохранить копию " + e.Path + ": " + bex.Message); }
+                                catch (Exception bex) { Say(UiText.Get("не удалось сохранить копию ", "Could not back up ") + e.Path + ": " + bex.Message); }
                             }
                             Directory.CreateDirectory(Path.GetDirectoryName(local));
                             Util.Unprotect(local);
@@ -1164,7 +1205,7 @@ namespace NlcLauncher
                     }
                     done += e.Size;
                     Progress(todoBytes > 0 ? (int)(100L * done / todoBytes) : 100);
-                    if (!ok) Say("ОШИБКА: " + e.Path + " — " + lastError);
+                    if (!ok) Say(UiText.Get("ОШИБКА: ", "ERROR: ") + e.Path + " — " + lastError);
                     else
                     {
                         written++;
@@ -1181,9 +1222,9 @@ namespace NlcLauncher
                         Util.Unprotect(local);
                         File.Delete(local);
                         state.Remove(path);
-                        Say("удалён " + path);
+                        Say(UiText.Get("удалён ", "Deleted ") + path);
                     }
-                    catch (Exception ex) { Say("не удалось удалить " + path + ": " + ex.Message); }
+                    catch (Exception ex) { Say(UiText.Get("не удалось удалить ", "Could not delete ") + path + ": " + ex.Message); }
                 }
 
                 foreach (string path in shadows)
@@ -1195,9 +1236,9 @@ namespace NlcLauncher
                         Util.Unprotect(local);
                         File.Delete(local);
                         state.Remove(path);
-                        Say("убрана лишняя копия модуля: " + path);
+                        Say(UiText.Get("убрана лишняя копия модуля: ", "Moved duplicate module: ") + path);
                     }
-                    catch (Exception ex) { Say("не удалось убрать " + path + ": " + ex.Message); }
+                    catch (Exception ex) { Say(UiText.Get("не удалось убрать ", "Could not move ") + path + ": " + ex.Message); }
                 }
 
                 State.Save(state);
@@ -1206,40 +1247,40 @@ namespace NlcLauncher
 
                 string backupDir = Path.Combine(Cfg.BackupRoot, stamp);
                 if (Directory.Exists(backupDir))
-                    Say("Копии заменённых файлов: appdata\\updater\\backup\\" + stamp);
+                    Say(UiText.Get("Копии заменённых файлов: appdata\\updater\\backup\\", "Backups of replaced files: appdata\\updater\\backup\\") + stamp);
 
                 int failed = todo.Count - written;
                 Detail("");
                 if (failed > 0)
                 {
-                    Say("Не скачано файлов: " + failed + ". Запустите лаунчер ещё раз.");
-                    OfferPlay("Обновление завершилось с ошибками");
+                    Say(UiText.Get("Не скачано файлов: ", "Files that failed to download: ") + failed + UiText.Get(". Запустите лаунчер ещё раз.", ". Run the updater again."));
+                    OfferPlay(UiText.Get("Обновление завершилось с ошибками", "Update completed with errors"));
                     return;
                 }
 
                 Progress(100);
-                Status("Обновление установлено — запуск игры");
-                Say("Готово: обновлено " + written + " файл(ов).");
+                Status(UiText.Get("Обновление установлено — запуск игры", "Update installed. Starting the game..."));
+                Say(UiText.Get("Готово: обновлено ", "Done. Updated ") + written + UiText.Get(" файл(ов).", " file(s)."));
                 LaunchAndExit();
             }
             catch (Exception ex)
             {
-                Say("Сбой: " + ex.Message);
-                OfferPlay("Сбой обновления");
+                Say(UiText.Get("Сбой: ", "Error: ") + ex.Message);
+                OfferPlay(UiText.Get("Сбой обновления", "Update failed"));
             }
         }
 
         void Cancelled()
         {
-            Say("Обновление прервано.");
-            OfferPlay("Обновление прервано");
+            Say(UiText.Get("Обновление прервано.", "Update interrupted."));
+            OfferPlay(UiText.Get("Обновление прервано", "Update interrupted"));
         }
 
         void LaunchAndExit()
         {
             if (Cfg.NoLaunch)
             {
-                OfferPlay("Готово (запуск отключён)");
+                OfferPlay(UiText.Get("Готово (запуск отключён)", "Done (game launch disabled)"));
                 return;
             }
             try
@@ -1253,8 +1294,8 @@ namespace NlcLauncher
             }
             catch (Exception ex)
             {
-                Say("Не удалось запустить игру: " + ex.Message);
-                OfferPlay("Ошибка запуска");
+                Say(UiText.Get("Не удалось запустить игру: ", "Could not start the game: ") + ex.Message);
+                OfferPlay(UiText.Get("Ошибка запуска", "Launch failed"));
                 return;
             }
             Ui(delegate { Close(); });
@@ -1268,7 +1309,7 @@ namespace NlcLauncher
 
         public ExcludeForm()
         {
-            Text = "Исключения апдейтера";
+            Text = UiText.Get("Исключения апдейтера", "Updater exclusions");
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(560, 400);
             MinimumSize = new Size(480, 320);
@@ -1277,9 +1318,11 @@ namespace NlcLauncher
             MinimizeBox = false;
 
             var help = new Label();
-            help.Text = "Файлы и папки, которые апдейтер не скачивает, не заменяет и не удаляет. "
-                + "Путь — от папки gamedata (config\\weapons) или от корня игры; "
-                + "* — любые символы, ? — один символ.";
+            help.Text = UiText.Get("Файлы и папки, которые апдейтер не скачивает, не заменяет и не удаляет. ",
+                "Excluded files and folders will not be downloaded, replaced, or deleted. ")
+                + UiText.Get("Путь — от папки gamedata (config\\weapons) или от корня игры; ",
+                    "Paths are relative to gamedata (config\\weapons) or the game root. ")
+                + UiText.Get("* — любые символы, ? — один символ.", "* matches any characters; ? matches one character.");
             help.SetBounds(12, 10, 536, 36);
             help.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
@@ -1293,19 +1336,19 @@ namespace NlcLauncher
             foreach (string rule in Cfg.ExcludeRules) list.Items.Add(rule.Replace('/', '\\'));
 
             var btnDir = new Button();
-            btnDir.Text = "Папка…";
+            btnDir.Text = UiText.Get("Папка…", "Folder...");
             btnDir.SetBounds(442, 52, 106, 26);
             btnDir.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnDir.Click += delegate { AddFolder(); };
 
             var btnFiles = new Button();
-            btnFiles.Text = "Файлы…";
+            btnFiles.Text = UiText.Get("Файлы…", "Files...");
             btnFiles.SetBounds(442, 84, 106, 26);
             btnFiles.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnFiles.Click += delegate { AddFiles(); };
 
             var btnRemove = new Button();
-            btnRemove.Text = "Удалить";
+            btnRemove.Text = UiText.Get("Удалить", "Remove");
             btnRemove.SetBounds(442, 126, 106, 26);
             btnRemove.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnRemove.Click += delegate
@@ -1320,7 +1363,7 @@ namespace NlcLauncher
             input.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
 
             var btnAdd = new Button();
-            btnAdd.Text = "Добавить";
+            btnAdd.Text = UiText.Get("Добавить", "Add");
             btnAdd.SetBounds(442, 327, 106, 26);
             btnAdd.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             btnAdd.Click += delegate
@@ -1330,13 +1373,13 @@ namespace NlcLauncher
             };
 
             var btnOk = new Button();
-            btnOk.Text = "Сохранить";
+            btnOk.Text = UiText.Get("Сохранить", "Save");
             btnOk.SetBounds(352, 364, 96, 26);
             btnOk.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             btnOk.Click += delegate { Save(); };
 
             var btnCancel = new Button();
-            btnCancel.Text = "Отмена";
+            btnCancel.Text = UiText.Get("Отмена", "Cancel");
             btnCancel.DialogResult = DialogResult.Cancel;
             btnCancel.SetBounds(452, 364, 96, 26);
             btnCancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
@@ -1375,7 +1418,8 @@ namespace NlcLauncher
 
         void Outside()
         {
-            MessageBox.Show(this, "Можно выбрать только то, что лежит внутри папки игры:\r\n" + Cfg.GameRoot,
+            MessageBox.Show(this, UiText.Get("Можно выбрать только то, что лежит внутри папки игры:\r\n",
+                "Select files or folders inside the game folder:\r\n") + Cfg.GameRoot,
                 Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
@@ -1383,7 +1427,7 @@ namespace NlcLauncher
         {
             using (var dlg = new FolderBrowserDialog())
             {
-                dlg.Description = "Папка, которую апдейтер не будет трогать";
+                dlg.Description = UiText.Get("Папка, которую апдейтер не будет трогать", "Select a folder to exclude");
                 dlg.ShowNewFolderButton = false;
                 dlg.SelectedPath = StartDir();
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -1397,7 +1441,7 @@ namespace NlcLauncher
         {
             using (var dlg = new OpenFileDialog())
             {
-                dlg.Title = "Файлы, которые апдейтер не будет трогать";
+                dlg.Title = UiText.Get("Файлы, которые апдейтер не будет трогать", "Select files to exclude");
                 dlg.Multiselect = true;
                 dlg.CheckFileExists = true;
                 dlg.InitialDirectory = StartDir();
@@ -1418,7 +1462,7 @@ namespace NlcLauncher
             try { Cfg.SaveExcludes(rules); }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Не удалось сохранить " + Cfg.ExcludeFile + ": " + ex.Message,
+                MessageBox.Show(this, UiText.Get("Не удалось сохранить ", "Could not save ") + Cfg.ExcludeFile + ": " + ex.Message,
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
