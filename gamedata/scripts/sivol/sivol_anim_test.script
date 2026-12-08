@@ -1,0 +1,130 @@
+-- -*- mode: lua; coding: windows-1251-dos -*-
+-- sivol: monster clip debug view (docs/TUSHKANO_REDESIGN_DESIGN.md 3.7, engine nlc-3.612.9, E8). Diagnostic only.
+--
+-- Console (god mode on: the monster attacks between clips):
+--   fl sivol_anim_test.spawn("tushkano_normal", 6)          spawn a monster 6 m ahead of the actor
+--   fl sivol_anim_test.play("stand_run_attack_0", 3, 1.0)   nearest monster plays the clip 3 times at speed x1.0
+--   fl sivol_anim_test.wound(0.3)                           set the nearest monster's health to 0.3
+--   fl sivol_anim_test.clips()                              print the nearest monster's section and visual
+--   fl sivol_anim_test.freeze("idle")                       hold the nearest monster under script: "idle", "eat" or
+--                                                           "look_around" (the action clip loops); play() still works
+--   fl sivol_anim_test.release()                            give every frozen monster back to its AI
+-- The engine logs "[anim_test]" lines: the clip length and flags once, then the pelvis height per frame and the
+-- largest rise. An fx clip or a missing name logs "no cycle" and plays nothing.
+
+local SEARCH_RADIUS = 15
+
+local function say( fmt, ... )
+	log2( "[anim_test] " .. fmt, ... )
+end
+
+-- the nearest online monster within SEARCH_RADIUS of the actor
+local function nearest_monster()
+	local actor = db.actor
+	if not actor then return nil end
+	local apos = actor:position()
+	local best, best_d = nil, SEARCH_RADIUS
+	for id in pairs( db.storage ) do
+		local obj = level.object_by_id( id )
+		-- the visible-body legs (sivol_visible_body, sections actor_legs*) are a monster puppet at the actor's feet
+		if obj and obj:is_monster() and obj:alive() and not string.find( obj:section(), "^actor_legs" ) then
+			local d = obj:position():distance_to( apos )
+			if d < best_d then
+				best, best_d = obj, d
+			end
+		end
+	end
+	return best, best_d
+end
+
+function spawn( section, dist )
+	local actor = db.actor
+	if not actor then return end
+	dist = tonumber( dist ) or 6
+	local pos = actor:position():add( actor:direction():mul( dist ) )
+	local se = alife():create( section, pos, actor:level_vertex_id(), actor:game_vertex_id() )
+	say( "spawned %s (id %s) %.1f m ahead", tostring( section ), se and tostring( se.id ) or "?", dist )
+end
+
+function play( clip, loops, speed )
+	local obj, d = nearest_monster()
+	if not obj then
+		say( "no live monster within %d m", SEARCH_RADIUS )
+		return
+	end
+	local cm = obj:get_custom_monster()
+	if not cm or not cm.nlc_anim_test then
+		say( "engine has no nlc_anim_test (needs nlc-3.612.9)" )
+		return
+	end
+	local ok = cm:nlc_anim_test( tostring( clip ), tonumber( loops ) or 1, tonumber( speed ) or 1.0 )
+	say( "%s at %.1f m: %s %s", obj:name(), d, tostring( clip ), ok and "started" or "refused (see the engine line above)" )
+end
+
+function wound( h )
+	local obj = nearest_monster()
+	if not obj then
+		say( "no live monster within %d m", SEARCH_RADIUS )
+		return
+	end
+	h = tonumber( h ) or 0.3
+	obj.health = h - obj.health -- the setter adds (ChangeHealth)
+	say( "%s health now %.2f", obj:name(), obj.health )
+end
+
+local frozen = {} -- [id] = true
+
+local FREEZE_ANIM = {
+	idle = function() return anim.stand_idle end,
+	eat = function() return anim.eat end,
+	look_around = function() return anim.look_around end,
+}
+
+-- the sivol_hit_log freeze pattern: script capture plus one long animation action; the engine clip runner
+-- (play) uses the sequencer, which a script animation action does not block
+function freeze( mode )
+	local obj = nearest_monster()
+	if not obj then
+		say( "no live monster within %d m", SEARCH_RADIUS )
+		return
+	end
+	mode = FREEZE_ANIM[ mode ] and mode or "idle"
+	if obj:get_script() and not frozen[ obj:id() ] then
+		say( "%s is already under another script, left alone", obj:name() )
+		return
+	end
+	if not frozen[ obj:id() ] and not pcall( obj.script, obj, true, script_name() ) then
+		say( "could not capture %s", obj:name() )
+		return
+	end
+	frozen[ obj:id() ] = true
+	pcall( obj.reset_action_queue, obj ) -- a new mode replaces the old action
+	local ok = pcall( function()
+		action( obj, anim( FREEZE_ANIM[ mode ](), 0 ), cond( cond.time_end, 600000 ) )
+	end )
+	say( "%s frozen (%s)%s", obj:name(), mode, ok and "" or ", action failed: idle pose only" )
+end
+
+function release()
+	local n = 0
+	for id in pairs( frozen ) do
+		local obj = level.object_by_id( id )
+		if obj and obj:alive() then
+			pcall( obj.script, obj, false, script_name() )
+			n = n + 1
+		end
+	end
+	frozen = {}
+	say( "released %d monster(s)", n )
+end
+
+function clips()
+	local obj = nearest_monster()
+	if not obj then
+		say( "no live monster within %d m", SEARCH_RADIUS )
+		return
+	end
+	local sect = obj:section()
+	local visual = system_ini():line_exist( sect, "visual" ) and system_ini():r_string( sect, "visual" ) or "?"
+	say( "%s: section %s, visual %s (list its clips with docs/omf_motions.py)", obj:name(), sect, visual )
+end

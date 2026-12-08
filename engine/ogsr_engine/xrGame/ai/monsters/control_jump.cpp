@@ -538,7 +538,8 @@ void CControlJump::calculate_jump_time(Fvector const& target, bool const check_f
 {
     float ph_time = m_object->character_physics_support()->movement()->JumpMinVelTime(target);
     // выполнить прыжок в соответствии с делителем времени
-    float cur_factor = (check_force_factor && m_data.force_factor > 0) ? m_data.force_factor : m_jump_factor;
+    // NLC: a species may vary the factor per jump (the tushkano lunge height); the geometry check and the launch ask the same value
+    float cur_factor = (check_force_factor && m_data.force_factor > 0) ? m_data.force_factor : m_object->nlc_jump_factor(m_jump_factor);
 
     // NLC: a forced faster (flatter) jump keeps a minimum takeoff speed upward (nlc_jump_min_vy): too flat, the
     // character stays in ground contact on the first physics step, regains ground control and the jump dies in place
@@ -576,6 +577,15 @@ void CControlJump::on_event(ControlCom::EEventType type, ControlCom::IEventData*
             if (const u32 grace = m_object->nlc_jump_bounce_grace(); grace && time() < m_time_started + grace)
                 return;
             m_nlc_end_reason = "velocity bounce";
+            // NLC (docs/TUSHKANO_REDESIGN_DESIGN.md, E2): with a landing window, a jump aimed at the target's feet ends by
+            // bumping into its body before the window opens; that contact counts as the landing (one test, past the
+            // first quarter of the flight so a takeoff scrape does not)
+            if (m_object->nlc_jump_hit_min_rel() > 0.f && m_time_started && m_jump_time > EPS_L && relative_time() >= 0.25f)
+            {
+                m_nlc_hit_window_off = true;
+                hit_test();
+                m_nlc_hit_window_off = false;
+            }
             if (is_on_the_ground())
             {
                 m_velocity_bounced = true;
@@ -657,6 +667,10 @@ void CControlJump::hit_test()
         return;
     if (!m_data.target_object)
         return;
+    // NLC (docs/TUSHKANO_REDESIGN_DESIGN.md, E2): a species may hit only late in the flight (a landing window); the
+    // landing frame still tests once (update_frame calls hit_test before the landing check)
+    if (const float min_rel = m_object->nlc_jump_hit_min_rel(); min_rel > 0.f && !m_nlc_hit_window_off && (!m_time_started || (m_jump_time > EPS_L && relative_time() < min_rel)))
+        return;
 
     // Проверить на нанесение хита во время прыжка
     Fvector trace_from;
@@ -688,14 +702,19 @@ void CControlJump::hit_test()
         m_object->Direction().getHP(my_h, my_p);
         d.getHP(h, p);
 
-        float from = angle_normalize(my_h - PI_DIV_6);
-        float to = angle_normalize(my_h + PI_DIV_6);
+        // NLC (docs/TUSHKANO_REDESIGN_DESIGN.md 11, D2): the half angles may be widened per species (stock PI/6)
+        const float fov_h = m_object->nlc_jump_hit_yaw();
+        const float fov_p = m_object->nlc_jump_hit_pitch();
+        m_object->nlc_jump_hit_probe(d.magnitude(), angle_difference(h, my_h), angle_difference(p, my_p));
+
+        float from = angle_normalize(my_h - fov_h);
+        float to = angle_normalize(my_h + fov_h);
 
         if (!is_angle_between(h, from, to))
             m_object_hitted = false;
 
-        from = angle_normalize(my_p - PI_DIV_6);
-        to = angle_normalize(my_p + PI_DIV_6);
+        from = angle_normalize(my_p - fov_p);
+        to = angle_normalize(my_p + fov_p);
 
         if (!is_angle_between(p, from, to))
             m_object_hitted = false;

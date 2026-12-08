@@ -1791,7 +1791,11 @@ void CBaseMonster::nlc_siege_try_jump(const CEntityAlive* enemy)
         nlc_siege_perch_abandon();
         return;
     }
-    if (com_man().jump_if_possible(target, const_cast<CEntityAlive*>(enemy), true, true, true))
+    // NLC: a species whose jump gate is closed (the tushkano's) opens it for this call only
+    m_nlc_siege_jump_call = true;
+    const bool jumped = com_man().jump_if_possible(target, const_cast<CEntityAlive*>(enemy), true, true, true);
+    m_nlc_siege_jump_call = false;
+    if (jumped)
     {
         s.next_jump = now + rand_ms(p.jump_cooldown);
         s.jumped_at = now;

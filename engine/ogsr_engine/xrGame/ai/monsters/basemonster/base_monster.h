@@ -612,6 +612,7 @@ public:
     // NLC: attack-on-move monsters fall back to the standing melee state when the enemy is
     // closer than aom_close_melee_dist (or keep it once started); classic melee then ends past MaxAttackDist
     bool aom_close_melee_allowed(bool continuing);
+    float aom_close_melee_dist() const { return m_attack_on_move_params.enabled ? m_attack_on_move_params.close_melee_dist : 0.f; } // NLC
     float get_attack_on_move_max_go_close_time();
     float get_attack_on_move_far_radius();
     float get_attack_on_move_attack_radius();
@@ -764,6 +765,52 @@ public:
     virtual u32 nlc_jump_bounce_grace() const { return 0; }
     // NLC: a forced (faster) jump keeps at least this takeoff speed upward, m/s (0 = stock)
     virtual float nlc_jump_min_vy() const { return 0.f; }
+    // NLC: CControlJump's time divisor for an unforced jump (stock: jump_factor; lower = a longer, higher arc)
+    virtual float nlc_jump_factor(float base) const { return base; }
+    // NLC tushkano overhaul (docs/TUSHKANO_REDESIGN_DESIGN.md): CControlJump::hit_test hits only from this relative
+    // flight time on (0 = stock: the first frame in range, even before liftoff)
+    virtual float nlc_jump_hit_min_rel() const { return 0.f; }
+    // NLC: CControlJump::hit_test's field of hit, half angles in rad (stock PI/6 each)
+    virtual float nlc_jump_hit_yaw() const { return PI_DIV_6; }
+    virtual float nlc_jump_hit_pitch() const { return PI_DIV_6; }
+    // NLC: diagnostics, each distance-and-angle jump hit test reports its geometry (rad)
+    virtual void nlc_jump_hit_probe(float dist, float dyaw, float dpitch) {}
+    // NLC: CControlAnimationBase::check_hit drops attack-param hit events while true (a clip shared by a jump glide)
+    virtual bool nlc_anim_hit_blocked() { return false; }
+    // NLC: an approach point for the attack run and the attack-on-move far branch, asked before the zigzag
+    virtual bool nlc_approach_target(Fvector& pos, u32& node) { return false; }
+    // NLC W1: an attack-on-move pass starts closing in again (a new approach: the species may roll it afresh)
+    virtual void nlc_approach_reset() {}
+    // NLC: > 0 plays an override animation at its clip speed times this (0 = stock speed rules)
+    virtual float nlc_override_anim_speed_k() { return 0.f; }
+    // NLC: > 0 blends the next global clip in this many times faster than its motion def (asked once per clip start)
+    virtual float nlc_next_blend_k() { return 0.f; }
+    // NLC: true only while the siege's perch jump-up calls jump_if_possible (a species jump gate may open for it)
+    bool nlc_siege_jump_call() const { return m_nlc_siege_jump_call; }
+    // NLC clip debug view (E8): plays a clip `loops` times through the sequencer and logs the pelvis height per frame
+    bool nlc_anim_test(LPCSTR clip, u32 loops, float speed_k);
+
+private:
+    bool m_nlc_siege_jump_call{};
+    struct SNlcAnimTest
+    {
+        shared_str clip;
+        u32 loops_left{};
+        float speed_k{1.f};
+        u32 until{};
+        u32 start{};
+        u32 loop_start{};
+        u16 pelvis{u16(-1)};
+        float pelvis_y0{};
+        float max_rise{};
+        float max_rise_t{};
+        float len{};
+        bool active{};
+    };
+    SNlcAnimTest m_nlc_anim_test;
+    void nlc_anim_test_update();
+
+public:
     // turn toward a point with the standing turn clips (the siege's facing, for species tactics)
     void nlc_face_point(const Fvector& point) { nlc_siege_face(point); }
     // NLC: the attack state machine owns a tactic substate (CStateMonsterAttackTactic); species override the hooks

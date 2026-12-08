@@ -14,6 +14,7 @@
 #include "script_game_object.h"
 #include "ui/UIDialogWnd.h"
 #include "ui/UIInventoryWnd.h"
+#include "ai/monsters/basemonster/base_monster.h" // NLC: nlc_anim_test export
 
 /* Декларация о стиле экспорта свойств и методов:
      * Свойства объектов экспортируются по возможности так, как они выглядят в файлах конфигурации (*.ltx), а не так как они названы в исходниках движка
@@ -500,6 +501,13 @@ void CWeaponScript::script_register(lua_State* L)
                   .def_readwrite("size", &CWeaponAmmo::m_boxSize))];
 }
 
+// NLC clip debug view (E8, docs/TUSHKANO_REDESIGN_DESIGN.md 3.7): monsters only, false for others
+static bool nlc_monster_anim_test(CCustomMonster* m, LPCSTR clip, u32 loops, float speed_k)
+{
+    CBaseMonster* bm = smart_cast<CBaseMonster*>(m);
+    return bm ? bm->nlc_anim_test(clip, loops, speed_k) : false;
+}
+
 void CCustomMonsterScript::script_register(lua_State* L)
 {
     module(L)[class_<CCustomMonster, bases<CEntityAlive>>("CCustomMonster")
@@ -513,5 +521,6 @@ void CCustomMonsterScript::script_register(lua_State* L)
                   .def("nlc_controller_take", &CCustomMonster::nlc_controller_take)
                   .def("nlc_controller_phase", &CCustomMonster::nlc_controller_phase)
                   .def("nlc_controller_herd_call", &CCustomMonster::nlc_controller_herd_call)
-                  .def("anomaly_detector", &CCustomMonster::anomaly_detector)];
+                  .def("anomaly_detector", &CCustomMonster::anomaly_detector)
+                  .def("nlc_anim_test", &nlc_monster_anim_test)];
 }

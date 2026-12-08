@@ -609,6 +609,14 @@ void CControlAnimationBase::set_animation_speed()
         if (skel)
             speed = skel->LL_GetMotionDef(ctrl_data->global.get_motion())->Speed() * k;
     }
+    // NLC (docs/TUSHKANO_REDESIGN_DESIGN.md, E10): an override clip at a species-chosen speed (the tushkano's stride hop)
+    if (m_override_animation != eAnimUndefined && ctrl_data->global.get_motion().valid())
+    {
+        const float ok = m_object->nlc_override_anim_speed_k();
+        if (ok > 0.f)
+            if (IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(m_object->Visual()))
+                speed = skel->LL_GetMotionDef(ctrl_data->global.get_motion())->Speed() * ok;
+    }
 
     ctrl_data->set_speed(speed);
 }
@@ -657,6 +665,11 @@ void CControlAnimationBase::check_hit(MotionID motion, float time_perc)
     if (!m_object->EnemyMan.get_enemy())
         return;
     const CEntityAlive* enemy = m_object->EnemyMan.get_enemy();
+
+    // NLC (docs/TUSHKANO_REDESIGN_DESIGN.md, E3, D4): a species may block these events (its jump glide or stride hop
+    // shares an attack clip); no hit, no miss (MeleeChecker is not told) and no attack sound
+    if (m_object->nlc_anim_hit_blocked())
+        return;
 
     SAAParam& params = AA_GetParams(motion, time_perc);
 

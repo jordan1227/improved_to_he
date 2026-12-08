@@ -54,6 +54,10 @@ void ATTACK_ON_RUN_STATE::initialize()
     m_reach_old_target = false;
     m_attack_side_chosen_time = 0;
     m_enemy_to_attack = nullptr;
+    m_nlc_band_since = 0;
+    m_nlc_band_outer = 0.f;
+    m_nlc_close_in = false;
+    m_nlc_band_timeout_logged = false;
 
     choose_next_atack_animation();
 }
@@ -98,8 +102,17 @@ bool ATTACK_ON_RUN_STATE::check_control_start_conditions(ControlCom::EControlTyp
 #endif
 */
 TEMPLATE_SIGNATURE
-void ATTACK_ON_RUN_STATE::set_movement_phaze(phaze const new_phaze)
+void ATTACK_ON_RUN_STATE::set_movement_phaze(phaze const new_phaze, LPCSTR why)
 {
+    if (why && new_phaze != m_phaze && CMeleeChecker::debug_log())
+    {
+        const CEntityAlive* const e = object->EnemyMan.get_enemy();
+        Msg("~ [aom] [%s]: %s -> %s (%s) at %.2f m after %u ms", object->cName().c_str(), m_phaze == go_close ? "close" : (m_phaze == go_prepare ? "prepare" : "far"),
+            new_phaze == go_close ? "close" : (new_phaze == go_prepare ? "prepare" : "far"), why, e ? e->Position().distance_to(object->Position()) : -1.f,
+            u32(current_time() - m_phaze_chosen_time));
+    }
+    if (new_phaze == go_close && m_phaze == go_prepare)
+        object->nlc_approach_reset(); // NLC W1: each pass is a new approach (the tushkano rolls its snake again)
     m_phaze = new_phaze;
     m_phaze_chosen_time = current_time();
     m_prepare_side_chosen_time = current_time();
@@ -256,12 +269,51 @@ void ATTACK_ON_RUN_STATE::update_movement_target()
     Fvector const self2enemy = enemy_pos - self_pos;
     float const self2enemy_mag = self2enemy.magnitude();
 
+    // NLC M2: stock AOM ran off (go_prepare) closer than its disallowed bite distance, and between that and
+    // aom_close_melee_dist neither bite could start; in this band the monster now drives at the enemy itself for up to
+    // 1.5 s, so the standing melee (CStateMonsterAttack) can take over
+    {
+        const float close = object->aom_close_melee_dist();
+        const float outer = std::max(m_nlc_band_outer, close + 0.3f);
+        const bool in_band = close > 0.f && m_phaze == go_close && !m_attacking && !m_reach_old_target && !object->is_jumping() &&
+            object->EnemyMan.see_enemy_now() && self2enemy_mag < outer;
+        const TTime now = current_time();
+        if (in_band)
+        {
+            if (!m_nlc_band_since)
+            {
+                m_nlc_band_since = now;
+                m_nlc_band_timeout_logged = false;
+                if (CMeleeChecker::debug_log())
+                    Msg("~ [aom] [%s]: close-in at %.2f m (band < %.2f, standing melee < %.2f / %.2f)", object->cName().c_str(), self2enemy_mag, outer,
+                        object->MeleeChecker.get_min_distance(), close);
+            }
+            else if (now > m_nlc_band_since + 1500 && !m_nlc_band_timeout_logged)
+            {
+                m_nlc_band_timeout_logged = true;
+                if (CMeleeChecker::debug_log())
+                    Msg("~ [aom] [%s]: close-in timed out at %.2f m (melee gate %.2f m)", object->cName().c_str(), self2enemy_mag,
+                        object->MeleeChecker.distance_to_enemy(enemy));
+            }
+        }
+        else if (m_nlc_band_since)
+        {
+            if (CMeleeChecker::debug_log())
+                Msg("~ [aom] [%s]: close-in %s at %.2f m after %u ms", object->cName().c_str(), m_nlc_band_timeout_logged ? "ended" : "left", self2enemy_mag,
+                    u32(now - m_nlc_band_since));
+            m_nlc_band_since = 0;
+        }
+        m_nlc_close_in = in_band && now <= m_nlc_band_since + 1500;
+    }
+
     if (self2enemy_mag > far_radius * 2)
     {
         m_target_vertex = enemy->ai_location().level_vertex_id();
         m_target = ai().level_graph().vertex_position(m_target_vertex);
         m_predicted_enemy_pos = m_target;
-        object->nlc_zz_target(m_target, m_target_vertex); // NLC: zigzag far from the enemy (the predicted position stays the enemy's)
+        // NLC: a species approach (the tushkano's snake) or the zigzag far from the enemy (the predicted position stays the enemy's)
+        if (!object->nlc_approach_target(m_target, m_target_vertex))
+            object->nlc_zz_target(m_target, m_target_vertex);
         return;
     }
 
@@ -276,31 +328,32 @@ void ATTACK_ON_RUN_STATE::update_movement_target()
     {
         if (current_time() > m_phaze_chosen_time + prepare_time * 1000)
         {
-            set_movement_phaze(go_close);
+            set_movement_phaze(go_close, "prepare time");
         }
         else if (self2predicted_mag < 3.f && current_time() > m_phaze_chosen_time + 3000)
         {
-            set_movement_phaze(go_close);
+            set_movement_phaze(go_close, "near the enemy");
         }
         else if (m_go_far_start_point.distance_to(self_pos) > (far_radius * 2))
         {
-            set_movement_phaze(go_close);
+            set_movement_phaze(go_close, "far from the start");
         }
         else if (self2enemy_mag > far_radius + 3)
         {
-            set_movement_phaze(go_close);
+            set_movement_phaze(go_close, "enemy far");
         }
     }
     else if (m_phaze == go_close)
     {
-        if (angle_between_vectors(object->Direction(), self2enemy) > deg2rad(140.f) && self2predicted_mag < 4.f && current_time() > m_phaze_chosen_time + 3000)
+        if (!m_nlc_close_in && angle_between_vectors(object->Direction(), self2enemy) > deg2rad(140.f) && self2predicted_mag < 4.f &&
+            current_time() > m_phaze_chosen_time + 3000)
         {
-            set_movement_phaze(go_prepare);
+            set_movement_phaze(go_prepare, "enemy behind");
         }
 
-        if (current_time() - m_phaze_chosen_time > max_go_close_time)
+        if (!m_nlc_close_in && current_time() - m_phaze_chosen_time > max_go_close_time)
         {
-            set_movement_phaze(go_prepare);
+            set_movement_phaze(go_prepare, "close time out");
         }
     }
 
@@ -311,13 +364,18 @@ void ATTACK_ON_RUN_STATE::update_movement_target()
     #endif // DEBUG_STATE
     */
 
+    // NLC W1: a species approach (the tushkano's snake) also inside the far radius while closing in, until it ends;
+    // the pass-by point and the running bite take over after that
+    if (m_phaze == go_close && !m_attacking && !m_reach_old_target && !m_nlc_close_in && object->nlc_approach_target(m_target, m_target_vertex))
+        return;
+
     if (m_reach_old_target)
     {
         self2target = m_target - self_pos;
         if (magnitude(m_target - self_pos) < 1.f || current_time() > m_reach_old_target_start_time + 1000)
         {
             m_reach_old_target = false;
-            set_movement_phaze(go_prepare);
+            set_movement_phaze(go_prepare, "after the bite");
         }
     }
     else if (m_phaze == go_prepare)
@@ -334,6 +392,11 @@ void ATTACK_ON_RUN_STATE::update_movement_target()
 
         Fvector const predicted2target = normalize(predicted2part) * far_radius;
         self2target = self2predicted + predicted2target;
+    }
+    else if (m_nlc_close_in) // NLC M2: at the enemy itself, no pass-by point
+    {
+        self2target = enemy_pos - self_pos;
+        self2target.y = 0.f;
     }
     else if (self2predicted_mag > attack_radius)
     {
@@ -385,8 +448,8 @@ void ATTACK_ON_RUN_STATE::update_movement_target()
             m_target = ai().level_graph().vertex_position(m_target_vertex);
             m_predicted_enemy_pos = m_target;
 
-            if (object->ai_location().level_vertex_id() == m_target_vertex)
-                set_movement_phaze(go_prepare);
+            if (!m_nlc_close_in && object->ai_location().level_vertex_id() == m_target_vertex)
+                set_movement_phaze(go_prepare, "on the enemy vertex");
         }
         else
         {
@@ -496,9 +559,16 @@ void ATTACK_ON_RUN_STATE::update_attack()
             // bool const see_enemy_now		=	object->EnemyMan.see_enemy_now(enemy);
             bool const good_attack_dist = current_atack_dist < allowed_atack_distance && current_atack_dist > disallowed_atack_distance;
 
-            if (current_atack_dist < disallowed_atack_distance && m_phaze == go_close && current_time() > m_phaze_chosen_time + 3000 && enemy == main_enemy)
+            if (enemy == main_enemy)
+                m_nlc_band_outer = disallowed_atack_distance; // NLC M2: the close-in band reaches out to here
+            // NLC M2: with a standing melee (aom_close_melee_dist) the run-off waits for 1.5 s of close-in, not 3 s of the phase
+            // (the whole approach counted, so most approaches ran off on arrival)
+            // (outside the band, e.g. the enemy unseen, the stock 3 s rule stays)
+            const bool nlc_run_off_due = (object->aom_close_melee_dist() > 0.f && m_nlc_band_since) ? current_time() > m_nlc_band_since + 1500 :
+                                                                                                    current_time() > m_phaze_chosen_time + 3000;
+            if (current_atack_dist < disallowed_atack_distance && m_phaze == go_close && nlc_run_off_due && enemy == main_enemy)
             {
-                set_movement_phaze(go_prepare);
+                set_movement_phaze(go_prepare, "too close");
             }
 
             /*
@@ -511,6 +581,9 @@ void ATTACK_ON_RUN_STATE::update_attack()
 
             if (good_attack_angle && good_attack_dist)
             {
+                if (CMeleeChecker::debug_log())
+                    Msg("~ [aom] [%s]: running bite at %.2f m (window %.2f-%.2f, angle %.0f deg, speed %.1f)", object->cName().c_str(), current_atack_dist,
+                        disallowed_atack_distance, allowed_atack_distance, rad2deg(attack_angle), velocity);
                 can_attack = true;
                 m_enemy_to_attack = enemy;
                 break;
@@ -541,7 +614,7 @@ void ATTACK_ON_RUN_STATE::update_attack()
 
     if (m_is_jumping && !object->is_jumping())
     {
-        set_movement_phaze(go_prepare);
+        set_movement_phaze(go_prepare, "landed");
     }
 
     m_is_jumping = object->is_jumping();

@@ -5,6 +5,118 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.19 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `66093C4FFBD86A0C4446C9027D6D20DE3EFCE6F629478B766D4FABD82D7C49B6` (archived with its PDB in `nlc_tools/builds/20261208_154024_66093c4f`).
+- **Status:** experimental. Built on `nlc-3.612.18` (tushkano weave accepted in game).
+- Tushkano: the `[tushkano_snake]` log lines are gated by their own switch, `nlc_snake_debug_log` (off by default), separate from `[monster_melee] debug_log`.
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (`nlc_snake_debug_log = false`).
+
+## nlc-3.612.18 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `16198217911141B49CC61502B204F8B6E87E4EA0FA3D651E029380E87B9019A6` (archived with its PDB in `nlc_tools/builds/20261208_152321_16198217`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.17` (the weave still snapped at its start; the speed-up felt like a sprint).
+- Tushkano snake (`docs/TUSHKANO_REDESIGN_DESIGN.md` 19): the weave shape is a sine under a half-sine window over the whole weave, tangent to the line at both ends. The old end fade started each weave about 45 deg off the line. The fit checks the sharpest bend numerically against the turn margin.
+- The speed factor follows the local slope, sqrt(1 + y'^2) times `nlc_snake_speed_match` (at most x1.4), so progress matches a straight run. Before, a uniform factor from the unfaded length arrived about 12 % early.
+- The slow-weave log uses measured ground speed and prints the speed the movement was given.
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (`nlc_snake_turn_margin` 1.4).
+
+## nlc-3.612.17 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `341236371031B5C3CEB027E63EACC1653D0B874878B1AF85B25AA86730154E7A` (archived with its PDB in `nlc_tools/builds/20261208_150853_34123637`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.16` (weaves snapped side to side).
+- Tushkano snake (`docs/TUSHKANO_REDESIGN_DESIGN.md` 18): `CTushkano::SetTurnAnimation` keeps the run clip on a weave bend with up to 90 deg of yaw lag. The stock code switched to the standing turn above 30 deg, which stops the body dead and pivots it. Logs report kept turns and the yaw lag.
+- No stride hop during an active weave.
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (`nlc_snake_wavelength` 8, `nlc_snake_min_len` 5.5).
+
+## nlc-3.612.16 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `57E92F6C665784C0B2EC5864D48DD2C8B149899B3336E09E29E05FF046BB0B37` (archived with its PDB in `nlc_tools/builds/20261208_144349_57e92f6c`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.15` (its slow-weave log found the cause).
+- Tushkano snake (`docs/TUSHKANO_REDESIGN_DESIGN.md` 17): the weave starts only once the tushkano faces within 45 deg of the enemy. Started during the attack-on-move turnaround, its first point was a U-turn tighter than the run can turn, and the path dropped to a walk. Until then the stock target turns it at a run; the pass's snake roll stays. `[tushkano_snake] weave waits for the turn` logs it.
+- The slow-weave log counts only after the weave reached 90 % of its speed once, and prints the speed the path asks for and the path left.
+- Required game data: none new.
+
+## nlc-3.612.15 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `081B46B8FE8D8A97B519DDF7CDDDAE6EB7B3C0D4E180A5A2F05096E27DC17AB8` (archived with its PDB in `nlc_tools/builds/20261208_142725_081b46b8`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.14` (standing melee accepted; strong weaves still slowed in tight loops).
+- Tushkano snake (`docs/TUSHKANO_REDESIGN_DESIGN.md` 16): the end fade spans the last full wave instead of half (the half-wave fade tightened the sharpest bend by about 21 % and dropped the run to a walk); the first swing goes to the side the body already faces (random only when it faces within 10 deg of the line); `[tushkano_snake] slow weave` logs once per weave when the speed stays under 70 % of the expected for 200 ms.
+- Required game data: none new (`m_tushkano.ltx` from `nlc-3.612.14`).
+
+## nlc-3.612.14 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `861B61B336BBC550A1D1607A87CD02F16D1F1417073A1EF1CB823DB0C03EDADE` (archived with its PDB in `nlc_tools/builds/20261208_140722_861b61b3`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.13` (its logs found the walk-in cause).
+- Standing melee of attack-on-move monsters (tushkano, dog; `docs/TUSHKANO_REDESIGN_DESIGN.md` 15): `TranslateActionToPathParams` now disables the path for `ACT_ATTACK` when `aom_close_melee_dist` is set. The stock code kept these monsters walking at run speed during the standing melee, so they pushed into the enemy and the bite never played. `[melee_gate]` end lines print each melee's duration and bite count.
+- Attack-on-move: `CBaseMonster::nlc_approach_reset` on each pass back in; the species approach (tushkano snake) also steers during go_close, not only beyond 2 x `aom_far_radius`.
+- Tushkano snake: a new snake roll per AOM pass; the last half wave fades out (the running bite needs under 30 deg); speed parity: `nlc_snake_speed_match` of the weave's arc-length ratio (at most x1.4) through `nlc_set_dodge`, which scales turning too.
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (snake chance 0.6 / 1.0, amp 1.1 / 1.3, `nlc_snake_speed_match` 1).
+
+## nlc-3.612.13 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `FB1B84AAD3DD1CB44F6FA510C21825F9FED7AA6E4EB7FAAC2E69577CE0B6FB1A` (archived with its PDB in `nlc_tools/builds/20261208_134700_fb1b84aa`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.12` (the weave circled; the standing bite stayed unreliable).
+- Attack-on-move close-in band (all species with `aom_close_melee_dist`: tushkano, dogs; `docs/TUSHKANO_REDESIGN_DESIGN.md` 14): between the standing-melee start and the AOM inner bite edge, the monster drives at the enemy for up to 1.5 s instead of running off. The "too close" run-off waits for that (stock 3 s since the phase start outside the band), and the "enemy behind", "close time out" and "on the enemy vertex" run-offs wait too.
+- Logs with `[monster_melee] debug_log`: `[melee_gate]` (standing melee start/end, and once a second why it did not start near the enemy) and `[aom]` (phase changes with reasons, close-in start/time-out/end, running bites with window, angle and speed).
+- Tushkano snake: the fit keeps the sharpest bend at least `nlc_snake_turn_margin` x the run turn radius (Velocity_RunFwdNormal linear / angular); fewer, longer loops first, then a lower amplitude, none below `nlc_snake_min_amp`. Look-ahead at least 1.5 x the turn radius.
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (run turn 6.0 rad/s, strong 6.5).
+
+## nlc-3.612.12 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `9DD413B0D8DEF9E2A8F042CFF7EB02B5583D1BA0D7313B3E288F5AB32D39DFCA` (archived with its PDB in `nlc_tools/builds/20261208_132130_9dd413b0`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.11` (stride blend accepted).
+- Tushkano round 4 (`docs/TUSHKANO_REDESIGN_DESIGN.md` 13):
+  - `CBaseMonster::nlc_jump_factor`: `CControlJump::calculate_jump_time` asks the species for the time divisor of an unforced jump. The tushkano rolls `nlc_jump_factor_rand` per lunge try (the geometry check and the launch use the same roll); the siege perch jump-up keeps `jump_factor`. The hop end log prints the factor.
+  - Fitted snake: each weave is fitted at its start to whole waves over the run left to the end distance (`nlc_snake_min_len`), ends at its own end point, refits when the enemy moves off the line; look-ahead capped at 0.3 of the wave.
+  - Lunge hold: no lunge while an active weave is more than `nlc_snake_hold` off its line (1.5 s at most per weave).
+  - A lunge accepted but never airborne drops its hop kind after 1.5 s.
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (`nlc_jump_factor_rand` 0.8-0.92, `nlc_snake_min_len` 3, `nlc_snake_hold` 0.3, strong and electro `nlc_snake_dist` 3, 30; also `as_min_dist` 1.2 and the snake wave 4.5 m).
+
+## nlc-3.612.11 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `B7DBD637D743749F56BDC3B9DAA3664B6693F4E10A9F03EEC5A29F09FF317854` (archived with its PDB in `nlc_tools/builds/20261208_104951_b7dbd637`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.10` (round 2 accepted except the stride landing).
+- Tushkano stride hop (`docs/TUSHKANO_REDESIGN_DESIGN.md` 12):
+  - `CBaseMonster::nlc_next_blend_k`: `CControlAnimation::play_part` may start the next global clip with its motion-def accrue and falloff multiplied (one clip only).
+  - The stride ends at `nlc_stride_hop_cut` of its clip, and the run that follows blends in `nlc_stride_blend_k` times faster. The motion-def blend rates of the stride and run clips are logged once (`[tushkano_anim] ... accrue`).
+  - `CTushkano::shedule_Update` drops an overdue stride when UpdateCL no longer runs (a far tushkano kept it about 6 s).
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (`nlc_stride_hop_cut` 0.88, `nlc_stride_blend_k` 3; also the round-3 close bite reach 1.3 and stride speed 1.15).
+
+## nlc-3.612.10 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0681D56084D8CF5B3351293EB786A7BE1E312E3971B2803C396165A0FC879C8A` (archived with its PDB in `nlc_tools/builds/20261208_101734_0681d560`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.9` (first runtime pass mostly accepted).
+- Tushkano round 2 (`docs/TUSHKANO_REDESIGN_DESIGN.md` 11):
+  - Jump hit angles per species: `CBaseMonster::nlc_jump_hit_yaw/pitch` (stock 30 deg); the tushkano reads `nlc_jump_hit_yaw` / `nlc_jump_hit_pitch`. A missed hop logs the last hit test (distance, yaw, pitch).
+  - Stride hop clip from `nlc_stride_hop_clip` (default `stand_ran_dmg_`).
+  - `CControlAnimationBase::check_hit` returns before the attack sound when `nlc_anim_hit_blocked`; the tushkano also blocks it during the stride.
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx` (AOM bite reach 1.7, hit angles 50 / 60, stride on `stand_run_attack_` at 1.4), `gamedata/scripts/sivol/sivol_anim_test.script` (skips the visible-body legs).
+
+## nlc-3.612.9 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `829CC861E5619DB1F914FD392F6CA22FC80BE7E10F6CE00F94B021D3356EBA5A` (archived with its PDB in `nlc_tools/builds/20261208_094814_829cc861`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.8`.
+- Tushkano overhaul (`docs/TUSHKANO_REDESIGN_DESIGN.md`, E1-E13). Every feature is off unless its key is set, so rats (`m_rat_e`, also `CTushkano`) are unchanged.
+  - Hop: the jump hits only in the last 30 % of the flight (`nlc_jump_hit_min_rel`, new `CControlJump` window; a bounce into the target after 25 % of the flight still tests once). No attack-param hit while jumping (`nlc_anim_hit_blocked`). Lunge range `nlc_hop_max_dist`, a random extra cooldown per tushkano (`nlc_hop_extra_delay`), 600 ms spacing per target, no lunge within `nlc_hop_after_bite_ms` of an AOM bite or during a siege. The siege perch jump-up passes the jump gate (`nlc_siege_jump_call`). Threaten sound at take-off.
+  - Wounded hop: a damaged tushkano uses the aggressive jump with a third of the cooldown and `nlc_jump_wounded_k` damage.
+  - Attack on run (AOM), the damaged clip set with its own speed, hit flinch fx, eat and look-around clips, a rotation jump with the jump-turn clips (data added in `reinit`; in AOM only for an enemy within `nlc_rot_jump_max_dist`, 2.5 s after a bite or hop).
+  - Snake approach (`nlc_approach_target`, actor only by default): a sine path, rolled per approach, used by the attack-run and AOM states. Logs `[tushkano_snake]`.
+  - Stride hop: now and then the healthy run plays `stand_ran_dmg_0` faster (`nlc_override_anim_speed_k`), against any enemy. Logs `[tushkano_stride]`.
+- Debug: `CBaseMonster::nlc_anim_test(clip, loops, speed)` (Lua `get_custom_monster():nlc_anim_test`) plays a clip and logs the pelvis height (`[anim_test]`).
+- Required game data: `gamedata/config/creatures/m_tushkano.ltx`, `gamedata/config/balance_default.ltx` and `balance_light.ltx` (aura 1.0 / 0.9 m), `gamedata/scripts/binders/bind_monster.script` (aura range and log), `gamedata/scripts/sivol/sivol_anim_test.script` (debug commands).
+
 ## nlc-3.612.8 (2026-12-06)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
@@ -12,16 +124,14 @@ of the tag in this repository.
 - **Status:** experimental, runtime pending. Built on `nlc-3.612.7`.
 - Blind dog packs: `CStateManagerDog::execute` no longer turns panic into attack in a squad of 3 or more when the panic was forced by a script (`panic_threshold() >= 0.999`, set by `bind_monster` for the Puzyrok artifact `af_dummy_fire` within `dog_dist_panic`). Every config threshold is at most 0.2, so only that script reaches it; stock behaviour is unchanged otherwise.
 - Required game data: `gamedata/scripts/binders/bind_monster.script` (forced panic, Puzyrok dulls the dog chorus and aura), `gamedata/scripts/sivol/sivol_dram_pass.script` and `gamedata/config/gameplay/info_sak_way.xml` (timed Kordon hunter pass, unrelated to the exe).
-- Version string now `nlc-3.612.8`.
 
 ## nlc-3.612.7 (2026-12-04)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
 - **exe SHA-256:** `1B8EE29EA23C3A51D69122613EC08C2CBBC4C496C1615ADEBFC9EAC261BEED57` (archived with its PDB in `nlc_tools/builds/20261204_234847_1b8ee29e`).
 - **Status:** experimental, runtime pending. Built on `nlc-3.612.6`.
-- Tushkano hop (`docs/TUSHKANO_JUMP_DESIGN.md`): an attacking tushkano hops at an enemy 1.2-3.5 m away with `CControlJump` (`jump_*` keys copied from Prosector's Project, 8.6 s cooldown). Glide clip `stand_run_attack_0` (no prepare or landing clip). One hit on landing, power and impulse from `nlc_jump_hit_power` / `nlc_jump_impulse` (weak 0.08 / 30, strong 0.12 / 40). The jump is gated so only the hop's own call can start it. Logs `[tushkano_hop]`.
+- Tushkano hop (`docs/TUSHKANO_JUMP_DESIGN.md`): an attacking tushkano hops at an enemy 1.2-3.5 m away with `CControlJump` (`jump_*` keys copied from Prosector's Project, 8.6 s cooldown). Glide clip `stand_run_attack_0` (no prepare or landing clip). One hit on contact (landing window from `.9`), power and impulse from `nlc_jump_hit_power` / `nlc_jump_impulse` (weak 0.08 / 30, strong 0.12 / 40). The jump is gated so only the hop's own call can start it. Logs `[tushkano_hop]`.
 - Required game data: `gamedata/config/creatures/m_tushkano.ltx` (jump keys and hit keys in `[m_tushkano_e]`, strong override in `[tushkano_strong]`).
-- Version string now `nlc-3.612.7`.
 
 ## nlc-3.612.6 (2026-12-04)
 

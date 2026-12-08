@@ -39,6 +39,17 @@ local controller_reticle_grace_ms = 400
 local controller_recent_reticle_id = nil
 local controller_recent_reticle_time = -10000
 
+-- NLC (docs/TUSHKANO_REDESIGN_DESIGN.md 3.1): tushkano bleed-aura distance log, for pinning the contact distance.
+-- Console: fl bind_monster.set_tushkano_aura_log(true)
+tushkano_aura_log = false
+tushkano_aura_near = {}
+tushkano_aura_log_next = {}
+function set_tushkano_aura_log( enabled )
+	tushkano_aura_log = enabled == true
+	tushkano_aura_near, tushkano_aura_log_next = {}, {}
+	log2( "[tushkano_aura] log %s", tushkano_aura_log and "on" or "off" )
+end
+
 function set_diagnostics( enabled )
 	diagnostics = enabled == true
 	log2( "[bind_monster] diagnostics %s", diagnostics and "enabled" or "disabled" )
@@ -1387,20 +1398,37 @@ function generic_object_binder:update( delta )
 	end
  
 	if classid == CLID_TUSHKANO and not scripted_psy_phantom and sfobj:alive() then
-		local posit = sfobj:position()
 		local enemy = sfobj:best_enemy()
-		if not enemy then return end
-		local posit = posit:distance_to( enemy:position() )
-		if posit < ( balance_conf.tushkano_dist_attack or bconf.tushkano_dist_attack ) and sfobj:see( enemy ) then
-			if lua_random()<0.25 and not string.find(sfobj:section(),"rat_",1,true) and not string.find(sfobj:section(),"electro_",1,true ) then
-				local h = hit()
-				h.type = hit.chemical_burn
-				h.direction = vector():set( 0,0,0 )
-				h.power = 0.03+( 0.015*game_difficulty )
-				-- old_HE reference: h.power = 0.01 + ( 0.008 * game_difficulty )
-				h.impulse = 0
-				h.draftsman = enemy
-				enemy:hit( h )
+		-- NLC (docs/TUSHKANO_REDESIGN_DESIGN.md 3.1): no early return here, the rest of update() always runs. The range
+		-- (tushkano_dist_attack, feet to feet) is contact now: 1.0 m is about 30 cm of gap between the bodies
+		if enemy then
+			local posit = sfobj:position():distance_to( enemy:position() )
+			local range = balance_conf.tushkano_dist_attack or bconf.tushkano_dist_attack
+			if tushkano_aura_log and posit < 2.5 then
+				local id = sfobj:id()
+				local near = tushkano_aura_near[ id ]
+				if not near or posit < near then tushkano_aura_near[ id ] = posit end
+				local now = time_global()
+				if now >= ( tushkano_aura_log_next[ id ] or 0 ) then
+					tushkano_aura_log_next[ id ] = now + 2000
+					log2( "[tushkano_aura] [%s] nearest %.2f m in the last 2 s (aura range %.2f)", sfobj:name(), tushkano_aura_near[ id ], range )
+					tushkano_aura_near[ id ] = nil
+				end
+			end
+			if posit < range and sfobj:see( enemy ) then
+				if lua_random()<0.25 and not string.find(sfobj:section(),"rat_",1,true) and not string.find(sfobj:section(),"electro_",1,true ) then
+					local h = hit()
+					h.type = hit.chemical_burn
+					h.direction = vector():set( 0,0,0 )
+					h.power = 0.03+( 0.015*game_difficulty )
+					-- old_HE reference: h.power = 0.01 + ( 0.008 * game_difficulty )
+					h.impulse = 0
+					h.draftsman = enemy
+					enemy:hit( h )
+					if tushkano_aura_log then
+						log2( "[tushkano_aura] [%s] dist %.2f m -> bleed tick on [%s]", sfobj:name(), posit, enemy:name() )
+					end
+				end
 			end
 		end
 	end

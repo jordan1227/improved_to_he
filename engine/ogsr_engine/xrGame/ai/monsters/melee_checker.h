@@ -29,6 +29,7 @@ private:
     u16 m_cache_enemy{u16(-1)};
     float m_cache_value{};
     u32 m_last_attempt_time{}; // NLC
+    u32 m_nlc_attempts{}; // NLC
     static bool s_debug_log;
     static bool s_trace_ignore_objects;
     static float s_close_yaw_dist;
@@ -51,6 +52,7 @@ public:
     bool surface_mode() const { return m_surface_mode; }
     // NLC: time of the last bite/strike hit check (siege low-crate fallback)
     u32 last_attempt_time() const { return m_last_attempt_time; }
+    u32 nlc_attempts() const { return m_nlc_attempts; } // NLC: bite attempts so far (any kind), for the melee logs
     // [monster_melee] debug_log in game_relations.ltx
     static bool debug_log() { return s_debug_log; }
     // [monster_melee] trace_ignore_objects: the actor line-of-hit trace is blocked only by level geometry

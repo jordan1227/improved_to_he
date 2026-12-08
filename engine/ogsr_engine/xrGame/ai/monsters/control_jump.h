@@ -90,6 +90,7 @@ class CControlJump : public CControl_ComCustom<SControlJumpData>
 
     // state flags
     bool m_object_hitted{};
+    bool m_nlc_hit_window_off{}; // NLC: one hit test without the species' landing window (a bounce into the target)
     bool m_velocity_bounced{};
 
     // animation

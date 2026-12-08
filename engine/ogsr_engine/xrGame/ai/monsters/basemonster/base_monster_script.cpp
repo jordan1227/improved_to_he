@@ -27,6 +27,10 @@
 #include "../../../alife_group_registry.h"
 #include "../../../alife_object_registry.h"
 #include "xrServer_Objects_Alife_Monsters.h"
+#include "../control_manager_custom.h"
+#include "../../../../Include/xrRender/Kinematics.h"
+#include "../../../../Include/xrRender/KinematicsAnimated.h"
+#include "../../../../xr_3da/SkeletonMotions.h"
 
 using namespace MonsterSpace;
 using namespace MonsterSound;
@@ -551,3 +555,93 @@ int CBaseMonster::get_enemy_strength()
 }
 
 void CBaseMonster::vfFinishAction(CScriptEntityAction* tpEntityAction) { inherited::vfFinishAction(tpEntityAction); }
+
+// NLC clip debug view (docs/TUSHKANO_REDESIGN_DESIGN.md 3.7, E8): plays a clip `loops` times through the sequencer (it
+// captures path, movement and direction, so the state machine cannot replace the clip) and logs the pelvis height
+// every frame. Diagnostic only; called from Lua (sivol_anim_test.script).
+bool CBaseMonster::nlc_anim_test(LPCSTR clip, u32 loops, float speed_k)
+{
+    IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(Visual());
+    IKinematics* kin = smart_cast<IKinematics*>(Visual());
+    if (!clip || !clip[0] || !skel || !kin || !g_Alive())
+    {
+        Msg("! [anim_test] [%s]: no clip name, no animated visual, or dead", cName().c_str());
+        return false;
+    }
+    const MotionID m = skel->ID_Cycle_Safe(clip);
+    if (!m.valid())
+    {
+        Msg("! [anim_test] [%s]: no cycle %s (missing, or an fx clip)", cName().c_str(), clip);
+        return false;
+    }
+    SNlcAnimTest& t = m_nlc_anim_test;
+    t = SNlcAnimTest();
+    t.clip = clip;
+    t.loops_left = std::clamp(loops, 1u, 10u);
+    t.speed_k = std::clamp(speed_k, 0.1f, 4.f);
+    t.len = skel->get_animation_length(m);
+    t.pelvis = kin->LL_BoneID("bip01_pelvis");
+    t.start = Device.dwTimeGlobal;
+    t.until = t.start + 10000;
+    t.active = true;
+    const CMotionDef* def = skel->LL_GetMotionDef(m);
+    Msg("~ [anim_test] [%s]: %s: length %.2f s, def speed %.2f, test speed x%.2f, stop at end %s, loops %u, pelvis bone %s", cName().c_str(), clip, t.len,
+        def ? def->Speed() : 0.f, t.speed_k, (def && def->StopAtEnd()) ? "yes" : "no", t.loops_left, t.pelvis != BI_NONE ? "found" : "missing");
+    return true;
+}
+
+void CBaseMonster::nlc_anim_test_update()
+{
+    SNlcAnimTest& t = m_nlc_anim_test;
+    if (!t.active)
+        return;
+    const u32 now = Device.dwTimeGlobal;
+    IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(Visual());
+    IKinematics* kin = smart_cast<IKinematics*>(Visual());
+    auto finish = [&](LPCSTR why) {
+        Msg("~ [anim_test] [%s]: %s done (%s): max rise %+.3f m at t=%.2f s", cName().c_str(), t.clip.c_str(), why, t.max_rise, t.max_rise_t);
+        t.active = false;
+    };
+    if (!g_Alive() || !skel || !kin)
+    {
+        finish("dead");
+        return;
+    }
+    if (now > t.until)
+    {
+        finish("10 s cap");
+        return;
+    }
+    if (!com_man().seq_active())
+    {
+        if (!t.loops_left)
+        {
+            finish("end");
+            return;
+        }
+        com_man().seq_run(skel->ID_Cycle_Safe(t.clip), t.speed_k);
+        if (!com_man().seq_active())
+        {
+            if (now > t.start + 2000)
+                finish("sequencer busy (a jump or another capture)");
+            return; // retried next frame
+        }
+        if (!t.loop_start && t.pelvis != BI_NONE)
+            t.pelvis_y0 = kin->LL_GetTransform(t.pelvis).c.y;
+        --t.loops_left;
+        t.loop_start = now;
+        Msg("~ [anim_test] [%s]: %s loop start, %u left", cName().c_str(), t.clip.c_str(), t.loops_left);
+    }
+    if (t.pelvis != BI_NONE && t.loop_start)
+    {
+        const float y = kin->LL_GetTransform(t.pelvis).c.y;
+        const float tt = float(now - t.loop_start) / 1000.f;
+        const float rise = y - t.pelvis_y0;
+        if (rise > t.max_rise)
+        {
+            t.max_rise = rise;
+            t.max_rise_t = tt;
+        }
+        Msg("~ [anim_test] [%s] %s t=%.2f/%.2f pelvis_y=%.3f rise=%+.3f pos_y=%.2f", cName().c_str(), t.clip.c_str(), tt, t.len / t.speed_k, y, rise, Position().y);
+    }
+}

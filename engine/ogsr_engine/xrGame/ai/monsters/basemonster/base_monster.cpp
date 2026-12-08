@@ -344,6 +344,8 @@ void CBaseMonster::UpdateCL()
     control().update_frame();
 
     m_pPhysics_support->in_UpdateCL();
+
+    nlc_anim_test_update(); // NLC clip debug view (E8): idle unless nlc_anim_test was called
 }
 
 void CBaseMonster::shedule_Update(u32 dt)
@@ -634,7 +636,9 @@ void CBaseMonster::TranslateActionToPathParams()
     // case ACT_JUMP:
     case ACT_LOOK_AROUND: bEnablePath = false; break;
     case ACT_ATTACK:
-        if (!m_attack_on_move_params.enabled)
+        // NLC F1: the standing melee of an attack-on-move monster (aom_close_melee_dist) stands too; the stock run
+        // velocity here kept it walking at the last AOM target, into the enemy, without biting (52 spells, 3 bites)
+        if (!m_attack_on_move_params.enabled || m_attack_on_move_params.close_melee_dist > 0.f)
         {
             bEnablePath = false;
         }

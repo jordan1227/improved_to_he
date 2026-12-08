@@ -65,6 +65,12 @@ private:
     bool m_reach_old_target;
     TTime m_reach_old_target_start_time;
     CEntityAlive const* m_enemy_to_attack;
+    // NLC M2 close-in band (docs/TUSHKANO_REDESIGN_DESIGN.md 14): closer than the stock disallowed bite distance the
+    // monster drives at the enemy for up to 1.5 s so the standing melee (aom_close_melee_dist) can start
+    TTime m_nlc_band_since{};
+    float m_nlc_band_outer{}; // the last disallowed AOM bite distance for the main enemy
+    bool m_nlc_close_in{};
+    bool m_nlc_band_timeout_logged{};
 
 private:
     void update_try_min_time();
@@ -72,7 +78,7 @@ private:
     void update_movement_target();
     void update_aim_side();
     void calculate_predicted_enemy_pos();
-    void set_movement_phaze(phaze new_phaze);
+    void set_movement_phaze(phaze new_phaze, LPCSTR why = nullptr); // NLC: why = a reason for the [aom] log
     void choose_next_atack_animation();
     void select_prepare_fallback_target();
     virtual bool check_control_start_conditions(ControlCom::EControlType type);

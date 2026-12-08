@@ -24,7 +24,8 @@ void CStateMonsterAttackRunAbstract::execute()
     u32 level_vertex = object->EnemyMan.get_enemy()->ai_location().level_vertex_id();
     Fvector level_pos = ai().level_graph().vertex_position(level_vertex);
     const bool nlc_override = object->nlc_run_target_override(level_pos, level_vertex); // NLC: e.g. the pseudogiant's locked charge point
-    const bool nlc_zz = !nlc_override && object->nlc_zz_target(level_pos, level_vertex); // NLC: zigzag leg instead of the straight charge
+    const bool nlc_snake = !nlc_override && object->nlc_approach_target(level_pos, level_vertex); // NLC: a species approach (the tushkano's snake)
+    const bool nlc_zz = !nlc_override && !nlc_snake && object->nlc_zz_target(level_pos, level_vertex); // NLC: zigzag leg instead of the straight charge
     object->path().set_target_point(level_pos, level_vertex);
 
     if (level_vertex == object->ai_location().level_vertex_id())
@@ -37,8 +38,8 @@ void CStateMonsterAttackRunAbstract::execute()
     else
         object->set_action(ACT_RUN);
 
-    object->path().set_rebuild_time(nlc_zz ? 150 : object->get_attack_rebuild_time()); // NLC: legs switch quickly
-    object->path().set_use_covers();
+    object->path().set_rebuild_time((nlc_zz || nlc_snake) ? 150 : object->get_attack_rebuild_time()); // NLC: legs switch quickly
+    object->path().set_use_covers(!nlc_snake); // NLC: a cover point in place of the wave point would break the snake
     object->path().set_cover_params(0.1f, 30.f, 1.f, 30.f);
     object->path().set_try_min_time(false);
     object->set_state_sound(MonsterSound::eMonsterSoundAggressive);

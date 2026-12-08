@@ -149,6 +149,41 @@ void CStateMonsterAttackAbstract::execute()
         select_state(b_melee ? eStateAttack_Melee : eStateAttack_Run);
     }
 
+    // NLC M1 (docs/TUSHKANO_REDESIGN_DESIGN.md 14): the standing-melee gate of attack-on-move monsters, logged with
+    // [monster_melee] debug_log: start and end, and once a second why it does not start close to the enemy
+    if (can_attack_on_move && CMeleeChecker::debug_log())
+    {
+        const CEntityAlive* const enemy = object->EnemyMan.get_enemy();
+        const float close = object->aom_close_melee_dist();
+        if (enemy && close > 0.f)
+        {
+            const float d = object->MeleeChecker.distance_to_enemy(enemy);
+            const float start = object->MeleeChecker.get_min_distance();
+            const bool seen = object->EnemyMan.see_enemy_now();
+            const xr_string sname = current_substate == eStateAttack_Attack_On_Run ? xr_string("Attack_On_Run") : make_xrstr(EMonsterState(current_substate));
+            if (current_substate == eStateAttack_Melee && prev_substate != eStateAttack_Melee)
+            {
+                m_nlc_melee_start_time = Device.dwTimeGlobal;
+                m_nlc_melee_start_bites = object->MeleeChecker.nlc_attempts();
+                Msg("~ [melee_gate] [%s]: standing melee start at %.2f m", object->cName().c_str(), d);
+            }
+            else if (current_substate != eStateAttack_Melee && prev_substate == eStateAttack_Melee)
+                Msg("~ [melee_gate] [%s]: standing melee end at %.2f m after %u ms, %u bite(s) (stop past %.2f, seen %s) -> %s", object->cName().c_str(), d,
+                    Device.dwTimeGlobal - m_nlc_melee_start_time, object->MeleeChecker.nlc_attempts() - m_nlc_melee_start_bites,
+                    object->MeleeChecker.get_max_distance(), seen ? "yes" : "no", sname.c_str());
+            else if (current_substate != eStateAttack_Melee && d < close + 0.6f && Device.dwTimeGlobal >= m_nlc_gate_log_next)
+            {
+                m_nlc_gate_log_next = Device.dwTimeGlobal + 1000;
+                LPCSTR why = current_substate != eStateAttack_Attack_On_Run ? "another state" :
+                    (d >= start || d >= close)                             ? "distance" :
+                    !seen                                                  ? "enemy not seen" :
+                                                                             "?";
+                Msg("~ [melee_gate] [%s]: no standing melee at %.2f m (start < %.2f, close < %.2f, seen %s, state %s %u): %s", object->cName().c_str(), d, start, close,
+                    seen ? "yes" : "no", sname.c_str(), current_substate & 0xff, why);
+            }
+        }
+    }
+
     get_state_current()->execute();
 
     prev_substate = current_substate;

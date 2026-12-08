@@ -147,7 +147,17 @@ void CControlAnimation::play_part(SAnimationPart& part, PlayCallback callback)
         // *(m_object->cName()));
 #endif
 
-    part.blend = m_skeleton_animated->LL_PlayCycle(bone_or_part, part.get_motion(), TRUE, callback, this);
+    // NLC (docs/TUSHKANO_REDESIGN_DESIGN.md 12): a species may ask for one faster blend into the next global clip (the
+    // run taking over from the tushkano's stride hop); the clip's own speed and stop flag are kept
+    const float blend_k = (&part == &m_data.global) ? m_object->nlc_next_blend_k() : 0.f;
+    if (blend_k > 0.f)
+    {
+        const CMotionDef* def = m_skeleton_animated->LL_GetMotionDef(part.get_motion());
+        part.blend = m_skeleton_animated->LL_PlayCycle(bone_or_part, part.get_motion(), TRUE, def->Accrue() * blend_k, def->Falloff() * blend_k, def->Speed(),
+                                                       def->StopAtEnd(), callback, this);
+    }
+    else
+        part.blend = m_skeleton_animated->LL_PlayCycle(bone_or_part, part.get_motion(), TRUE, callback, this);
 
     ///////////////////////////////////////////////////////////////////////////////
     //#ifdef DEBUG

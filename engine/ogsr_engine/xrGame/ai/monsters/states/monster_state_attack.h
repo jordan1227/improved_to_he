@@ -20,6 +20,9 @@ protected:
     u32 m_time_next_run_away;
     u32 m_time_start_check_behinder;
     u32 m_time_start_behinder;
+    u32 m_nlc_gate_log_next{}; // NLC M1: [melee_gate] rate limit
+    u32 m_nlc_melee_start_time{}; // NLC F1: this standing-melee spell
+    u32 m_nlc_melee_start_bites{};
     u32 m_nlc_run_until{}; // NLC siege pass 2: a requested stock run-away (flee dead end, statue, panic policy)
 
 public:

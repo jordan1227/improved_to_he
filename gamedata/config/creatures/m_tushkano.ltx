@@ -2,9 +2,10 @@
 ;---
 ;	anim		|time[0..1]|hit_power|impulse|impulse_dir (x,y,z)|Field of hit_test(left,right,bottom,top)|TestDist
 ;---
-stand_attack_0 =	  	0.25,	0.05,	20,		0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.0
-stand_attack_1 =	  	0.25,	0.08,	30,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.0
-stand_attack_2 =	  	0.25,	0.09,	35,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.0
+stand_attack_0 =	  	0.25,	0.05,	20,		0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.3 ; NLC: reach 1.3 = aom_close_melee_dist (was 1.0, most close bites started out of reach)
+stand_attack_1 =	  	0.25,	0.08,	30,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.3 ; NLC: reach 1.3 = aom_close_melee_dist (was 1.0, most close bites started out of reach)
+stand_attack_2 =	  	0.25,	0.09,	35,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.3 ; NLC: reach 1.3 = aom_close_melee_dist (was 1.0, most close bites started out of reach)
+stand_run_attack_0 =		0.5,	0.07,	30,		0.0, 0.3, 0.7,		-1.2, 1.2, -1.6, 1.6,	  1.7 ; NLC AOM running bite (docs/TUSHKANO_REDESIGN_DESIGN.md 3.3); the hop glide shares the clip, hits blocked while jumping (E3)
 
 [m_tushkano_step_params]
 ;------
@@ -12,6 +13,8 @@ stand_attack_2 =	  	0.25,	0.09,	35,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  
 ;------
 stand_walk_fwd_0 	=	1,	   0.2,     0.5,     0.7,    1,   
 stand_run_0	 		=	1,	   0.25,     1,	    0.25,    1,    
+stand_run_attack_0	=	1,	   0.0,     0.0,	    0.9,     1.0 ; NLC: one landing thump (AOM bite, hop glide)
+stand_ran_dmg_0		=	1,	   0.08,    1.0,	    0.31,    0.5 ; NLC: wounded leap / stride hop (PP values)
 
 ;===========================================================================
 ; IMMUNITIES
@@ -106,9 +109,9 @@ ImpulseMax			 = 35.0
 ; speed factors			linear | angular_real | angular_path | min |  max
 Velocity_Stand			= 0,		3.5,			3.5,		1,		1
 Velocity_WalkFwdNormal	= 1.0,		7.5,			7.5,		0.02,	1.8	
-Velocity_RunFwdNormal	= 5.0,		3.5,			3.5,		0.3,	1	
+Velocity_RunFwdNormal	= 5.0,		6.0,			6.0,		0.3,	1	; NLC: turn 3.5 -> 6.0 rad/s (turn radius 1.43 -> 0.83 m; the snake bends ran at walk speed)
 Velocity_WalkFwdDamaged	= 1.0,		4.5,			4.5,		0.2,	1.8	
-Velocity_RunFwdDamaged	= 3.0,  	3.0,			3.0,		0.5,	1
+Velocity_RunFwdDamaged	= 2.5,  	3.0,			3.0,		0.5,	1 ; NLC: 50 % of the run (was 3.0; docs/TUSHKANO_REDESIGN_DESIGN.md 3.4)
 Velocity_Drag			= 1.0,		3.0,			3.0,		1,		1
 Velocity_Steal			= 1.5,		3.0,			3.0,		1,		1
 
@@ -121,7 +124,7 @@ Accel_Aggressive		= 7.5
 MinAttackDist		= 1.2	;0.5
 MaxAttackDist		= 1.8	;3.8
 
-as_min_dist				= 0.25
+as_min_dist				= 1.2 ; NLC: = MinAttackDist (was 0.25): missed AOM/far bites shrank the bite start below the body contact distance, so they walked into the player without biting
 as_step					= 0.25
 
 DayTime_Begin		= 0
@@ -242,18 +245,69 @@ spec_rank				= normal
 community				= tushkano
 
 
-; NLC hop (docs/TUSHKANO_JUMP_DESIGN.md): CControlJump keys, PP values
-jump_delay = 8600
-jump_factor = 0.95
+; NLC hop (docs/TUSHKANO_JUMP_DESIGN.md, docs/TUSHKANO_REDESIGN_DESIGN.md 3.2): CControlJump keys. The band is wide for the
+; siege's perch jump-up; the ground lunge is capped by nlc_hop_max_dist (3.5 m, runtime accepted range)
+jump_delay = 7300
+jump_factor = 0.95 ; perch jump-up; the lunge rolls nlc_jump_factor_rand
+nlc_jump_factor_rand = 0.8, 0.92 ; NLC: lunge height per try (lower = longer, higher flight; was 0.95 flat, about +7..+40 % height)
 jump_ground_trace_range = 0.8
 jump_hit_trace_range = 1.6
 jump_build_line_distance = 1.5
 jump_min_distance = 1.2
-jump_max_distance = 3.5
+jump_max_distance = 5.0
 jump_max_angle = 0.6
 jump_max_height = 3.5
-nlc_jump_hit_power = 0.08
-nlc_jump_impulse = 30
+nlc_hop_enabled = true
+nlc_hop_max_dist = 3.5
+nlc_hop_extra_delay = 0, 2600 ; added to jump_delay: 7.3-9.9 s, mean 8.6 (packs de-sync)
+nlc_hop_after_bite_ms = 1500 ; no lunge right after an AOM bite
+nlc_jump_hit_min_rel = 0.7 ; hit only in the last 30 % of the flight (dodgeable)
+nlc_jump_hit_yaw = 50 ; deg either side of the heading (stock 30): a sidestep mid-flight still gets bitten at landing range
+nlc_jump_hit_pitch = 60 ; deg up or down (stock 30)
+nlc_jump_hit_power = 0.04 ; a slowing lunge: about half a bite
+nlc_jump_impulse = 20
+nlc_wounded_hop = true ; wounded: lunges from 1.0 m with a third of the cooldown
+nlc_jump_wounded_k = 0.75
+; NLC perch jump-up (siege pass 2): a player 0.5-1.7 m up
+elev_jump = true
+elev_jump_min_h = 0.5
+elev_jump_max_h = 1.7
+elev_jump_chance = 0.8
+; NLC attack-on-move: hit-and-run passes with the hop clip (PP; aom_enabled must be a bool here)
+aom_enabled = true
+aom_animation_left = stand_run_attack_
+aom_animation_right = stand_run_attack_
+aom_far_radius = 5
+aom_attack_radius = 0.6
+aom_prepare_time = 1.5
+aom_max_go_close_time = 6
+aom_update_side_period = 2
+aom_prediction_factor = 1
+aom_close_melee_dist = 1.3
+; NLC clips: wounded set, hit flinches + eating + look-around, hop turn, stride hop
+nlc_damaged_anims = true
+nlc_extra_anims = true
+nlc_rot_jump = true
+nlc_rot_jump_max_dist = 4
+nlc_stride_hop_chance = 0.5
+nlc_stride_hop_speed = 1.15 ; 0.61 s: the landing stays visible (1.4 squeezed it under the run blend)
+nlc_stride_hop_clip = stand_run_attack_ ; the AOM glide: lower and shorter than stand_ran_dmg_
+nlc_stride_hop_cut = 0.88 ; end the leap at the touch-down (pelvis back down at about 0.9 of the clip)
+nlc_stride_blend_k = 3 ; the run blends in this many times faster than its motion def after the leap
+nlc_stride_hop_interval = 2500, 6000
+nlc_stride_hop_min_dist = 4
+; NLC snake approach (player only)
+nlc_snake_chance = 0.6 ; NLC: was 0.4; rolled per AOM pass
+nlc_snake_amp = 1.1 ; NLC: was 0.9; short runs get less (turn limit)
+nlc_snake_wavelength = 8 ; NLC: was 4.5 (short waves snapped side to side); preferred wave; the engine lengthens it (or lowers the amplitude) to what the run can turn (nlc_snake_turn_margin)
+nlc_snake_dist = 4, 30
+nlc_snake_lookahead = 2.5 ; NLC: capped by the engine at 0.3 of the fitted wave
+nlc_snake_actor_only = true
+nlc_snake_min_len = 5.5 ; NLC: was 3; also the shortest one-loop wave; the weave is fitted to whole waves from its start to the end distance; no weave with less run left
+nlc_snake_turn_margin = 1.4 ; NLC: engine default 1.2; the sharpest weave bend is this many times the run turn radius (about 71 % of the turn rate)
+nlc_snake_hold = 0.3 ; NLC: no lunge while more than this off the weave line (the curve finishes first)
+nlc_snake_speed_match = 1 ; NLC: the weave runs faster by its extra path length (and turns faster by as much), arriving as a straight run would
+nlc_snake_debug_log = false ; NLC: true: "[tushkano_snake]" log lines (weave fits, starts/ends, slow weaves, lunge holds)
 
 [m_tushkano_damage]
 ;bone_name		 = <hit_scale>,-1,<wound_scale>
@@ -284,8 +338,12 @@ community			= tushkano
 ;*********************************************************************************
 
 [tushkano_strong]:m_tushkano_e
-nlc_jump_hit_power = 0.12
-nlc_jump_impulse = 40
+nlc_jump_hit_power = 0.08 ; NLC: half the strong bite mean (0.15)
+nlc_jump_impulse = 30
+nlc_snake_chance = 1.0 ; NLC: was 0.8
+nlc_snake_amp = 1.3 ; NLC: was 1.1
+nlc_snake_dist = 3, 30 ; NLC: weaves closer, often two loops
+nlc_stride_hop_chance = 0.6
 $spawn				= "monsters\tushkanos\tushkano_normal"
 visual				 = monsters\tushkano\tushkano_strong
 MaxSpeed		     = 7.0
@@ -299,7 +357,8 @@ community			= tushkano
 immunities_sect   = tushkano_immunities_strong
 bleeding_v					= 0.128 ; strong: ratio 1.6, one PM FMJ torso hit does not kill, two do
 wound_incarnation_v			= 0.08
-Velocity_RunFwdNormal	= 5.35,		3.8,			3.8,		0.3,	1	
+Velocity_RunFwdNormal	= 5.35,		6.5,			6.5,		0.3,	1	; NLC: turn 3.8 -> 6.5 rad/s (see the base profile)
+Velocity_RunFwdDamaged	= 2.675,	3.0,			3.0,		0.5,	1 ; NLC: 50 % of the strong run
 
 [tushkano_immunities_strong]
 burn_immunity			= 1			
@@ -316,11 +375,18 @@ fire_wound_immunity		= 1.0
 ;---
 ;	anim		|time[0..1]|hit_power|impulse|impulse_dir (x,y,z)|Field of hit_test(left,right,bottom,top)|TestDist
 ;---
-stand_attack_0 =	  	0.25,	0.2,	20,		0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.0
-stand_attack_1 =	  	0.25,	0.1,	30,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.0
-stand_attack_2 =	  	0.25,	0.15,	35,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.0
+stand_attack_0 =	  	0.25,	0.2,	20,		0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.3 ; NLC: reach 1.3 = aom_close_melee_dist (was 1.0, most close bites started out of reach)
+stand_attack_1 =	  	0.25,	0.1,	30,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.3 ; NLC: reach 1.3 = aom_close_melee_dist (was 1.0, most close bites started out of reach)
+stand_attack_2 =	  	0.25,	0.15,	35,     0.0, 1.0, 0.0,		-1.2, 1.2, -1.6, 1.6,	  1.3 ; NLC: reach 1.3 = aom_close_melee_dist (was 1.0, most close bites started out of reach)
+stand_run_attack_0 =		0.5,	0.15,	40,		0.0, 0.3, 0.7,		-1.2, 1.2, -1.6, 1.6,	  1.7 ; NLC AOM running bite
 
 [electro_tushkano_normal]:m_tushkano_e
+nlc_jump_hit_power = 0.08 ; NLC: strong hop values (docs/TUSHKANO_REDESIGN_DESIGN.md Q4)
+nlc_jump_impulse = 30
+nlc_snake_chance = 1.0 ; NLC: was 0.8
+nlc_snake_amp = 1.3 ; NLC: was 1.1
+nlc_snake_dist = 3, 30 ; NLC: weaves closer, often two loops
+nlc_stride_hop_chance = 0.6
 $spawn				= "monsters\tushkanos\tushkano_normal"
 rank = 401
 icon				= ui_npc_electro_tushkano
