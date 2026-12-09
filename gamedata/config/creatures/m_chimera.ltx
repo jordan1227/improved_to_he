@@ -1,11 +1,23 @@
 [m_chimera_e]:monster_base
+elev_jump               = true ; NLC CHIMERA_SNORK_REDESIGN.md 16.6: the chimera besieges an enemy out of reach and jumps up at it
+elev_jump_max_h         = 9.0 ; m (16.6: chimeras leap high)
+elev_jump_min_dist      = 4 ; m: the perch-strike band (its middle, 11 m, puts the spot 4.8 m out for a 9 m jump-up)
+elev_jump_max_dist      = 18
+elev_jump_chance        = 0.9
+elev_patience           = 75000
+elev_direct_h           = 6.0 ; 17.3: up to this high it attacks with its own jumps (no siege) while it keeps jumping
+elev_shot_policy        = strike ; 17.3: shot in the siege: jumps or re-picks a strike spot, no retreat ring
+elev_jump_block_ms      = 3000 ; 17.3: was the 20 s default
+elev_watch_count        = 0 ; 17.3: no watcher (it stood and stared)
+elev_jump_wait_ms       = 6000 ; 17.3: gives a strike spot up sooner (default 10 s)
+elev_jump_cooldown      = 2500, 4000 ; 17.3: tries again sooner (default 6-10 s)
 concern_enemy_range     = 40 ; NLC stealth M4 (docs/STEALTH_DESIGN.md 18)
 concern_bold            = 1 ; NLC stealth M4 (docs/STEALTH_DESIGN.md 18)
 hunt_time               = 40000 ; NLC stealth pass 5 (docs/STEALTH_DESIGN.md 20)
 hunt_flankers           = 0 ; NLC stealth pass 5 (docs/STEALTH_DESIGN.md 20)
 hunt_flee_losses        = 0 ; NLC stealth pass 5 (docs/STEALTH_DESIGN.md 20)
 hunt_detect_k           = 1.75 ; NLC stealth pass 5 (docs/STEALTH_DESIGN.md 20)
-health_restore_v = 0.002 ; NLC: ~1%/s real; punishes disengaging and kiting
+health_restore_v = 0.002 ; NLC: 1 %/s real (game time x5); 30.4: weak 1, normal 1.5, strong 2.25 %/s (tier sections)
 GroupControlSection				= spawn_group
 SpaceRestrictionSection			= space_restrictor,zone_mosquito_bald,zone_witches_galantine,zone_burning_fuzz1,zone_mincer,zone_gravi_zone
 $spawn               			= "monsters\chimera\chimera_default"		; option for Level Editor
@@ -72,7 +84,7 @@ bone_fire			 			= head_boss				; bone name
 weapon_usage					= 0						; boolean
 
 Spawn_Inventory_Item_Section = mutant_chimera_kogot
-Spawn_Inventory_Item_Probability = 0.2
+Spawn_Inventory_Item_Probability = 0.23 ; CHIMERA_SNORK_REDESIGN.md 32.3: was 0.2 (weak)
 
 ;---------------------------------------------------------------------
 ; Physics
@@ -103,14 +115,14 @@ ph_skel_shot_up_factor        	= 0.25
 ;----------------------------------------------------------------------------
 ; speed factors			         linear | angular_real | angular_path | min |  max
 Velocity_Stand					= 0,		3.5,			1.5,		1,		1
-Velocity_RunFwdNormal			= 7.5,		3.5,			2.0,		0.2,	1	
+Velocity_RunFwdNormal			= 7.5,		5.0,			3.5,		0.2,	1	; NLC 3.4: turn 3.5 / 2.0 -> 5.0 / 3.5 (docs/CHIMERA_SNORK_HOP_DESIGN.md)
 
 Velocity_RunFwdDamaged			= 4.75,  	3.5,			2.0,		0.2,	1
 Velocity_WalkFwdDamaged			= 2.0,		3.0,			2.0,		0.5,	2.0	
 Velocity_WalkFwdNormal			= 3.75,		3.2,			1.2,		0.02,	3.0
 Velocity_Drag					= 1.0,		3.0,			3.0,		1,		1
 Velocity_Steal					= 1.5,		3.0,			2.0,		1,		1
-Velocity_Rotate					= 0.0,      6.0,            1.0,        0.1     1
+Velocity_Rotate					= 0.0,      8.0,            1.0,        0.1,    1	; NLC: the comma before the last value was missing; CHIMERA_SNORK_REDESIGN.md 14.4: 6.0 -> 8.0
 Velocity_JumpGround				= 8.0,		3.5,			2.0,		0.4,	1
 Velocity_JumpStart				= 8.0,		3.5,			2.0,		0.4,	1
 
@@ -123,8 +135,8 @@ Accel_Aggressive				= 10.5
 ;------------------------------------------------------------------------
 prediction_factor				= 1.7
 attack_radius					= 15 ;12   ; run around radius
-prepare_jump_timeout				= 2000 ; ms
-attack_jump_timeout				= 1000 		; ms
+prepare_jump_timeout				= 1400 ; ms (NLC docs/CHIMERA_SNORK_HOP_DESIGN.md 10.7: was 2000)
+attack_jump_timeout				= 500 		; ms (10.7: was 1000; 14.4: was 700)
 stealth_timeout					= 1000		; ms
 num_attack_jumps				= 3
 num_prepare_jumps				= 3
@@ -145,11 +157,89 @@ jump_factor						= 2
 jump_ground_trace_range			= 1.5
 jump_hit_trace_range			= 2
 jump_build_line_distance		= 18.0
+nlc_jump_land_line_steps		= 8, 3, in_place	; CHIMERA_SNORK_REDESIGN.md 25.1: shorter run-outs (the 18 m line failed for 52 of 74 leaps), then the landing clip in place
 jump_min_distance				= 0.5
 jump_max_distance				= 15.0
 jump_max_angle					= 3.14
-jump_max_height					= 3.5
+jump_max_height					= 9.0		; NLC CHIMERA_SNORK_REDESIGN.md 16.6: was 3.5
 jump_auto_aim_factor			= 0.5
+
+;--------------------------------------------------------------------------
+; NLC positioning jumps (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.3): approach leaps, ring juke, running prepare leaps, flank scoring
+;--------------------------------------------------------------------------
+nlc_pos_enabled				= true
+nlc_pos_chance				= 0.5
+nlc_pos_chance_aimed			= 0.7
+nlc_pos_roll_ms				= 1500, 3000
+nlc_pos_cooldown			= 5000, 8000
+nlc_pos_legs				= 2, 3
+nlc_pos_dist				= 15, 50	; end, start (m)
+nlc_pos_start_min			= 24		; the stock cycle runs inside this
+nlc_pos_len				= 7, 10
+nlc_pos_angle				= 25, 40
+nlc_pos_factor				= 1.5, 1.8
+nlc_pos_gap_ms				= 0, 100
+nlc_pos_pause				= 0, 250, 400
+nlc_pos_same_side			= 0
+nlc_pos_juke_chance			= 0.45		; S5 ring juke (15.6: was 0.3)
+nlc_pos_juke_dist			= 12, 18
+nlc_pos_juke_len			= 6, 9
+nlc_pos_juke_angle			= 65, 80
+nlc_pos_juke_every			= 5000, 8000
+nlc_pos_juke_after_attack_ms		= 1500		; 24: no juke this long after an attack jump
+nlc_pos_juke_land			= jump_attack_2	; 28.2: the ring juke lands with its own speed (a juke took 1.07 s)
+nlc_pos_juke_land_speed			= 1.7
+nlc_pos_clear				= 2.5
+nlc_pos_max_dy				= 1.0
+nlc_pos_attack_gap_ms			= 500, 900
+nlc_pos_seen_ms				= 2500		; CHIMERA_SNORK_REDESIGN.md 4.1, 12.4: it lands facing away; seen 2.5 s ago counts (was 1500)
+nlc_land_turn				= 1.6, 1000	; k, ms: turn fast after a landing
+nlc_land_turn_on			= hit		; all | miss | hit: 25.1: not after a missed attack leap (the opening)
+nlc_land_turn_juke			= 1.6, 1000	; 25.1: after a juke (was none: the juke used no boost)
+; NLC CHIMERA_SNORK_REDESIGN.md 13.1, 13.2, 13.5
+nlc_blend_fix				= jump_attack_0, 8, jump_attack_1, 10	; clip, blend rate per s: the glide had accrue 0 (a one-frame snap)
+nlc_chimera_turn_clip_speed		= 1.7		; the rotate step's turn clip (x the land turn), so the feet keep up with the spin (14.4: 1.3 x 8/6)
+nlc_chimera_crouch_speed		= 1.3		; 14.4: jump_attack_0 before a crouched jump, 0.43 -> 0.33 s
+nlc_chimera_rotate_max_ms		= 3000		; 24: the turn before a jump gives up after this (the crouch-turn looped 9.6 s)
+nlc_chimera_attack_max_dist		= 12		; 28.4: no attack leap from farther (15-29 m hit 0 of 11): a prepare leap closes in
+nlc_chimera_aimed_delay_ms		= 600		; 28.4: an attack leap waits this much longer while the player aims at it (not in a frenzy)
+nlc_chimera_prepare_aim_deg		= 50		; 27.4: a prepare leap launches within 50 deg (was 20; the jump refuses past 57)
+nlc_chimera_prepare_crouch		= false		; 27.4: no crouch before a prepare leap (attack leaps keep it: the warning)
+nlc_chimera_run_leap_heading	= 75		; 27.4: the running prepare leap heading gate (was 45)
+nlc_pos_prepare_land_speed		= 1.7		; 27.4: the prepare leap landing x1.7 (about 0.55 -> 0.32 s)
+nlc_pos_land_line			= 2		; m: a flank leg's landing run-out (jump_build_line_distance stays for attack jumps)
+nlc_jump_phys_grace_steps		= 4		; 19.2 / 23: 80 ms after a launch a ground contact keeps no control (rare second cause)
+nlc_jump_hold_path			= true		; 22.1: no path movement in jump flight
+nlc_jump_pass_bushes			= true		; 19.3: jumps through bushes (the trajectory test ignores passable materials); chimera only
+nlc_pos_hp_min				= 0.3		; 15.4: no jukes or legs below this health
+nlc_pos_hit_juke			= 0.3		; 15.3: a hit by the enemy: the juke roll at once, +0.3 chance
+nlc_pos_pursuit				= true
+nlc_pos_carry				= 1.2, 1200	; k0, ms
+nlc_pos_carry_pursuit			= 1.3, 1600
+nlc_pos_ground_skip			= false
+nlc_pos_glide				= jump_attack_1
+nlc_pos_glide_start			= 0
+nlc_pos_land				= jump_attack_2
+nlc_pos_debug_log			= true
+nlc_chimera_running_leap		= true
+nlc_chimera_flank			= true
+nlc_flank_radii				= 7, 11
+nlc_flank_max_dy			= 2.0
+nlc_flank_max_off			= 100		; 12.4: deg; a running flank leg goes at most this far off the line to the enemy (no retreat)
+nlc_flank_w				= 1.0, 0.8, 0, 0.3, 0.3, 0.2	; back, aim, hidden, room, lead, length
+nlc_flank_w_aimed			= 1.2		; the aim weight while aimed at: away from the crosshair first
+nlc_chimera_attack_jumps		= 2, 4
+nlc_chimera_prepare_jumps		= 2, 4
+; every jump of the species
+nlc_jump_clip_hit			= false		; S3: one hit per jump (the in-jump hit)
+nlc_jump_bounce_grace_ms		= 150
+nlc_jump_min_vy				= 2		; 22.2: m/s up at takeoff at least; was 0
+nlc_jump_min_vy_all			= true		; 22.2: for every jump
+nlc_jump_debug_log			= true
+; check-corpse sniff (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.5)
+nlc_eat_sniff_chance			= 0.4
+nlc_eat_sniff_speed			= 1.0
+nlc_corpse_debug_log			= true
 
 
 ;-------------------------------------------------------------------------
@@ -295,13 +385,13 @@ transparency_threshold			= 0.25
 ;	anim			| time[0..1] | hit_power | impulse | impulse_dir (x,y,z)  |	Field of hit_test  (left,right, bottom, top ) |	Test Dist
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 [m_chimera_attack_params]
-jump_attack_1  		= 	0.3,		1.15,		350,       0.0, 1.0, 0.0,		-1.8, 1.8, -1.8, 1.8,							  2.5
+jump_attack_1  		= 	0.3,		1.09,		350,       0.0, 1.0, 0.0,		-1.8, 1.8, -1.8, 1.8,							  2.5 ; 32.3: -5 % (was 1.15)
 
 [m_chimera_attack_params_weak]:m_chimera_attack_params
-jump_attack_1 = 0.3, 0.90, 350, 0.0, 1.0, 0.0, -1.8, 1.8, -1.8, 1.8, 2.5
+jump_attack_1 = 0.3, 0.81, 350, 0.0, 1.0, 0.0, -1.8, 1.8, -1.8, 1.8, 2.5 ; 32.3: -10 % (was 0.90)
 
 [m_chimera_attack_params_strong]:m_chimera_attack_params
-jump_attack_1 = 0.3, 1.30, 350, 0.0, 1.0, 0.0, -1.8, 1.8, -1.8, 1.8, 2.5
+jump_attack_1 = 0.3, 1.235, 350, 0.0, 1.0, 0.0, -1.8, 1.8, -1.8, 1.8, 2.5 ; 32.3: -5 % (was 1.30)
 
 [m_chimera_attack_effector]
 duality_h						= 0.1; 0.01 
@@ -386,6 +476,9 @@ jaw_little			= 0.9, -1, 0.1
 
 
 [chimera_weak]:m_chimera_e
+nlc_pos_juke_len		= 5, 7	; 28.2: weak: shorter ring juke
+nlc_pos_chance		= 0.4	; NLC docs/CHIMERA_SNORK_HOP_DESIGN.md
+nlc_pos_chance_aimed	= 0.6
 attack_params		= m_chimera_attack_params_weak
 Health		= 1200
 $spawn               = "monsters\chimera"			; option for Level Editor
@@ -395,6 +488,7 @@ spec_rank			= weak
 community			= chimera
 
 [chimera_normal]:m_chimera_e
+health_restore_v	= 0.003	; CHIMERA_SNORK_REDESIGN.md 30.4: 1.5 %/s real
 $spawn               = "monsters\chimera"			; option for Level Editor
 visual     = monsters\chimera\chimera_med
 corpse_visual   = monsters\chimera\chimera_med
@@ -404,9 +498,11 @@ immunities_sect	= chimera_normal_immunities
 rank				= 401
 spec_rank			= normal
 community			= chimera
-Spawn_Inventory_Item_Probability = 0.25
+Spawn_Inventory_Item_Probability = 0.30 ; 32.3: was 0.25
 
 [chimera_strong]:m_chimera_e
+health_restore_v	= 0.0045	; 30.4: 2.25 %/s real (electro_chimera inherits)
+nlc_pos_juke_len		= 7, 10	; 28.2: strong: longer ring juke
 attack_params		= m_chimera_attack_params_strong
 $spawn               = "monsters\chimera"   ; option for Level Editor
 visual     = monsters\chimera\chimera_strong
@@ -417,9 +513,11 @@ immunities_sect	= chimera_strong_immunities
 rank    = 801
 spec_rank   = strong
 community   = chimera
-Velocity_RunFwdNormal			= 10.5,		4.3,			3.75,		0.2,	1	
+Velocity_RunFwdNormal			= 10.5,		5.5,			4.5,		0.2,	1	; NLC 3.4: turn 4.3 / 3.75 -> 5.5 / 4.5
 Velocity_RunFwdDamaged			= 6.0,  	3.6,			2.0,		0.2,	1
-Spawn_Inventory_Item_Probability = 0.3
+nlc_pos_chance		= 0.6	; NLC docs/CHIMERA_SNORK_HOP_DESIGN.md
+nlc_pos_chance_aimed	= 0.8
+Spawn_Inventory_Item_Probability = 0.35 ; 32.3: was 0.3
 
 [electro_chimera]:chimera_strong
 bones_particles = electro_chimera_particles

@@ -211,6 +211,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
         .def("nlc_siege_state", &CScriptGameObject::nlc_siege_state)
         .def("nlc_siege_enemy", &CScriptGameObject::nlc_siege_enemy)
         .def("nlc_monster_sound", &CScriptGameObject::nlc_monster_sound)
+        .def("nlc_monster_frenzy", &CScriptGameObject::nlc_monster_frenzy)
         .def("set_default_panic_threshold", &CScriptGameObject::set_default_panic_threshold)
 
         // inventory owner

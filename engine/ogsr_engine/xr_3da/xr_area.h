@@ -45,7 +45,9 @@ public:
     // General collision query
     BOOL RayQuery(collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb, LPVOID user_data, collide::test_callback* tb, const CObject* ignore_object) const;
 
-    bool BoxQuery(Fvector const& box_center, Fvector const& box_z_axis, Fvector const& box_y_axis, Fvector const& box_sizes, xr_vector<Fvector>* out_tris) const;
+    // NLC (CHIMERA_SNORK_REDESIGN.md 19.3): skip_passable ignores triangles of physics-passable materials (bush leaves)
+    bool BoxQuery(Fvector const& box_center, Fvector const& box_z_axis, Fvector const& box_y_axis, Fvector const& box_sizes, xr_vector<Fvector>* out_tris,
+                  bool skip_passable = false) const;
 
     int GetNearest(xr_vector<CObject*>& q_nearest, ICollisionForm* obj, float range);
     int GetNearest(xr_vector<CObject*>& q_nearest, const Fvector& point, float range, CObject* ignore_object);

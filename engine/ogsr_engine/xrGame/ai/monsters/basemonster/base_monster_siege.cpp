@@ -314,14 +314,23 @@ void CBaseMonster::nlc_siege_load(LPCSTR section)
     p.growl_idle = siege_b(section, "elev_growl_idle", false);
     // jump-up: the species' own jump keys (CControlJump) give the band, the angle and the height
     p.jump = siege_b(section, "elev_jump", false);
-    p.jump_min = std::max(READ_IF_EXISTS(pSettings, r_float, section, "jump_min_distance", 2.f), 1.f);
-    p.jump_max = std::max(READ_IF_EXISTS(pSettings, r_float, section, "jump_max_distance", 7.f), p.jump_min + 0.5f);
+    // NLC CHIMERA_SNORK_REDESIGN.md 16.6: elev_jump_min_dist / _max_dist override the species jump band for the perch strike
+    // (its strike spot sits at the band's middle: a 9 m jump-up needs a middle above 10 m)
+    p.jump_min = std::max(READ_IF_EXISTS(pSettings, r_float, section, "elev_jump_min_dist", READ_IF_EXISTS(pSettings, r_float, section, "jump_min_distance", 2.f)), 1.f);
+    p.jump_max = std::max(READ_IF_EXISTS(pSettings, r_float, section, "elev_jump_max_dist", READ_IF_EXISTS(pSettings, r_float, section, "jump_max_distance", 7.f)), p.jump_min + 0.5f);
     p.jump_angle = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "jump_max_angle", 0.5f), 0.05f, 1.5f);
     p.jump_max_h = std::max(siege_f(section, "elev_jump_max_h", READ_IF_EXISTS(pSettings, r_float, section, "jump_max_height", 2.5f)), 0.f);
     p.jump_min_h = std::max(siege_f(section, "elev_jump_min_h", 0.6f), 0.f);
     p.jump_chance = std::clamp(siege_f(section, "elev_jump_chance", 1.f), 0.f, 1.f);
     p.jump_cooldown = siege_v2(section, "elev_jump_cooldown", Fvector2().set(6000.f, 10000.f));
     p.jump_wait = std::max(siege_ms(section, "elev_jump_wait_ms", 10000), 1000u);
+    p.direct_h = std::max(siege_f(section, "elev_direct_h", 0.f), 0.f); // NLC CHIMERA_SNORK_REDESIGN.md 17.3
+    p.direct_ms = std::max(siege_ms(section, "elev_direct_ms", 12000), 2000u);
+    p.direct_block_ms = siege_ms(section, "elev_direct_block_ms", 30000);
+    {
+        LPCSTR sp = siege_s(section, "elev_shot_policy", "retreat");
+        p.shot_strike = sp && !xr_strcmp(sp, "strike");
+    }
     p.jump_block = std::max(siege_ms(section, "elev_jump_block_ms", 20000), 2000u);
 
     // NLC siege pass 3 (docs/DESIGN_monster_siege_pass2.md 20)
@@ -472,6 +481,7 @@ void CBaseMonster::nlc_siege_track()
         s.contact = 0;
         s.elev_since = s.ground_since = s.reach_since = s.reach_block_until = 0;
         s.reach_last = s.fled_until = s.stock_flee_until = s.jump_block_until = 0; // NLC pass 2
+        s.direct_since = s.direct_jump = s.direct_block_until = 0; // NLC 17.3
         for (auto& b : s.burned)
             b.time = 0;
         if (s.active)
@@ -547,7 +557,32 @@ void CBaseMonster::nlc_siege_track()
         self_up = !ai().level_graph().valid_vertex_id(own_v) || Position().y - ai().level_graph().vertex_plane_y(own_v, Position().x, Position().z) > 0.5f;
     }
     const bool up_with_enemy = geom && self_up && _abs(Position().y - enemy->Position().y) < 1.f && Position().distance_to(enemy->Position()) < 4.f;
-    const bool elevated = geom && !reach && !up_with_enemy;
+    // NLC CHIMERA_SNORK_REDESIGN.md 17.3: a jumper attacks an enemy within its own jump height with its attack jumps (the
+    // ai-map does not matter: the stock path returns a monster off the map to its vertex), while it keeps jumping;
+    // elev_direct_ms without a jump: the siege takes over, and the direct attack is blocked direct_block_ms
+    bool direct = false;
+    // (only before a siege: re-checked during one, an expired block ended a running siege and restarted it 12 s later;
+    // a low perch the reach test gave up stays given up)
+    if (!s.active && geom && p.jump && p.direct_h > 0.f && height <= p.direct_h && now >= s.direct_block_until && !perch_blocked)
+    {
+        if (!s.direct_since)
+        {
+            s.direct_since = s.direct_jump = now;
+            SIEGE_LOG("~ [siege] [%s]: [%s] %.1f m up, within its jump reach: attack", cName().c_str(), enemy->cName().c_str(), height);
+        }
+        if (com_man().is_jumping())
+            s.direct_jump = now;
+        direct = now < s.direct_jump + p.direct_ms;
+        if (!direct)
+        {
+            s.direct_since = 0;
+            s.direct_block_until = now + p.direct_block_ms;
+            SIEGE_LOG("~ [siege] [%s]: no jump in %u s within its jump reach: siege", cName().c_str(), p.direct_ms / 1000);
+        }
+    }
+    else if (s.direct_since)
+        s.direct_since = 0;
+    const bool elevated = geom && !reach && !up_with_enemy && !direct;
     // a leashed monster (or an enemy outside the leash) keeps the stock home-point behaviour
     const bool home_ok = at_home() && Home->at_home(ground);
     s.owns = s.active || (geom && home_ok);
@@ -926,6 +961,16 @@ void CBaseMonster::nlc_siege_execute()
                 if (!nlc_siege_flee_ladder("shot while fleeing"))
                     return;
             }
+            else if (p.shot_strike)
+            {
+                // NLC 17.3: an aggressive besieger strikes on: at a strike spot it may jump at once, elsewhere it
+                // re-picks (a strike spot first); no retreat ring, no jump block
+                if (s.perch)
+                    s.next_jump = 0;
+                else
+                    s.reselect = true;
+                SIEGE_LOG("~ [siege] [%s]: shot: strikes on (%s)", cName().c_str(), s.perch ? "jump now" : "re-pick");
+            }
             else if (s.move != eNlcSiegeRetreat)
             {
                 nlc_siege_burn_target();
@@ -949,7 +994,7 @@ void CBaseMonster::nlc_siege_execute()
     }
 
     // NLC pass 2: suppressed (aimed at for a while, near misses) at a held spot: out of sight before the shot lands
-    if (!s.fled && !p.crowd && s.move == eNlcSiegeHold && !s.perch && now >= s.supp_next && nlc_supp_over())
+    if (!s.fled && !p.crowd && !p.shot_strike && s.move == eNlcSiegeHold && !s.perch && now >= s.supp_next && nlc_supp_over()) // 17.3: not a striker
     {
         s.supp_next = now + 3000;
         nlc_siege_burn_target();

@@ -288,6 +288,7 @@ public:
     u32 nlc_siege_state();
     u32 nlc_siege_enemy();
     void nlc_monster_sound(u32 type);
+    void nlc_monster_frenzy(u32 ms); // NLC 28.5: a monster's frenzy for this many ms (0 ends it)
     void SetSection(LPCSTR section);
     void SetObjectName(LPCSTR name);
     void ReloadNextAmmo(u32 next_ammo_type);

@@ -19,7 +19,9 @@ uniform float4 m_nlc_psy_vision_7; // x double vision offset, y its spin speed, 
 uniform float4 m_nlc_psy_vision_8; // x snap (vertigo) 0..1, y ADS focus wobble 0..1, z blink recovery 0..1, w heartbeat pulse 0..1
 uniform float4 m_nlc_psy_vision_9; // x distant-world swim 0..2, y edge colour fringe 0..1, z near / w far distance (m)
 uniform float4 m_nlc_psy_vision_10; // x colour loss 0..1, y red hue tolerance, z grey contrast, w red saturation
-uniform float4 m_nlc_psy_vision_11; // x side of the psy source (height units, + = right): the tunnel centre shifts away from it
+uniform float4 m_nlc_psy_vision_11; // x side of the psy source (height units, + = right): the tunnel centre shifts away from it,
+                                     // fear vignette (the chimera roar, docs/CHIMERA_SNORK_REDESIGN.md 12.3, 13.6): y radius where the
+                                     // dark starts, z its opacity 0..1 (0 = off), w feather
 
 #define NLC_PSY_ELLIPSE 0.8f // < 1 widens the tunnel horizontally
 #define NLC_PSY_HUD_NEAR 1.2f // view distance (m): closer pixels are treated as hands/weapon
@@ -225,11 +227,14 @@ float3 nlc_psy_colour(float3 img)
 
 // Blink, applied by combine_2_naa.ps after bloom, flares and colour grading: the whole view darkens (the centre keeps
 // about a fifth of its light) while pitch black closes in from the edges to about 0.3 from the centre.
+// Fear vignette (the chimera roar, 12.3, 13.6): a dark band closes in from the edges to the radius the script sets, first
+// on the side of the roar (the lean), never fully black (the script's opacity); the centre dims a little.
 float nlc_psy_blink_factor(float2 tc)
 {
     float blink = m_nlc_psy_vision_5.w;
+    float dark = m_nlc_psy_vision_11.z;
     float k = 1.f;
-    [branch] if (blink > 0.001f)
+    [branch] if (blink + dark > 0.001f)
     {
         float aspect = screen_res.x * screen_res.w;
         float2 d = tc - 0.5f;
@@ -237,6 +242,10 @@ float nlc_psy_blink_factor(float2 tc)
         float r = length(d);
         float edge_black = smoothstep(lerp(0.85f, 0.25f, blink), lerp(1.0f, 0.45f, blink), r);
         k = (1.f - blink * 0.78f) * (1.f - edge_black * saturate(blink * 1.5f));
+        float rd = length(d + float2(m_nlc_psy_vision_11.x, 0.f));
+        float r0 = m_nlc_psy_vision_11.y;
+        float fear_black = smoothstep(r0, r0 + max(m_nlc_psy_vision_11.w, 0.02f), rd);
+        k *= (1.f - 0.1f * dark) * (1.f - fear_black * saturate(dark));
     }
     return k;
 }

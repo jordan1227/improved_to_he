@@ -105,6 +105,18 @@ void CStateMonsterHearInterestingSoundAbstract::setup_substates()
         data.sound_type = MonsterSound::eMonsterSoundIdle;
         data.sound_delay = object->db().m_dwIdleSndDelay;
 
+        // NLC K2 (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.5): arrived at a dead pack mate: sniff it once, then look around
+        Fvector corpse;
+        if (const u32 sniff = object->nlc_take_corpse_sniff(m_nlc_serial, corpse))
+        {
+            data.action = ACT_STAND_IDLE;
+            data.spec_params = ASP_CHECK_CORPSE;
+            data.time_out = sniff;
+            data.point = corpse;
+            state->fill_data_with(&data, sizeof(SStateDataActionLook));
+            return;
+        }
+
         Fvector dir;
         object->CoverMan->less_cover_direction(dir);
         data.point.mad(object->Position(), dir, 10.f);

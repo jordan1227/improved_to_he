@@ -31,6 +31,14 @@ void CControlJump::reinit()
 
     m_time_started = 0;
     m_time_next_allowed = 0;
+
+    // NLC: reinit drops an active jump without on_release: put the stock data back and clear the positioning state
+    // (the species reloads its jump data after this)
+    nlc_pos_disarm();
+    m_nlc_pos = false;
+    m_nlc_last_pos = false;
+    m_nlc_glide_start = 0.f;
+    m_nlc_ground_override.invalidate();
 }
 
 void CControlJump::load(LPCSTR section)
@@ -40,6 +48,33 @@ void CControlJump::load(LPCSTR section)
     m_trace_ground_range = READ_IF_EXISTS(pSettings, r_float, section, "jump_ground_trace_range", 1.f);
     m_hit_trace_range = READ_IF_EXISTS(pSettings, r_float, section, "jump_hit_trace_range", 2.f);
     m_build_line_distance = READ_IF_EXISTS(pSettings, r_float, section, "jump_build_line_distance", 1.f);
+    m_nlc_ground_speed = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_jump_ground_speed", 1.f), 0.5f, 3.f); // NLC 13.4
+    m_nlc_hit_min_ms = std::min(u32(READ_IF_EXISTS(pSettings, r_u32, section, "nlc_jump_hit_min_ms", 0)), 500u); // NLC 27.4
+    m_nlc_phys_grace = std::min(u32(READ_IF_EXISTS(pSettings, r_u32, section, "nlc_jump_phys_grace_steps", 0)), 10u); // NLC 19.2
+    m_nlc_pass_bushes = !!READ_IF_EXISTS(pSettings, r_bool, section, "nlc_jump_pass_bushes", false); // NLC 19.3
+    // NLC 25.1: shorter run-out lines after a failed first one, and the landing clip in place as the last resort:
+    // nlc_jump_land_line_steps = <m>, <m>, in_place (batch B: in_place replaces nlc_jump_land_in_place)
+    m_nlc_land_steps.clear();
+    m_nlc_land_in_place = false;
+    if (pSettings->line_exist(section, "nlc_jump_land_line_steps"))
+    {
+        LPCSTR s = pSettings->r_string(section, "nlc_jump_land_line_steps");
+        string32 item;
+        for (int i = 0, n = _GetItemCount(s); i < n && i < 5; ++i)
+        {
+            _GetItem(s, i, item);
+            if (!xr_strcmp(item, "in_place"))
+            {
+                m_nlc_land_in_place = true;
+                continue;
+            }
+            const float d = float(atof(item));
+            if (d >= 0.5f && m_nlc_land_steps.size() < 4)
+                m_nlc_land_steps.push_back(std::min(d, 30.f));
+        }
+    }
+    m_nlc_relaunch_min_t = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_jump_relaunch_min_flight", 0.f), 0.f, 2.f); // NLC 15.7
+    m_nlc_land_line = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_pos_land_line", 0.f), 0.f, 20.f); // NLC 13.5
     m_min_distance = READ_IF_EXISTS(pSettings, r_float, section, "jump_min_distance", 4.f);
     m_max_distance = READ_IF_EXISTS(pSettings, r_float, section, "jump_max_distance", 7.f);
     m_max_angle = READ_IF_EXISTS(pSettings, r_float, section, "jump_max_angle", 0.1f);
@@ -69,6 +104,10 @@ void CControlJump::remove_links(CObject* object)
 
 void CControlJump::activate()
 {
+    // NLC (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.1): a positioning jump keeps its own cooldowns and clips
+    m_nlc_pos = m_data.flags.test(SControlJumpData::eNlcPosJump) && m_nlc_stock_saved;
+    m_nlc_last_pos = false;
+
     m_man->capture_pure(this);
     m_man->subscribe(this, ControlCom::eventAnimationEnd);
     m_man->subscribe(this, ControlCom::eventAnimationStart);
@@ -116,6 +155,36 @@ void CControlJump::on_release()
 
     m_object->path().prepare_builder();
     m_object->set_ignore_collision_hit(false);
+
+    // NLC: a positioning jump hands the stock data back (the next pounce must not take its clips or flags)
+    m_nlc_last_pos = m_nlc_pos;
+    m_nlc_pos = false;
+    if (m_nlc_stock_saved)
+        nlc_pos_disarm();
+}
+
+void CControlJump::nlc_pos_arm(float glide_start)
+{
+    if (!m_nlc_stock_saved)
+    {
+        m_nlc_stock = m_data;
+        m_nlc_stock.target_object = nullptr; // set again by every stock caller; a kept pointer could dangle
+        m_nlc_stock_saved = true;
+    }
+    m_nlc_glide_start = std::clamp(glide_start, 0.f, 0.9f);
+    m_nlc_pos_land_speed = 1.f;
+    m_nlc_pos_land_clip = false;
+}
+
+void CControlJump::nlc_pos_disarm()
+{
+    if (!m_nlc_stock_saved)
+        return;
+    m_data = m_nlc_stock;
+    m_nlc_stock_saved = false;
+    m_nlc_glide_start = 0.f;
+    m_nlc_pos_land_speed = 1.f;
+    m_nlc_pos_land_clip = false;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -123,10 +192,14 @@ void CControlJump::on_release()
 //////////////////////////////////////////////////////////////////////////
 void CControlJump::start_jump(const Fvector& point)
 {
+    // NLC 27.4: the landing speed of this jump (a species may ask for its own once, e.g. the chimera's prepare leap)
+    m_nlc_cur_ground_speed = m_nlc_next_ground_speed > 0.f ? m_nlc_next_ground_speed : m_nlc_ground_speed;
+    m_nlc_next_ground_speed = 0.f;
     // initialize internals
     m_last_time_added_impulse = 0;
     m_velocity_bounced = false;
     m_object_hitted = false;
+    m_nlc_clip_hit = false;
 
     m_target_position = point;
     m_blend_speed = -1.f;
@@ -136,8 +209,11 @@ void CControlJump::start_jump(const Fvector& point)
         Msg("~ [evade] [%s]: jump up %.1f m, %.1f m away", m_object->cNameSect().c_str(), point.y - m_object->Position().y, point.distance_to(m_object->Position()));
 
     m_jump_start_pos = m_object->Position();
+    m_nlc_plan_len = point.distance_to_xz(m_jump_start_pos); // NLC 14.1 (log)
     m_nlc_end_reason = "?";
     m_nlc_relaunch = 0;
+    m_nlc_touch_ms = 0;
+    m_nlc_ground_override.invalidate();
     m_time_started = 0;
     m_jump_time = 0;
     m_last_saved_pos_time = 0;
@@ -257,7 +333,7 @@ void CControlJump::select_next_anim_state()
     case eStatePrepare: ctrl_data->global.set_motion(m_data.state_prepare.motion); break;
     case eStatePrepareInMove: ctrl_data->global.set_motion(m_data.state_prepare_in_move.motion); break;
     case eStateGlide: ctrl_data->global.set_motion(m_data.state_glide.motion); break;
-    case eStateGround: ctrl_data->global.set_motion(m_data.state_ground.motion); break;
+    case eStateGround: ctrl_data->global.set_motion(m_nlc_ground_override.valid() ? m_nlc_ground_override : m_data.state_ground.motion); break; // NLC S2
     default: NODEFAULT;
     }
 
@@ -306,6 +382,18 @@ bool CControlJump::in_auto_aim()
 //////////////////////////////////////////////////////////////////////////
 // Frame update jump state
 //////////////////////////////////////////////////////////////////////////
+static char nlc_env_char(CPHMovementControl* mc)
+{
+    if (!mc)
+        return '?';
+    switch (mc->Environment())
+    {
+    case CPHMovementControl::peOnGround: return 'g';
+    case CPHMovementControl::peInAir: return 'a';
+    default: return 'w';
+    }
+}
+
 void CControlJump::update_frame()
 {
     // check if all jump stages are ended
@@ -323,13 +411,57 @@ void CControlJump::update_frame()
     // from 120 ms through the first half of the jump (a fixed 0.5 m test missed a jump started at a run: the run's own
     // momentum carried it 0.5 m)
     bool nlc_stuck = false;
-    if (m_time_started && m_nlc_relaunch < 2 && m_object->nlc_jump_bounce_grace() && m_jump_time > EPS_L)
+    // NLC 16.2: the launch probe
+    if (m_nlc_probe_stage && m_time_started)
+    {
+        const u32 ms = time() - m_time_started;
+        CPHMovementControl* mc = m_object->character_physics_support()->movement();
+        if (m_nlc_probe_stage == 1 && ms >= 60)
+        {
+            m_nlc_probe_env[1] = nlc_env_char(mc);
+            if (mc)
+                mc->GetCharacterVelocity(m_nlc_probe_v);
+            m_nlc_probe_stage = 2;
+        }
+        else if (m_nlc_probe_stage == 2 && ms >= 120)
+        {
+            m_nlc_probe_env[2] = nlc_env_char(mc);
+            m_nlc_probe_stage = 0;
+            Msg("~ [jump_hit] [%s]: at %u ms: state %c %c %c (0 / 60 / 120 ms; g ground, a air, w wall), moved %.2f m, rise %.2f m; at 60 ms v %.1f across, %.1f up",
+                m_object->cName().c_str(), ms, m_nlc_probe_env[0], m_nlc_probe_env[1], m_nlc_probe_env[2], m_object->Position().distance_to_xz(m_jump_start_pos),
+                m_object->Position().y - m_jump_start_pos.y, _sqrt(m_nlc_probe_v.x * m_nlc_probe_v.x + m_nlc_probe_v.z * m_nlc_probe_v.z), m_nlc_probe_v.y);
+        }
+    }
+    // NLC (CHIMERA_SNORK_REDESIGN.md 14.1): stuck = slow over the ground AND not risen 0.12 m above the take-off. A real
+    // hop is 0.25-0.4 m up at 0.12 s (the progress test alone relaunched every short snork juke in the air, .23); the .24
+    // peInAir latch was set by the run itself (a running body is airborne between strides) and stopped every relaunch
+    // 15.7: a planned flight under nlc_jump_relaunch_min_flight is never relaunched (a stuck short juke just ends short)
+    // 16.2: the test runs for every NLC jump; a stuck jump that may not relaunch (too short, the third time) logs once
+    if (m_time_started && m_object->nlc_jump_bounce_grace() && m_jump_time > EPS_L)
     {
         const float elapsed = float(time() - m_time_started) / 1000.f;
-        if (elapsed > 0.12f && elapsed < 0.5f * m_jump_time)
+        // 17.1: from 50 ms (the stuck first launch of every snork juke showed 0.01-0.02 m rise at 120 ms; a real hop is
+        // 0.1 m up or more by 50 ms): the relaunch comes after about 50 ms instead of 120 ms of a frozen body
+        if (elapsed > 0.05f && elapsed < 0.5f * m_jump_time)
         {
             const float expected = m_target_position.distance_to_xz(m_jump_start_pos) * elapsed / m_jump_time;
-            nlc_stuck = m_object->Position().distance_to_xz(m_jump_start_pos) < 0.5f * expected;
+            const float moved = m_object->Position().distance_to_xz(m_jump_start_pos);
+            const float rise = m_object->Position().y - m_jump_start_pos.y;
+            const bool stuck = moved < 0.5f * expected && rise < (elapsed < 0.12f ? 0.04f : 0.12f);
+            const bool may = m_nlc_relaunch < 2 && m_jump_time >= m_nlc_relaunch_min_t;
+            nlc_stuck = stuck && may;
+            if (stuck && m_object->nlc_jump_log() && (may || !m_nlc_stuck_logged))
+            {
+                m_nlc_stuck_logged = true;
+                // 19.2: the body velocity now (the probe of this launch is re-armed by the relaunch)
+                Fvector v{};
+                if (m_object->character_physics_support()) // review note: guard
+                    if (CPHMovementControl* mc = m_object->character_physics_support()->movement())
+                        mc->GetCharacterVelocity(v);
+                Msg("~ [jump_hit] [%s]: %s at %.0f ms of %.0f: moved %.2f of %.2f m expected, rise %.2f m, v %.1f across, %.1f up", m_object->cName().c_str(),
+                    may ? "relaunch" : (m_nlc_relaunch >= 2 ? "stuck, no third relaunch" : "stuck, too short to relaunch"), elapsed * 1000.f, m_jump_time * 1000.f, moved,
+                    expected, rise, _sqrt(v.x * v.x + v.z * v.z), v.y);
+            }
         }
     }
     if (nlc_stuck)
@@ -339,7 +471,25 @@ void CControlJump::update_frame()
         calculate_jump_time(m_target_position, true);
         nlc_launch();
         m_time_started = time();
-        m_time_next_allowed = m_time_started + m_delay_after_jump;
+        if (!m_nlc_pos) // NLC: a positioning jump leaves the stock cooldown alone
+            m_time_next_allowed = m_time_started + m_delay_after_jump;
+        // NLC 19.1: the glide clip was timed to the first flight; re-time its rest to the new one, or it ends in the air and
+        // the landing clip (the snork's roll) plays before the touch-down
+        if (m_anim_state_current == eStateGlide && m_anim_state_prev == eStateGlide && m_jump_time > EPS_L)
+        {
+            SControlAnimationData* ad = (SControlAnimationData*)m_man->data(this, ControlCom::eControlAnimation);
+            CBlend* glide = m_man->animation().current_blend();
+            if (ad && glide)
+            {
+                float natural = glide->speed;
+                if (IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(m_object->Visual()))
+                    if (CMotionDef* def = ka->LL_GetMotionDef(glide->motionID))
+                        natural = def->Speed();
+                const float left = glide->timeTotal - glide->timeCurrent;
+                if (left > 0.f)
+                    ad->set_speed(left / std::max(natural, 0.01f) / m_jump_time);
+            }
+        }
         if (CBaseMonster::nlc_evade_debug())
             Msg("~ [evade] [%s]: jump still on the ground, launched again (%u)", m_object->cNameSect().c_str(), m_nlc_relaunch);
     }
@@ -397,6 +547,26 @@ void CControlJump::nlc_launch()
     CPHMovementControl* mc = m_object->character_physics_support()->movement();
     const float tk = m_object->nlc_time_k();
     m_nlc_planned_time = m_jump_time;
+    // NLC 16.2: the launch line and the probe (+60 / +120 ms in update_frame)
+    m_nlc_stuck_logged = false;
+    m_nlc_probe_stage = 0;
+    if (m_object->nlc_jump_log() && mc && m_jump_time > EPS_L)
+    {
+        Fvector v;
+        v.sub(m_target_position, m_object->Position());
+        const Fvector flat = Fvector().set(v.x, 0.f, v.z);
+        TransferenceToThrowVel(v, m_jump_time, ph_world->Gravity());
+        Fvector head = m_object->Direction();
+        head.y = 0.f;
+        Fvector cur;
+        mc->GetCharacterVelocity(cur);
+        const float off = (head.square_magnitude() > EPS_L && flat.square_magnitude() > EPS_L) ? rad2deg(angle_between_vectors(head, flat)) : 0.f;
+        m_nlc_probe_env[0] = nlc_env_char(mc);
+        m_nlc_probe_stage = 1;
+        Msg("~ [jump_hit] [%s]: launch %.1f m in %.0f ms: v %.1f across, %.1f up, apex %.2f m, %.0f deg off the heading, running %.1f m/s, %c", m_object->cName().c_str(),
+            flat.magnitude(), m_jump_time * 1000.f, _sqrt(v.x * v.x + v.z * v.z), v.y, v.y > 0.f ? v.y * v.y / (2.f * ph_world->Gravity()) : 0.f, off,
+            _sqrt(cur.x * cur.x + cur.z * cur.z), m_nlc_probe_env[0]);
+    }
     if (tk < 0.999f && m_jump_time > EPS_L)
     {
         Fvector v;
@@ -416,6 +586,9 @@ void CControlJump::nlc_launch()
         mc->Jump(m_target_position, m_jump_time);
         m_object->m_nlc_jump_k = 1.f;
     }
+    // NLC 19.2: the ground contact may not take the control back for a few physics steps after this launch
+    if (m_nlc_phys_grace && mc && mc->PHCharacter())
+        mc->PHCharacter()->nlc_set_jump_grace(m_nlc_phys_grace);
 }
 
 void CControlJump::nlc_jump_done(LPCSTR why)
@@ -466,18 +639,72 @@ bool CControlJump::is_on_the_ground()
 
 void CControlJump::grounding()
 {
+    if (!m_nlc_touch_ms) // NLC 12.4: the first touch-down, for the [jump_hit] log
+    {
+        m_nlc_touch_pos = m_object->Position();
+        m_nlc_touch_ms = Device.dwTimeGlobal;
+    }
     if ((m_data.state_ground.velocity_mask == u32(-1)) || is_flag(SControlJumpData::eGroundSkip) || !m_data.state_ground.motion.valid())
     {
         stop();
         return;
     }
 
-    Fvector target_position;
-    target_position.mad(m_object->Position(), m_object->Direction(), m_build_line_distance);
+    // NLC S2 (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.6): an attack jump that hit may land with the species' quick landing
+    // clip (the stock clip stays for a miss: a dodged pounce leaves an opening)
+    if (!m_nlc_pos && m_object_hitted)
+        m_nlc_ground_override = m_object->nlc_jump_ground_on_hit();
 
-    if (!m_man->build_path_line(this, target_position, u32(-1), m_data.state_ground.velocity_mask | MonsterMovement::eVelocityParameterStand))
+    // NLC 13.5: a positioning leg runs out shorter (the run-out carried a flank leg 3.5-5 m past its spot, away from the enemy)
+    // NLC 25.1: the first line, then the species' shorter ones (nlc_jump_land_line_steps); every failure logged with its
+    // reason (the 18 m chimera line failed for 52 of 74 leaps: the jump ended at the touch-down, no landing, no opening)
+    const float first_line = (m_nlc_pos && m_nlc_land_line > 0.f) ? m_nlc_land_line : m_build_line_distance;
+    string256 fails;
+    fails[0] = 0;
+    bool built = false;
+    for (u32 i = 0; i <= m_nlc_land_steps.size() && !built; ++i)
     {
-        stop();
+        const float d = i == 0 ? first_line : m_nlc_land_steps[i - 1];
+        if (i > 0 && d >= first_line)
+            continue; // shorter lines only
+        if (i > 0)
+            m_man->path_stop(this); // review: a retry must not read the failed attempt's path as built
+        Fvector target_position;
+        target_position.mad(m_object->Position(), m_object->Direction(), d);
+        built = m_man->build_path_line(this, target_position, u32(-1), m_data.state_ground.velocity_mask | MonsterMovement::eVelocityParameterStand);
+        if (!built && m_object->nlc_jump_log())
+        {
+            string64 one;
+            xr_sprintf(one, "%s%.1f m: %s", fails[0] ? "; " : "", d, m_man->path_builder().nlc_special_fail_text());
+            xr_strcat(fails, one);
+        }
+        else if (built && i > 0 && m_object->nlc_jump_log())
+            Msg("~ [jump_hit] [%s]: run-out on a shorter line, %.1f m (%s)", m_object->cName().c_str(), d, fails);
+    }
+
+    if (!built)
+    {
+        // NLC 23 (CHIMERA_SNORK_REDESIGN.md): the run-out line ahead is blocked or off the ai-map. A juke with its own
+        // landing clip (the snork roll) plays it in place instead of ending at the touch-down (2 of 8 jukes lost the roll);
+        // 25.1: an attack jump too, for nlc_jump_land_in_place species (a missed leap keeps its landing, the opening)
+        const bool in_place = m_nlc_pos ? m_nlc_pos_land_clip : m_nlc_land_in_place;
+        if (m_object->nlc_jump_log())
+            Msg("~ [jump_hit] [%s]: run-out path failed (%s)%s", m_object->cName().c_str(), fails, in_place ? ", the landing clip plays in place" : ", jump ends");
+        if (!in_place)
+        {
+            stop();
+            return;
+        }
+        // review: a failed build may leave the movement enabled on a stale path (fail code 4): no slide along it
+        m_man->path_stop(this);
+        m_man->move_stop(this);
+        m_man->dir_stop(this);
+        nlc_jump_done("landed"); // NLC flytrap
+        m_velocity_bounced = false; // no path to finish: the landing clip's end stops the jump
+        m_time_started = 0;
+        m_jump_time = 0;
+        m_anim_state_current = eStateGround;
+        select_next_anim_state();
     }
     else
     {
@@ -544,7 +771,9 @@ void CControlJump::calculate_jump_time(Fvector const& target, bool const check_f
     // NLC: a forced faster (flatter) jump keeps a minimum takeoff speed upward (nlc_jump_min_vy): too flat, the
     // character stays in ground contact on the first physics step, regains ground control and the jump dies in place
     // (bloodsucker flat pounce: "landed" after 0.5 s, moved 0.3 m)
-    if (check_force_factor && m_data.force_factor > 0)
+    // NLC 22.2: nlc_jump_min_vy_all applies the minimum takeoff speed to every jump of the species (a flat or downward
+    // jump slid out on the ground: 8.4 m/s across, -0.26 up, stopped within one physics step)
+    if ((check_force_factor && m_data.force_factor > 0) || m_object->nlc_jump_min_vy_all())
     {
         const float vy_min = m_object->nlc_jump_min_vy();
         const float g = ph_world->Gravity();
@@ -628,7 +857,8 @@ void CControlJump::on_event(ControlCom::EEventType type, ControlCom::IEventData*
 
             nlc_launch(); // NLC flytrap: may stretch m_jump_time by 1 / k
             m_time_started = time();
-            m_time_next_allowed = m_time_started + m_delay_after_jump;
+            if (!m_nlc_pos) // NLC: a positioning jump leaves the stock cooldown alone
+                m_time_next_allowed = m_time_started + m_delay_after_jump;
             //---------------------------------------------------------------------------------
 
             // set angular speed in exclusive force mode
@@ -654,7 +884,35 @@ void CControlJump::on_event(ControlCom::EEventType type, ControlCom::IEventData*
             if (IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(m_object->Visual()))
                 if (CMotionDef* def = ka->LL_GetMotionDef(glide->motionID))
                     natural = def->Speed();
-            ctrl_data->set_speed(glide->timeTotal / std::max(natural, 0.01f) / m_jump_time);
+            // NLC (docs/CHIMERA_SNORK_HOP_DESIGN.md 2.5a, G3): a positioning glide may start past its first frames (a
+            // take-off clip from its take-off frame); the rest of the clip is timed to the flight
+            float share = 1.f;
+            if (m_nlc_pos && m_nlc_glide_start > 0.f)
+            {
+                glide->timeCurrent = glide->timeTotal * m_nlc_glide_start;
+                share = 1.f - m_nlc_glide_start;
+            }
+            ctrl_data->set_speed(glide->timeTotal * share / std::max(natural, 0.01f) / m_jump_time);
+        }
+        // 17.1: a positioning landing clip (the snork's somersault after a juke) at its armed speed
+        else if (m_anim_state_prev == eStateGround && m_nlc_pos && !fsimilar(m_nlc_pos_land_speed, 1.f) && m_man->animation().current_blend())
+        {
+            float natural = m_man->animation().current_blend()->speed;
+            if (IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(m_object->Visual()))
+                if (CMotionDef* def = ka->LL_GetMotionDef(m_man->animation().current_blend()->motionID))
+                    natural = def->Speed();
+            ctrl_data->set_speed(natural * m_nlc_pos_land_speed * m_object->nlc_time_k());
+        }
+        // 14.2: select_next_anim_state has already moved current past the ground state (prev holds it), as for the glide test
+        else if (m_anim_state_prev == eStateGround && !m_nlc_pos && !m_nlc_ground_override.valid() && !fsimilar(m_nlc_cur_ground_speed, 1.f) &&
+                 m_man->animation().current_blend())
+        {
+            // NLC 13.4: the stock landing after a miss (the snork's somersault) plays faster; the ground phase ends with the clip
+            float natural = m_man->animation().current_blend()->speed;
+            if (IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(m_object->Visual()))
+                if (CMotionDef* def = ka->LL_GetMotionDef(m_man->animation().current_blend()->motionID))
+                    natural = def->Speed();
+            ctrl_data->set_speed(natural * m_nlc_cur_ground_speed * m_object->nlc_time_k()); // an explicit speed skips the Flytrap factor in play()
         }
         else
             ctrl_data->set_speed(-1.f);
@@ -670,6 +928,9 @@ void CControlJump::hit_test()
     // NLC (docs/TUSHKANO_REDESIGN_DESIGN.md, E2): a species may hit only late in the flight (a landing window); the
     // landing frame still tests once (update_frame calls hit_test before the landing check)
     if (const float min_rel = m_object->nlc_jump_hit_min_rel(); min_rel > 0.f && !m_nlc_hit_window_off && (!m_time_started || (m_jump_time > EPS_L && relative_time() < min_rel)))
+        return;
+    // NLC 27.4: the snork's hit landed on its takeoff frames (the clip and the reach say "hit" before it leaves the ground)
+    if (!m_nlc_hit_window_off && nlc_hit_floor_closed())
         return;
 
     // Проверить на нанесение хита во время прыжка
@@ -765,7 +1026,7 @@ bool CControlJump::jump_intersect_geometry(Fvector const& target, CObject* const
     Fvector const traj_target = target + Fvector().set(0, 1.2f, 0) - (normalize(start_to_target) * 1);
 
     if (trajectory_intersects_geometry(m_jump_time, traj_start, traj_target, velocity, collide_position, m_object, ignored_object, temp_rq_results, pass_jump_picks,
-                                       pass_collide_tris, sizes))
+                                       pass_collide_tris, sizes, m_nlc_pass_bushes)) // NLC 19.3
     {
         /*
         #ifdef DEBUG

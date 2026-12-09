@@ -150,7 +150,14 @@ void CControlAnimation::play_part(SAnimationPart& part, PlayCallback callback)
     // NLC (docs/TUSHKANO_REDESIGN_DESIGN.md 12): a species may ask for one faster blend into the next global clip (the
     // run taking over from the tushkano's stride hop); the clip's own speed and stop flag are kept
     const float blend_k = (&part == &m_data.global) ? m_object->nlc_next_blend_k() : 0.f;
-    if (blend_k > 0.f)
+    // NLC (CHIMERA_SNORK_REDESIGN.md 13.1): a clip listed in nlc_blend_fix blends at its fixed rate (wins over blend_k)
+    const float fix = (&part == &m_data.global) ? m_object->nlc_blend_fix_rate(part.get_motion()) : 0.f;
+    if (fix > 0.f)
+    {
+        const CMotionDef* def = m_skeleton_animated->LL_GetMotionDef(part.get_motion());
+        part.blend = m_skeleton_animated->LL_PlayCycle(bone_or_part, part.get_motion(), TRUE, fix, fix, def->Speed(), def->StopAtEnd(), callback, this);
+    }
+    else if (blend_k > 0.f)
     {
         const CMotionDef* def = m_skeleton_animated->LL_GetMotionDef(part.get_motion());
         part.blend = m_skeleton_animated->LL_PlayCycle(bone_or_part, part.get_motion(), TRUE, def->Accrue() * blend_k, def->Falloff() * blend_k, def->Speed(),

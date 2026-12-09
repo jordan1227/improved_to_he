@@ -58,9 +58,16 @@ private:
 
     u32 m_num_attack_jumps;
     u32 m_num_prepare_jumps;
+    // NLC (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.3): this cycle's counts (nlc_chimera_attack_jumps / _prepare_jumps ranges)
+    u32 m_max_attack_jumps{};
+    u32 m_max_prepare_jumps{};
 
     TTime m_last_jump_time;
     TTime m_stealth_end_tick;
+    u32 m_nlc_rotate_since{}; // NLC 13.2: when the rotate step began (log)
+    u32 m_nlc_siege_off_since{}; // NLC 17.3: the want flag fell without an end reason (a flicker): held 1.5 s
+    bool m_nlc_siege{}; // NLC 16.6: the siege substate runs (an enemy the chimera cannot reach)
+    void nlc_release_controls();
 
     Fvector m_target;
     u32 m_target_vertex;

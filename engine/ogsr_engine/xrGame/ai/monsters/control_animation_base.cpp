@@ -730,9 +730,14 @@ void CControlAnimationBase::check_hit(MotionID motion, float time_perc)
             dbg_dist_ok ? "ok" : "far", dbg_yaw_ok ? "ok" : "out", dbg_pitch_ok ? "ok" : "out", should_hit ? "hit" : "miss");
 
     if (should_hit)
+    {
         m_object->HitEntity(enemy, params.hit_power, params.impulse, params.impulse_dir);
+        m_object->nlc_on_clip_hit(); // NLC (docs/CHIMERA_SNORK_HOP_DESIGN.md 10.7): a clip hit in a jump is its one hit
+    }
 
-    m_object->MeleeChecker.on_hit_attempt(should_hit);
+    // NLC (10.7 review): a clip miss in mid-jump is not a bite attempt (on_hit_attempt arms the 2.5 s evasion block)
+    if (should_hit || !m_object->com_man().is_jumping())
+        m_object->MeleeChecker.on_hit_attempt(should_hit);
 }
 
 void parse_anim_params(LPCSTR val, SAAParam& anim)

@@ -354,6 +354,7 @@ void CPHSimpleCharacter::SwitchInInitContact()
 }
 void CPHSimpleCharacter::Destroy()
 {
+    m_nlc_jump_grace = 0; // NLC 19.2 (review): no grace left over for a re-created character
     if (!b_exist)
         return;
     b_exist = false;
@@ -536,6 +537,9 @@ void CPHSimpleCharacter::PhDataUpdate(dReal /**step/**/)
 
 void CPHSimpleCharacter::PhTune(dReal step)
 {
+    // NLC 19.2: the grace counts the steps after the jump was applied (b_jump pending = not yet)
+    if (m_nlc_jump_grace && !b_jump)
+        --m_nlc_jump_grace;
     m_last_move.set(cast_fv(dBodyGetPosition(m_body)));
     m_elevator_state.PhTune(step);
     b_air_contact_state = !is_contact;
@@ -611,7 +615,7 @@ void CPHSimpleCharacter::PhTune(dReal step)
 
     const dReal* velocity = dBodyGetLinearVel(m_body);
     dReal linear_vel_smag = dDOT(velocity, velocity);
-    if (b_lose_control &&
+    if (b_lose_control && !m_nlc_jump_grace && // NLC 19.2
         (b_on_ground && m_ground_contact_normal[1] > M_SQRT1_2 / 2.f
          //&&
          //			!b_external_impulse

@@ -910,6 +910,15 @@ void CScriptGameObject::nlc_monster_sound(u32 type)
     monster->set_state_sound(type, true);
 }
 
+// NLC 28.5 (CHIMERA_SNORK_REDESIGN.md): the chimera's roar starts its frenzy
+void CScriptGameObject::nlc_monster_frenzy(u32 ms)
+{
+    CBaseMonster* monster = smart_cast<CBaseMonster*>(&object());
+    if (!monster || !monster->g_Alive())
+        return;
+    monster->nlc_set_frenzy(ms);
+}
+
 void CScriptGameObject::jump(const Fvector& position, float factor)
 {
     CBaseMonster* monster = smart_cast<CBaseMonster*>(&object());

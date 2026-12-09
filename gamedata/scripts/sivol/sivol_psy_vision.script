@@ -170,6 +170,26 @@ local DEFAULTS = {
 	burst_cold = 0.35, -- extra cold share in the centre during a burst
 	burst_shock_duration = 2.6, -- the cold pulse of a burst lasts longer than a hit pulse
 	burst_blink = 0.35, -- blink a full burst adds
+	-- the chimera roar (burst kind "roar", docs/CHIMERA_SNORK_REDESIGN.md 4.2): fear, not psy. The tunnel closes and the
+	-- ears duck (no double vision, no cold tint, no chorus or warble); psy artifacts do not calm it
+	roar_duration = 2.4, -- seconds at power 1
+	roar_tunnel = 0.7, -- tunnel strength (the psy edge warp, ghosting, defocus) a full roar forces (13.6: was 0.25)
+	roar_dark_attack = 0.15, -- s: the fear vignette closes in this fast (shader nlc_psy_blink_factor, m_nlc_psy_vision_11)
+	roar_dark_hold = 0.35, -- share of its time it stays at the peak before it opens again
+	-- 13.6: the vignette's look (live: fl sivol_psy_vision.set("roar_dark_opacity", 0.6))
+	roar_dark_opacity = 0.7, -- the darkest it gets (1 = black)
+	roar_dark_r_far = 0.65, -- radius (screen heights from the centre) where the dark starts at the weakest roar
+	roar_dark_r_full = 0.15, -- and at the strongest
+	roar_dark_feather = 0.45, -- width of the fade from clear to dark
+	roar_blink = 0.5, -- blink at the start of a full roar
+	-- CHIMERA_SNORK_REDESIGN.md 30.3: the roar's own shake channel (the psy ramp's weak end was barely visible): at amp 1
+	-- the HUD hand shake (engine clamp 2.0), its speed while the roar leads, the camera tremor (rad); full for
+	-- roar_shake_full_k x the drain time, then a linear taper over roar_shake_taper_k x it
+	roar_hand_shake = 1.6, roar_hand_hz = 2.5, roar_tremor = 0.0125,
+	roar_shake_full_k = 1.5, roar_shake_taper_k = 2.0,
+	roar_shake_log = true, -- testing: one line per roar shake (independent of debug_on); set false before release
+	roar_gain = 0.55, -- hearing volume drop at the peak
+	roar_hf = 0.8, -- high-frequency cut at the peak
 
 	slam_pitch = 0.24, -- pseudodog slam: camera down (radians) at mask_k 1
 	slam_yaw = 0.07, -- random side component
@@ -232,6 +252,14 @@ local beat_phase, beat_index, beat_v, bpm = 0, 0, 0, 65
 local heart_t = 0 -- time_global of the last heart step (sivol_bleed_fx uses this clock while it runs)
 local tremor_amp, cam_h, cam_p = 0, 0, 0 -- camera offsets written so far (tremor + slam), relative to the user's aim
 local shake_v, next_spell_at = 0, nil -- current shake level 0..1 (spells included)
+-- CHIMERA_SNORK_REDESIGN.md 28.5: the chimera roar's shake: full for the effect time, then a linear taper over 1.5x it
+local roar_shake = nil -- { amp, full_until, end_t } (time_global ms)
+local function roar_shake_level(now)
+	if not roar_shake then return 0 end
+	if now >= roar_shake.end_t then roar_shake = nil return 0 end
+	if now <= roar_shake.full_until then return roar_shake.amp end
+	return roar_shake.amp * (roar_shake.end_t - now) / math.max(roar_shake.end_t - roar_shake.full_until, 1)
+end
 local art_k, art_next_scan, art_next_roll, calm = 0, 0, 0, 1 -- artifact strength, effect multiplier
 local art_override -- test_artifact()
 local art_restore = 0 -- belt restore speed (or the test override)
@@ -601,6 +629,7 @@ local function update_shake(now, dt, psy)
 		spell = ev("spell")
 	end
 	local target = s * (cfg.shake_base + (1 - cfg.shake_base) * spell) * calm
+	-- 28.5: the roar's shake (gameplay, like the aim effects): the larger of the two
 	shake_v = exp_step(shake_v, target, target > shake_v and 3 or 2, dt)
 	return shake_v
 end
@@ -629,6 +658,8 @@ end
 
 local function update_camera(dt)
 	local target = (cfg.aim_effects and cfg.camera_writes) and cfg.tremor * clamp(shake_v + ev("snap") * 0.3, 0, 1.3) or 0
+	-- 30.3: the roar's own tremor (the larger of the two)
+	if cfg.aim_effects and cfg.camera_writes then target = math.max(target, cfg.roar_tremor * roar_shake_level(time_global())) end
 	tremor_amp = exp_step(tremor_amp, target, 3, dt)
 	if level.main_input_receiver() then return end -- menus: hold still, continue on return
 	local t = time_global() * 0.001 * cfg.tremor_speed
@@ -653,9 +684,10 @@ local function update_hand_shake(k)
 end
 
 local hand_hz_sent = -1
-local function update_hand_shake_speed(psy)
+local function update_hand_shake_speed(psy, roar_leads)
 	if not level.nlc_set_psy_hand_shake_speed then return end
 	local hz = cfg.hand_shake_hz + (cfg.hand_shake_hz_low - cfg.hand_shake_hz) * ramp(psy, cfg.shake_start, cfg.shake_full, 1)
+	if roar_leads then hz = math.max(hz, cfg.roar_hand_hz) end -- 30.3
 	if math.abs(hz - hand_hz_sent) < 0.05 then return end
 	level.nlc_set_psy_hand_shake_speed(hz)
 	hand_hz_sent = hz
@@ -713,8 +745,9 @@ local function update_audio(now, dt, actor, psy)
 	send_exempt()
 	local h = clamp(ramp(psy, cfg.hear_start, cfg.floor_psy, cfg.hear_curve) + crisis * 0.3, 0, 1) * calm * fx_k
 	local blink, burst_v = ev("blink") * fx_k, ev("burst") * fx_k
-	local gain = (1 - cfg.hear_gain * h) * (1 - 0.6 * blink) * (1 - 0.4 * burst_v)
-	local hf = (1 - cfg.hear_hf * h) * (1 - 0.8 * blink) * (1 - 0.6 * burst_v)
+	local roar_v = ev("roar") * fx_k -- the chimera roar: a dry duck (gain and highs only, no chorus or warble)
+	local gain = (1 - cfg.hear_gain * h) * (1 - 0.6 * blink) * (1 - 0.4 * burst_v) * (1 - cfg.roar_gain * roar_v)
+	local hf = (1 - cfg.hear_hf * h) * (1 - 0.8 * blink) * (1 - 0.6 * burst_v) * (1 - cfg.roar_hf * roar_v)
 	local wet = cfg.chorus and clamp(cfg.hear_wet * h + (0.4 * burst_v + 0.3 * ev("focus") * fx_k) * calm, 0, 1) or 0
 	local warble = cfg.hear_warble * h + 0.02 * burst_v + 0.01 * ev("snap")
 	set_hearing(gain, hf, wet, warble, bpm / 60 * 0.25, 0.12)
@@ -860,6 +893,7 @@ local function clear_all()
 	next_episode_at = nil
 	slam = nil
 	shake_v, next_spell_at = 0, nil
+	roar_shake = nil
 	hit_stress, stress_v, stress_hold, stress_acc, stress_win = 0, 0, 0, 0, 0
 	src_pos, src_until, lean_v = nil, 0, 0
 	clear_depth, clear_now = 0, 0
@@ -910,17 +944,26 @@ local function update_vision(now, dt, actor, psy, epsy, rise_rate)
 	-- artifacts and the master strength: everything eases toward calm (the tunnel opens back toward radius_zero)
 	local c = calm * fx_k
 	radius = cfg.radius_zero + (radius - cfg.radius_zero) * c
+	-- the chimera roar after the calming: psy artifacts do not open it (only the master strength scales it)
+	local roar_t = ev("roar") * cfg.roar_tunnel * fx_k
+	if roar_t > 0 then
+		radius = math.min(radius, cfg.radius_zero + (cfg.radius_full - cfg.radius_zero) * roar_t)
+	end
 
 	if params_dirty then push_params() end
-	shader_set_custom_param("m_nlc_psy_vision", vis_strength * c, shock * c, cfg.hud_warp, cfg.ghost)
+	shader_set_custom_param("m_nlc_psy_vision", math.max(vis_strength * c, roar_t), shock * c, cfg.hud_warp, cfg.ghost)
 	shader_set_custom_param("m_nlc_psy_vision_2", radius, snap_roll, cfg.feather, cfg.breathe)
-	shader_set_custom_param("m_nlc_psy_vision_5", cfg.ghost_dist, shock_phase, duality * c, blink * c)
+	shader_set_custom_param("m_nlc_psy_vision_5", cfg.ghost_dist, shock_phase, duality * c, math.max(blink * c, ev("roar_blink") * fx_k))
 	shader_set_custom_param("m_nlc_psy_vision_7", cfg.duality_dist, cfg.duality_spin, cfg.edge_gain,
 		cfg.cold_global + burst_v * cfg.burst_cold)
 	shader_set_custom_param("m_nlc_psy_vision_8", ev("snap") * c, focus_v * c, math.max(ev("recover"), ev("veil")) * c, beat_v * c)
 	shader_set_custom_param("m_nlc_psy_vision_9", world * c, fringe * c, cfg.world_near, cfg.world_far)
 	shader_set_custom_param("m_nlc_psy_vision_10", colour * c, cfg.colour_hue, cfg.colour_contrast, cfg.colour_boost)
-	shader_set_custom_param("m_nlc_psy_vision_11", lean_v * c, 0, 0, 0)
+	-- the roar's vignette leans away from the chimera too; psy artifacts do not calm it (only the master strength)
+	local roar_d = ev("roar_dark") * fx_k
+	local dark_r = cfg.roar_dark_r_far + (cfg.roar_dark_r_full - cfg.roar_dark_r_far) * clamp(roar_d, 0, 1)
+	local dark_a = cfg.roar_dark_opacity * clamp(roar_d * 1.6, 0, 1)
+	shader_set_custom_param("m_nlc_psy_vision_11", lean_v * math.max(c, roar_d > 0 and fx_k or 0), dark_r, dark_a, cfg.roar_dark_feather)
 
 	update_audio(now, dt, actor, epsy)
 
@@ -975,8 +1018,11 @@ local function on_update()
 	update_envs(dt)
 	update_shake(now, dt, epsy)
 	update_camera(dt)
-	update_hand_shake(cfg.aim_effects and cfg.hand_shake * shake_v or 0)
-	update_hand_shake_speed(epsy)
+	-- 30.3: the psy shake or the roar's own channel, the larger
+	local psy_hand = cfg.aim_effects and cfg.hand_shake * shake_v or 0
+	local roar_hand = cfg.aim_effects and cfg.roar_hand_shake * roar_shake_level(now) or 0
+	update_hand_shake(math.max(psy_hand, roar_hand))
+	update_hand_shake_speed(epsy, roar_hand > psy_hand)
 
 	-- Legacy PPEs (the engine no longer adds them; same factors as before).
 	legacy_psy_on = set_legacy_pp(not shader_on() and psy < 0.95, legacy_psy_on, "snd_shock.ppe", LEGACY_PSY_PP_ID, 1 - psy)
@@ -1001,6 +1047,41 @@ end
 -- opts.from = position of the source: the wave and the tunnel lean toward it.
 function burst(power, legacy_ppe, legacy_id, opts)
 	power = clamp(power or 1, 0, 1)
+	if opts and opts.kind == "roar" then
+		-- 28.5: the hand shake and tremor first (gameplay: they run with the psy picture off too)
+		local amp, sdur = clamp(tonumber(opts.shake) or 0, 0, 1), tonumber(opts.shake_dur) or 0
+		if amp > 0 and sdur > 0 then
+			local now = time_global()
+			local full_until = now + sdur * cfg.roar_shake_full_k * 1000
+			local end_t = full_until + sdur * cfg.roar_shake_taper_k * 1000
+			if not roar_shake or roar_shake_level(now) < amp then
+				roar_shake = { amp = amp, full_until = full_until, end_t = end_t }
+			else
+				roar_shake.full_until, roar_shake.end_t = math.max(roar_shake.full_until, full_until), math.max(roar_shake.end_t, end_t)
+			end
+			if cfg.roar_shake_log or debug_on then
+				log2("[psy_vision] roar shake amp %.2f: hand %.2f at %.1f Hz, tremor %.4f rad; full %.1f s, taper %.1f s", amp, amp * cfg.roar_hand_shake,
+					cfg.roar_hand_hz, amp * cfg.roar_tremor, sdur * cfg.roar_shake_full_k, sdur * cfg.roar_shake_taper_k)
+			end
+		end
+		-- the chimera roar: its own envelope (tunnel and hearing duck), a short blink, the side it came from
+		if not route_bursts() then return false end
+		if opts.from then
+			src_pos, src_until = vector():set(opts.from), time_global() + math.max(cfg.roar_duration, tonumber(opts.dark_dur) or 0) * 1000
+		end
+		-- 13.6: the warp lasts as long as the vignette (the stamina drain)
+		local dur = math.max(cfg.roar_duration * (opts.dur_k or 1), tonumber(opts.dark_dur) or 0)
+		start_env("roar", dur, clamp(0.12 / dur, 0.01, 0.5), power, 0.35)
+		-- 12.3: the fear vignette (real black from the edges), as long as the stamina drain
+		local dark = clamp(tonumber(opts.dark) or 0, 0, 1)
+		if dark > 0 then
+			local ddur = math.max(tonumber(opts.dark_dur) or dur, 0.5)
+			start_env("roar_dark", ddur, clamp(cfg.roar_dark_attack / ddur, 0.01, 0.5), dark, cfg.roar_dark_hold)
+		end
+		if cfg.roar_blink > 0 then start_env("roar_blink", 0.6, 0.2, power * cfg.roar_blink, 0.2) end -- its own blink: no calm, no whispers
+		vlog("roar power=%.2f dur=%.2f dark=%.2f", power, dur, tonumber(opts.dark) or 0)
+		return false
+	end
 	local dur_k = 1
 	if opts and opts.from then
 		src_pos, src_until = vector():set(opts.from), time_global() + cfg.burst_duration * 1000

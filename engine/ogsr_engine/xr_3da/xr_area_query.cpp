@@ -2,12 +2,14 @@
 
 #include "xr_area.h"
 #include "xr_object.h"
+#include "GameMtlLib.h" // NLC 19.3
 
 #include "../xrCore/_vector3d_ext.h"
 
 using namespace collide;
 
-bool CObjectSpace::BoxQuery(Fvector const& box_center, Fvector const& box_z_axis, Fvector const& box_y_axis, Fvector const& box_sizes, xr_vector<Fvector>* out_tris) const
+bool CObjectSpace::BoxQuery(Fvector const& box_center, Fvector const& box_z_axis, Fvector const& box_y_axis, Fvector const& box_sizes, xr_vector<Fvector>* out_tris,
+                            bool skip_passable) const
 {
     ZoneScoped;
 
@@ -42,9 +44,14 @@ bool CObjectSpace::BoxQuery(Fvector const& box_center, Fvector const& box_z_axis
     xrXRC xrc;
     xrc.frustum_query(CDB::OPT_FULL_TEST, &Static, frustum);
 
-    if (out_tris)
+    u32 solid = 0;
+    for (CDB::RESULT* result = xrc.r_begin(); result != xrc.r_end(); ++result)
     {
-        for (CDB::RESULT* result = xrc.r_begin(); result != xrc.r_end(); ++result)
+        // NLC 19.3: a passable material (bush leaves) does not block when asked
+        if (skip_passable && GMLib.GetMaterialByIdx(u16(result->material))->Flags.test(SGameMtl::flPassable))
+            continue;
+        ++solid;
+        if (out_tris)
         {
             out_tris->push_back(result->verts[0]);
             out_tris->push_back(result->verts[1]);
@@ -52,5 +59,5 @@ bool CObjectSpace::BoxQuery(Fvector const& box_center, Fvector const& box_z_axis
         }
     }
 
-    return !!xrc.r_count();
+    return solid != 0;
 }

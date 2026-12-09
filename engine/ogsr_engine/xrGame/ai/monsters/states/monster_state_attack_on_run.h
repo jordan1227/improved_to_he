@@ -69,6 +69,8 @@ private:
     // monster drives at the enemy for up to 1.5 s so the standing melee (aom_close_melee_dist) can start
     TTime m_nlc_band_since{};
     float m_nlc_band_outer{}; // the last disallowed AOM bite distance for the main enemy
+    bool m_nlc_prefer_bite{}; // 30.1: this go_close phase rolled for the running bite (no pounce inside nlc_aom_prefer dist)
+    bool m_nlc_runup_logged{}; // 32.1: the run-up hold logged once per run-off
     bool m_nlc_close_in{};
     bool m_nlc_band_timeout_logged{};
 

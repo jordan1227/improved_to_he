@@ -34,6 +34,7 @@
 #include "../control_direction_base.h"
 #include "../control_movement_base.h"
 #include "../control_path_builder_base.h"
+#include "../control_jump.h" // NLC 26.2
 #include "../monster_cover_manager.h"
 #include "../monster_home.h"
 #include "../../../inventory.h"
@@ -346,6 +347,7 @@ void CBaseMonster::UpdateCL()
     m_pPhysics_support->in_UpdateCL();
 
     nlc_anim_test_update(); // NLC clip debug view (E8): idle unless nlc_anim_test was called
+    nlc_pos_update(); // NLC positioning jumps, jump logs, sniff (docs/CHIMERA_SNORK_HOP_DESIGN.md)
 }
 
 void CBaseMonster::shedule_Update(u32 dt)
@@ -560,7 +562,12 @@ void CBaseMonster::ChangeTeam(int team, int squad, int group)
     }
 }
 
-void CBaseMonster::SetTurnAnimation(bool turn_left) { (turn_left) ? anim().SetCurAnim(eAnimStandTurnLeft) : anim().SetCurAnim(eAnimStandTurnRight); }
+void CBaseMonster::SetTurnAnimation(bool turn_left)
+{
+    if (nlc_snake_keep_run_turn()) // NLC T1 (shared weave): a weave bend keeps the run clip
+        return;
+    (turn_left) ? anim().SetCurAnim(eAnimStandTurnLeft) : anim().SetCurAnim(eAnimStandTurnRight);
+}
 
 void CBaseMonster::set_state_sound(u32 type, bool once)
 {
@@ -573,7 +580,15 @@ void CBaseMonster::set_state_sound(u32 type, bool once)
         // handle situation, when monster want to play attack sound for the first time
         if ((type == MonsterSound::eMonsterSoundAggressive) && (m_prev_sound_type != MonsterSound::eMonsterSoundAggressive))
         {
-            sound().play(MonsterSound::eMonsterSoundAttackHit);
+            // NLC 26.2 (CHIMERA_SNORK_REDESIGN.md): a positioning jump (a juke) hands the attack state back and the first
+            // aggressive request snarled again: once per juke. Not during one, nor within 1.5 s after it
+            CControlJump* jc = com_man().get_jump_control();
+            const bool pos_jump = (jc && com_man().is_jumping() && jc->nlc_pos_active()) ||
+                (m_nlc_pos.pos_jump_end_at && Device.dwTimeGlobal < m_nlc_pos.pos_jump_end_at + 1500);
+            if (nlc_jump_log())
+                Msg("~ [jump_hit] [%s]: first aggressive sound (prev %u)%s", cName().c_str(), m_prev_sound_type, pos_jump ? ": skipped (positioning jump)" : ": snarl");
+            if (!pos_jump)
+                sound().play(MonsterSound::eMonsterSoundAttackHit);
         }
         else
         {
@@ -870,6 +885,17 @@ bool CBaseMonster::check_start_conditions(ControlCom::EControlType type)
         return false;
     }
 
+    // NLC (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.2, 3.3): pounces and attack jumps wait while a positioning chain runs and
+    // for its attack gap; the chain's own legs and the siege's jump-up pass
+    if (type == ControlCom::eControlJump && !m_nlc_pos_call && !nlc_siege_jump_call() && nlc_pos_blocking())
+        return false;
+
+    // NLC 32.1 (CHIMERA_SNORK_REDESIGN.md): an approach that prefers the running bite takes no pounce inside the prefer
+    // distance, the standing-melee interlude included (the 30.1 gate lived in the AOM state and missed it)
+    if (type == ControlCom::eControlJump && !m_nlc_pos_call && !nlc_siege_jump_call() && Device.dwTimeGlobal < m_nlc_aom_prefer_until)
+        if (const CEntityAlive* e = EnemyMan.get_enemy(); e && e->Position().distance_to(Position()) < nlc_aom_prefer_dist())
+            return false;
+
     if (type == ControlCom::eControlRotationJump)
     {
         EMonsterState state = StateMan->get_state_type();
@@ -987,6 +1013,10 @@ bool CBaseMonster::can_attack_on_move() { return m_attack_on_move_params.enabled
 bool CBaseMonster::aom_close_melee_allowed(bool continuing)
 {
     if (!m_attack_on_move_params.enabled || m_attack_on_move_params.close_melee_dist <= 0.f)
+        return false;
+    // NLC (docs/CHIMERA_SNORK_HOP_DESIGN.md 10.7): not during a jump: the gate opened in the pounce landing and the
+    // landing carried the monster 3-4 m away before a bite (first test: 7 starts, 0 bites)
+    if (com_man().is_jumping())
         return false;
     if (continuing)
         return true;

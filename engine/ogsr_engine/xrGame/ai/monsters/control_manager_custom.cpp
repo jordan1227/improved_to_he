@@ -399,6 +399,45 @@ bool CControlManagerCustom::jump(const SControlJumpData& ta)
     return true;
 }
 
+bool CControlManagerCustom::nlc_pos_jump(CEntityAlive* target_object, const Fvector& position, MotionID glide, float glide_start, MotionID ground, u32 ground_vel_mask)
+{
+    if (!m_jump || m_jump->is_active() || !glide.valid())
+        return false;
+    if (m_object->GetScriptControl())
+        return false;
+    // a captured control (sequencer, triple animation, threaten, rotation jump) refuses here (BLOODSUCKER_AI 5.9)
+    if (!m_man->check_start_conditions(ControlCom::eControlJump))
+        return false;
+    if (!m_object->check_start_conditions(ControlCom::eControlJump))
+        return false;
+
+    SControlJumpData data = m_jump->setup_data(); // a copy: the stored data stays the stock data
+    data.target_object = target_object;
+    data.target_position = position;
+    data.flags.assign(SControlJumpData::eUseTargetPosition | SControlJumpData::ePrepareSkip | SControlJumpData::eGlidePlayAnimOnce | SControlJumpData::eNlcPosJump);
+    data.state_prepare.motion.invalidate();
+    data.state_prepare_in_move.motion.invalidate();
+    data.state_glide.motion = glide;
+    if (ground.valid() && ground_vel_mask != u32(-1))
+    {
+        data.state_ground.motion = ground;
+        data.state_ground.velocity_mask = ground_vel_mask;
+    }
+    else
+    {
+        data.state_ground.motion.invalidate();
+        data.flags.Or(SControlJumpData::eGroundSkip);
+    }
+
+    m_jump->nlc_pos_arm(glide_start);
+    if (!jump(data))
+    {
+        m_jump->nlc_pos_disarm();
+        return false;
+    }
+    return true;
+}
+
 void CControlManagerCustom::jump(const Fvector& position)
 {
     if (!m_man->check_start_conditions(ControlCom::eControlJump))

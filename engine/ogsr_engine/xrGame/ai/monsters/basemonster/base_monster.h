@@ -716,6 +716,7 @@ public:
     // the attack state machine owns a siege substate (CStateMonsterAttackSiege)
     void nlc_siege_register() { m_nlc_siege_supported = true; }
     bool nlc_siege_wanted() const { return m_nlc_siege.want; }
+    LPCSTR nlc_siege_end_reason() const { return m_nlc_siege.end_reason; } // 17.3: null while only the want flag flickers
     bool nlc_siege_active() const { return m_nlc_siege.active; }
     void nlc_siege_begin();
     void nlc_siege_execute();
@@ -762,11 +763,33 @@ public:
     // NLC: a point the enemy cannot see the monster at although in its line of sight (a cloaked bloodsucker far enough)
     virtual bool nlc_siege_cloak_hidden(const Fvector& feet, const CEntityAlive* enemy) const { return false; }
     // NLC: CControlJump ignores velocity bounces this long after takeoff (0 = stock)
-    virtual u32 nlc_jump_bounce_grace() const { return 0; }
-    // NLC: a forced (faster) jump keeps at least this takeoff speed upward, m/s (0 = stock)
-    virtual float nlc_jump_min_vy() const { return 0.f; }
-    // NLC: CControlJump's time divisor for an unforced jump (stock: jump_factor; lower = a longer, higher arc)
-    virtual float nlc_jump_factor(float base) const { return base; }
+    // (species section nlc_jump_bounce_grace_ms, docs/CHIMERA_SNORK_HOP_DESIGN.md 3.1; the bloodsucker keeps its own)
+    virtual u32 nlc_jump_bounce_grace() const { return m_nlc_pos_p.bounce_grace; }
+    // NLC: a forced (faster) jump keeps at least this takeoff speed upward, m/s (0 = stock; nlc_jump_min_vy)
+    virtual float nlc_jump_min_vy() const { return m_nlc_pos_p.min_vy; }
+    bool nlc_jump_min_vy_all() const { return m_nlc_pos_p.min_vy_all && m_nlc_pos_p.min_vy > 0.f; }
+    float nlc_prepare_land_speed() const { return m_nlc_pos_p.prepare_land_speed; } // 27.4
+    bool nlc_aom_commit() const { return m_nlc_pos_p.aom_commit; } // 28.1
+    // 30.1: nlc_aom_prefer = chance, dist: per go_close phase, no pounce inside dist when the roll wins (a running bite)
+    float nlc_aom_prefer_chance() const { return m_nlc_pos_p.aom_prefer.x; }
+    float nlc_aom_prefer_dist() const { return m_nlc_pos_p.aom_prefer.y; }
+    float nlc_aom_runup_dist() const { return m_nlc_pos_p.aom_runup; } // 32.1
+    LPCSTR m_nlc_jump_tag{}; // 30.2: set by a species state right before its jump call (static string), for the [jump_hit] log
+    u32 m_nlc_jump_tag_at{}; // 30.2 (review): when it was set; a tag older than 300 ms at the jump start is stale
+    // NLC 31.1: the attack-on-move bite is playing (the standing melee waits for it); the 30.1 roll kept over a melee
+    // interlude (the AOM state left at m_nlc_aom_left_at with m_nlc_aom_prefer_kept)
+    bool m_nlc_aom_biting{};
+    bool m_nlc_aom_prefer_kept{};
+    u32 m_nlc_aom_left_at{};
+    // NLC 32.1: the approach prefers the running bite until this time (refreshed by the AOM state while it does; it outlives
+    // a standing-melee interlude); check_start_conditions refuses stock jumps inside nlc_aom_prefer dist meanwhile
+    u32 m_nlc_aom_prefer_until{};
+    virtual bool nlc_jump_in_flight() const; // NLC 22.1 (nlc_jump_hold_path)
+    // NLC: CControlJump's time divisor for an unforced jump (stock: jump_factor; lower = a longer, higher arc); a
+    // positioning leg uses its own rolled factor while it is checked and while it flies
+    virtual float nlc_jump_factor(float base) const;
+    // NLC S2: the landing clip of an attack jump that hit (invalid = the stock landing; nlc_jump_ground_on_hit)
+    virtual MotionID nlc_jump_ground_on_hit() const { return m_nlc_pos.ground_on_hit; }
     // NLC tushkano overhaul (docs/TUSHKANO_REDESIGN_DESIGN.md): CControlJump::hit_test hits only from this relative
     // flight time on (0 = stock: the first frame in range, even before liftoff)
     virtual float nlc_jump_hit_min_rel() const { return 0.f; }
@@ -776,15 +799,23 @@ public:
     // NLC: diagnostics, each distance-and-angle jump hit test reports its geometry (rad)
     virtual void nlc_jump_hit_probe(float dist, float dyaw, float dpitch) {}
     // NLC: CControlAnimationBase::check_hit drops attack-param hit events while true (a clip shared by a jump glide)
-    virtual bool nlc_anim_hit_blocked() { return false; }
+    // (base: nlc_jump_clip_hit = false gives a jump one hit, from whichever source lands first: a clip hit after the
+    // in-jump hit is dropped; docs/CHIMERA_SNORK_HOP_DESIGN.md 10.7)
+    virtual bool nlc_anim_hit_blocked();
+    // NLC: check_hit landed a clip hit; during a jump (nlc_jump_clip_hit = false) it becomes the jump's one hit
+    void nlc_on_clip_hit();
     // NLC: an approach point for the attack run and the attack-on-move far branch, asked before the zigzag
-    virtual bool nlc_approach_target(Fvector& pos, u32& node) { return false; }
+    // (CHIMERA_SNORK_REDESIGN.md 3.1: the tushkano's snake moved here, base_monster_snake.cpp; off unless nlc_snake_chance > 0)
+    virtual bool nlc_approach_target(Fvector& pos, u32& node);
     // NLC W1: an attack-on-move pass starts closing in again (a new approach: the species may roll it afresh)
-    virtual void nlc_approach_reset() {}
+    virtual void nlc_approach_reset();
     // NLC: > 0 plays an override animation at its clip speed times this (0 = stock speed rules)
     virtual float nlc_override_anim_speed_k() { return 0.f; }
     // NLC: > 0 blends the next global clip in this many times faster than its motion def (asked once per clip start)
     virtual float nlc_next_blend_k() { return 0.f; }
+    // NLC (CHIMERA_SNORK_REDESIGN.md 13.1): nlc_blend_fix = clip, rate, ...: a listed clip blends in, and the old clip out,
+    // at this rate per second (the chimera's glide has accrue 0 in its motion def: a one-frame pose switch); 0 = not listed
+    float nlc_blend_fix_rate(MotionID motion);
     // NLC: true only while the siege's perch jump-up calls jump_if_possible (a species jump gate may open for it)
     bool nlc_siege_jump_call() const { return m_nlc_siege_jump_call; }
     // NLC clip debug view (E8): plays a clip `loops` times through the sequencer and logs the pelvis height per frame
@@ -891,6 +922,10 @@ private:
         Fvector2 jump_cooldown{6000.f, 10000.f};
         u32 jump_wait{10000}; // at the spot without a jump this long: give it up
         u32 jump_block{20000};
+        float direct_h{}; // 17.3: elev_direct_h, a jumper attacks (its own jumps) an enemy up to this high instead of besieging
+        u32 direct_ms{12000}; // 17.3: elev_direct_ms, ... while it jumped within this long (else the siege, blocked direct_block_ms)
+        u32 direct_block_ms{30000};
+        bool shot_strike{}; // 17.3: elev_shot_policy = strike: shot in the siege, it strikes on (no retreat ring)
         // NLC siege pass 3 (docs/DESIGN_monster_siege_pass2.md 20)
         float flee_share{}; // the flee threshold also scales with the pack: max(flee_losses, round(share x pack))
         u32 loss_window{120000}; // a loss count is forgotten this long after its last loss
@@ -926,6 +961,9 @@ private:
         u32 reach_block_until{}; // low-perch attack given up: not again before this ...
         Fvector reach_block_pos{}; // ... while the enemy stays within 4 m of this point
         u32 reach_last{}; // last frame the low-perch condition held (latch)
+        u32 direct_since{}; // 17.3: the direct-reach episode
+        u32 direct_jump{}; // 17.3: the last frame of a jump in it
+        u32 direct_block_until{};
         u32 third_start{}; // NLC pass 2: start of a suspension (logged once if the target did not switch)
         u32 fled_until{}; // NLC pass 2: a re-begun siege against the same enemy starts fled
         u32 stock_flee_until{}; // NLC pass 2: flee dead end: the stock run-away, no siege meanwhile
@@ -1239,6 +1277,296 @@ private:
     SNlcEvade m_nlc_evade;
     static bool s_nlc_evade_debug;
     static float s_nlc_wound_floor; // [monster_evasion] monster_wound_floor: least wound-hit share one monster takes from another (0 = off)
+
+    //////////////////////////////////////////////////////////////////////////
+    // NLC positioning jumps (docs/CHIMERA_SNORK_HOP_DESIGN.md, base_monster_posjump.cpp): chains of short legs toward
+    // the enemy (approach, pursuit), single sideways jukes, species leaps (chimera running prepare leap); the carry
+    // boost after a chain; the jump logs; the check-corpse sniff. Every key is off in code; species data enables it.
+public:
+    enum ENlcPosKind : u8
+    {
+        eNlcPosNone,
+        eNlcPosApproach,
+        eNlcPosPursuit,
+        eNlcPosJuke,
+        eNlcPosPrepare, // a species leap (chimera running prepare leap)
+    };
+    static LPCSTR nlc_pos_kind_name(u8 kind);
+    bool nlc_pos_enabled() const { return m_nlc_pos_p.enabled; }
+    // true only while the planner launches a leg (species jump gates open for it, as for the siege's jump-up)
+    bool nlc_pos_jump_call() const { return m_nlc_pos_call; }
+    bool nlc_pos_chain_active() const { return m_nlc_pos.kind != eNlcPosNone; }
+    // a chain runs or its attack gap is not over: pounces and attack jumps wait
+    bool nlc_pos_blocking() const;
+    // a species state holds the planner off for `ms` (the chimera's turn and crouch)
+    void nlc_pos_hold(u32 ms) { m_nlc_pos.hold_until = Device.dwTimeGlobal + ms; }
+    // NLC 28.5 (CHIMERA_SNORK_REDESIGN.md): a frenzy after the chimera's roar (script: obj:nlc_monster_frenzy(ms)): no
+    // repositioning leaps or jukes, attack leaps whenever they can
+    u32 m_nlc_frenzy_until{};
+    void nlc_set_frenzy(u32 ms) { m_nlc_frenzy_until = ms ? Device.dwTimeGlobal + std::min(ms, 15000u) : 0; }
+    bool nlc_frenzy() const { return Device.dwTimeGlobal < m_nlc_frenzy_until; }
+    // one leg to `land` as a chain of its own (species leap); the leg checks run first unless `checked` (the caller ran
+    // nlc_pos_leg_ok with the trajectory test); true when it took off
+    bool nlc_pos_leap(const Fvector& land, u8 kind, float factor, bool aimed_leg, bool checked, LPCSTR why);
+    // a species leap could start now (profile on, no chain, not jumping, the common gates): ask before a costly pick
+    bool nlc_pos_leap_ready();
+    // the same with the refusal named (nullptr when ready)
+    bool nlc_pos_leap_ready(LPCSTR& reason);
+    // the leg checks for a landing point from the monster's position; `land` gets the AI-map height; `full` adds the
+    // trajectory test (expensive); `aimed_leg` drops the clearance rule; `reason` names the first refusal
+    // (max_dy > 0 replaces nlc_pos_max_dy: the chimera's flank points)
+    bool nlc_pos_leg_ok(Fvector& land, const CEntityAlive* enemy, float factor, bool aimed_leg, bool full, LPCSTR& reason, float max_dy = 0.f);
+    // ground speed measured over 0.2 s windows (tushkano W7) and the species run speed
+    float nlc_ground_speed() const { return m_nlc_pos.ground_speed; }
+    float nlc_run_speed();
+    // the enemy's ground velocity (0.25 s samples; xz)
+    Fvector nlc_pos_enemy_velocity() const { return m_nlc_pos.enemy_vel; }
+    bool nlc_pos_log() const { return m_nlc_pos_p.debug_log; }
+    bool nlc_jump_log() const { return m_nlc_pos_p.jump_log; }
+    // CHIMERA_SNORK_REDESIGN.md 15.3: a hit by the enemy opens a short reaction window (an early juke, a weave roll)
+    void nlc_hit_react();
+    float nlc_pos_roll_factor() const { return ::Random.randF(m_nlc_pos_p.factor.x, m_nlc_pos_p.factor.y); }
+    // a positioning chain or leap ended: the attack gap and the carry start (kind: what ended)
+    void nlc_pos_chain_end(LPCSTR why, bool carry);
+
+    // NLC check-corpse sniff (3.5): K1 the eat state's check step plays the clip (nlc_eat_sniff_chance), K2 a snork
+    // sniffs a dead pack mate it walked over to (nlc_corpse_sniff)
+    u32 nlc_eat_sniff_ms(); // rolled per meal: the check step's time-out with the clip, 0 = stock (no clip)
+    void nlc_sniff_run(); // ASP_CHECK_CORPSE: the clip through the sequencer at nlc_eat_sniff_speed
+    void nlc_on_notice(LPCSTR why, const Fvector& point, u32 serial); // nlc_stealth::monster_notice accepted an impulse
+    u32 nlc_take_corpse_sniff(u32 serial, Fvector& point); // the investigate state arrived: sniff once (ms, 0 = none)
+
+protected:
+    // species hooks: may this kind start now (a species condition on top of the planner's), and the leg clips
+    virtual bool nlc_pos_species_ok(u8 kind) { return true; }
+
+private:
+    struct SNlcPosParams
+    {
+        bool enabled{};
+        bool debug_log{};
+        bool jump_log{};
+        bool corpse_log{};
+        float chance{};
+        float chance_aimed{};
+        Fvector2 roll_ms{1500.f, 3000.f};
+        Fvector2 cooldown{4000.f, 8000.f};
+        Fvector2 legs{3.f, 6.f};
+        Fvector2 dist{7.f, 30.f}; // end, start
+        float start_min{}; // an approach chain starts this far at least (0 = end + shortest leg)
+        Fvector2 len{2.5f, 4.5f};
+        Fvector2 angle{deg2rad(15.f), deg2rad(30.f)};
+        Fvector2 factor{1.4f, 1.7f};
+        Fvector2 gap_ms{40.f, 150.f};
+        float pause_chance{};
+        Fvector2 pause_ms{250.f, 400.f};
+        float same_side{};
+        float juke_chance{};
+        Fvector2 juke_dist{4.f, 10.f};
+        Fvector2 juke_len{2.f, 3.5f};
+        Fvector2 juke_angle{deg2rad(50.f), deg2rad(70.f)};
+        Fvector2 juke_every{4000.f, 6000.f};
+        u32 juke_after_attack{}; // 24: nlc_pos_juke_after_attack_ms: no juke this long after an attack jump ends
+        Fvector2 juke_factor{}; // 16.3: nlc_pos_juke_factor (0 = nlc_pos_factor); lower = a higher arc
+        float juke_end{3.f}; // 16.3: nlc_pos_juke_end, m: a juke lands at least this far from the enemy
+        float clear{2.5f};
+        float max_dy{1.f};
+        Fvector2 attack_gap{400.f, 700.f};
+        Fvector2 juke_attack_gap{}; // S-B (CHIMERA_SNORK_REDESIGN.md 3.2): the gap after a juke (0 = attack_gap)
+        u32 seen_ms{}; // C-A (4.1): the enemy counts as seen this long after the last sighting (0 = seen now)
+        Fvector2 land_turn{1.f, 0.f}; // C-A / S-C: heading-speed factor and ms after a jump lands (k 1 = off)
+        bool land_turn_miss_only{}; // S-C: nlc_land_turn_on = miss: only after a stock attack jump that missed
+        bool land_turn_skip_miss{}; // 25.1: nlc_land_turn_on = hit: none after a stock attack jump that missed (the opening)
+        bool aom_commit{}; // 28.1: nlc_aom_commit, no jump starts while the attack-on-move bite runs
+        Fvector2 aom_prefer{}; // 30.1: nlc_aom_prefer = chance, dist (m)
+        float aom_runup{}; // 32.1: nlc_aom_runup_dist: a preferring approach backs off at least this far first (m)
+        Fvector2 land_turn_juke{1.f, 0.f}; // 13.3: the turn boost after a juke (k 1 = off)
+        shared_str juke_land; // 17.1: nlc_pos_juke_land = <clip>: the juke's own landing clip (the snork's somersault)
+        float juke_land_speed{1.f}; // 17.1: nlc_pos_juke_land_speed
+        float prepare_land_speed{1.f}; // 27.4: nlc_pos_prepare_land_speed, the chimera's prepare leap landing
+        bool juke_land_none{}; // 13.3: nlc_pos_juke_land = none: a juke lands straight into the run (no landing clip, no heading lock)
+        bool pursuit{};
+        Fvector2 carry{1.f, 0.f}; // k0, ms
+        Fvector2 carry_pursuit{1.f, 0.f};
+        bool ground_skip{true}; // middle legs land without the landing clip
+        bool actor_only{true};
+        bool wounded{};
+        float hp_min{}; // 15.4: nlc_pos_hp_min, no positioning jumps below this health (0 = off; m_bDamaged still gates)
+        float hit_juke{}; // 15.3: nlc_pos_hit_juke, added to the juke chance in the hit window (0 = no hit reaction)
+        shared_str glide;
+        float glide_start{};
+        shared_str land;
+        // jump keys for every jump of the species
+        bool clip_hit{true}; // false: attack-param clip hits are dropped while jumping (S3)
+        u32 bounce_grace{};
+        float min_vy{};
+        bool min_vy_all{}; // 22.2: nlc_jump_min_vy_all, the minimum takeoff speed for every jump, not only forced ones
+        bool hold_path{}; // 22.1: nlc_jump_hold_path, no path movement in jump flight
+        shared_str ground_on_hit; // S2
+        // check-corpse sniff
+        float sniff_chance{};
+        float sniff_speed{1.f};
+        bool corpse_sniff{};
+    };
+
+    struct SNlcPos
+    {
+        u8 kind{eNlcPosNone};
+        u16 enemy_id{u16(-1)};
+        u32 legs_left{};
+        u32 legs_done{};
+        u32 legs_planned{};
+        s8 side{};
+        u32 next_leg_at{};
+        u32 chain_start{};
+        Fvector chain_start_pos{};
+        float chain_start_dist{};
+        u32 cooldown_until{};
+        u32 next_roll_at{};
+        u32 next_check_at{};
+        u32 attack_gap_until{};
+        u32 juke_next_at{};
+        u32 juke_hold_until{}; // 24: set when an attack jump ends
+        u32 pos_jump_end_at{}; // 26.2: when the last positioning jump (juke, prepare leg) ended
+        u32 pursuit_next_at{};
+        u32 hold_until{};
+        u8 grounded{}; // legs that stayed on the ground
+        // the leg in flight
+        bool leg_flying{};
+        bool checking{}; // the trajectory test of a candidate runs (the leg factor applies)
+        float leg_factor{};
+        Fvector leg_from{};
+        Fvector leg_to{};
+        u32 leg_start{};
+        bool leg_last{};
+        // jump edges (every jump, for the logs)
+        bool was_jumping{};
+        bool jump_pos{};
+        u32 jump_start{};
+        Fvector jump_from{};
+        float jump_dist0{};
+        u32 clip_blocked{};
+        LPCSTR jump_tag{}; // 30.2: the species' own name for this jump (log), taken from m_nlc_jump_tag at the start
+        // ground speed (0.2 s windows)
+        Fvector gs_pos{};
+        u32 gs_time{};
+        float ground_speed{};
+        // the enemy: distance and position samples every 250 ms (pursuit, lead)
+        float dist_hist[8]{};
+        u32 hist_time[8]{};
+        u32 hist_n{};
+        u32 hist_next{};
+        Fvector enemy_prev{};
+        u32 enemy_prev_time{};
+        Fvector enemy_vel{};
+        // carry
+        u32 carry_start{};
+        float carry_k0{};
+        u32 carry_ms{};
+        float carry_dist{};
+        bool carry_dodge{};
+        float carry_k_set{}; // the factor the carry last wrote into the shared dodge slot (ownership test)
+        // clips
+        MotionID glide;
+        MotionID land;
+        MotionID juke_land; // 17.1
+        MotionID ground_on_hit;
+        u32 land_vel_mask{u32(-1)};
+        // sniff
+        bool sniff_active{};
+        u32 sniff_start{};
+        LPCSTR sniff_why{"other"};
+        bool corpse_notice{};
+        u32 corpse_serial{};
+        Fvector corpse_point{};
+        u32 log_next{};
+        // 15.3: the hit reaction window and its cooldown
+        u32 hit_until{};
+        u32 hit_next{};
+        LPCSTR hit_why{}; // 16.2: why the open window has no juke yet (logged when it closes)
+    };
+
+    SNlcPosParams m_nlc_pos_p;
+    SNlcPos m_nlc_pos;
+    bool m_nlc_pos_call{};
+
+    void nlc_pos_load(LPCSTR section);
+    void nlc_pos_reinit();
+    void nlc_pos_update(); // UpdateCL
+    void nlc_pos_track_jumps(const CEntityAlive* enemy);
+    void nlc_pos_update_carry();
+    void nlc_pos_end_carry(LPCSTR why);
+    bool nlc_pos_state_ok();
+    bool nlc_pos_common_ok(const CEntityAlive* enemy, LPCSTR& reason);
+    bool nlc_pos_enemy_seen(const CEntityAlive* enemy); // nlc_pos_seen_ms (C-A)
+    bool nlc_pos_try_start(const CEntityAlive* enemy);
+    bool nlc_pos_next_leg(const CEntityAlive* enemy);
+    bool nlc_pos_launch(const CEntityAlive* enemy, const Fvector& land, float factor, bool last, LPCSTR what);
+    void nlc_pos_stop(LPCSTR why);
+
+protected:
+    // snake approach (E9, TUSHKANO_REDESIGN_DESIGN.md 3.5; shared since CHIMERA_SNORK_REDESIGN.md 3.1)
+    float m_nlc_snake_chance{}; // nlc_snake_chance (0 = off)
+    float m_nlc_snake_amp{0.8f}; // nlc_snake_amp, m
+    float m_nlc_snake_wavelength{8.f}; // nlc_snake_wavelength, m
+    Fvector2 m_nlc_snake_dist{5.f, 30.f}; // nlc_snake_dist: end, start (m to the enemy)
+    float m_nlc_snake_lookahead{2.5f}; // nlc_snake_lookahead, m
+    bool m_nlc_snake_actor_only{true}; // nlc_snake_actor_only
+    float m_nlc_snake_min_len{3.f}; // nlc_snake_min_len: no weave with less run than this left to the end distance, m
+    float m_nlc_snake_hp_min{}; // 15.4: nlc_pos_hp_min (shared with the jumps), no weave below this health
+    bool m_nlc_snake_hit_roll{}; // 15.3: nlc_snake_hit_roll, a hit in the reaction window turns a "snake no" approach on
+    float m_nlc_snake_turn_margin{1.2f}; // nlc_snake_turn_margin: the sharpest bend is at least this x the run turn radius
+    float m_nlc_snake_min_amp{0.35f}; // nlc_snake_min_amp: a shorter run whose bends would need less amplitude: no weave, m
+    float m_nlc_snake_speed_match{}; // nlc_snake_speed_match: share of the weave's extra path made up in speed (0-1)
+    bool m_nlc_snake_log{}; // nlc_snake_debug_log: the "[snake]" log lines
+    Fvector2 m_nlc_snake_amp_rand{1.f, 1.f}; // nlc_snake_amp_rand: each weave rolls this share of nlc_snake_amp (S-A, the snork's skitter)
+    bool m_nlc_snake_pack_sides{}; // nlc_snake_pack_sides: the first bend's side alternates through the squad (S-A)
+    // CHIMERA_SNORK_REDESIGN.md 12.2: count lobes (half waves) instead of whole loops, so a short run is one C-swerve
+    bool m_nlc_snake_lobes{}; // nlc_snake_lobes (default false: whole left-right loops, the tushkano)
+    float m_nlc_snake_lobe_len{9.f}; // nlc_snake_lobe_len, m: the length of one lobe
+    // NLC 13.1: nlc_blend_fix, by name from the ltx; resolved to motion IDs on first use (reset in reinit: a new visual)
+    xr_vector<std::pair<shared_str, float>> m_nlc_blend_fix_names;
+    xr_vector<std::pair<MotionID, float>> m_nlc_blend_fix;
+    bool m_nlc_blend_fix_resolved{};
+    void nlc_blend_fix_load(LPCSTR section);
+    struct SNlcSnake
+    {
+        bool rolled{};
+        bool on{};
+        bool active{};
+        u16 enemy_id{u16(-1)};
+        u32 last_call{};
+        u32 seen_until{};
+        u32 log_next{};
+        Fvector origin{};
+        Fvector axis{};
+        float phase{};
+        float wave{}; // fitted wavelength, m
+        float amp{}; // fitted amplitude (turn-limited), m
+        float amp_share{1.f}; // S-A: this weave's rolled share of nlc_snake_amp
+        float turn_r{}; // the run turn radius times the margin at the fit, m
+        float speed_k{1.f}; // W3/W6: speed (and turn) factor while weaving; W6: from the local slope
+        float speed_max{1.f}; // W6: the largest local factor of the fitted weave (log)
+        bool boosted{}; // W3: nlc_set_dodge was applied
+        float run_v{}; // D12: Velocity_RunFwdNormal linear at the fit
+        u32 slow_since{}; // D12: slow-weave diagnostics
+        bool slow_logged{};
+        bool reached{}; // P2: ran at 90 % of the expected speed once in this weave
+        u32 turn_kept{}; // T1: stand-turn clips replaced by the run in this weave
+        float turn_max{}; // T1: the largest yaw lag kept on the run, deg
+        Fvector meas_pos{}; // W7: measured ground speed over 0.2 s windows
+        u32 meas_t{};
+        float v_meas{-1.f}; // m/s, -1 = no window yet
+        float end_prog{}; // the weave ends this far along the axis from the origin, m
+        float lateral{}; // the monster's offset from the line at the last call, m
+        int loops{};
+        bool hold_logged{};
+        u32 hold_since{};
+    };
+    SNlcSnake m_nlc_snake;
+    void nlc_snake_load(LPCSTR section);
+    float nlc_snake_slope_k(float amp, float len, float wave, float x) const;
+    bool nlc_snake_keep_run_turn(); // T1: true = the run clip stays on this weave bend (SetTurnAnimation)
 };
 
 #include "base_monster_inline.h"

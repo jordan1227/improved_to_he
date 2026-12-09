@@ -1012,6 +1012,7 @@ void monster_notice(CBaseMonster* monster, const Fvector& point_in, LPCSTR why, 
     v.m_nlc_notice_prio = prio;
     v.m_nlc_notice_point = point;
     ++v.m_nlc_notice_serial;
+    monster->nlc_on_notice(why, point, v.m_nlc_notice_serial); // NLC K2: a snork sniffs the dead pack mate it walks to
     monster->SoundMemory.HearSound(a, SOUND_TYPE_MONSTER_STEP, point, 1.f, now);
     notice_log(monster, why, point, nullptr);
     if (!xr_strcmp(why, "hunt"))

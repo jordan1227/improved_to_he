@@ -125,7 +125,8 @@ void CStateMonsterAttackAbstract::execute()
     // NLC: attack-on-move monsters may use the standing melee when very close (aom_close_melee_dist)
     else if (can_attack_on_move &&
              (prev_substate == eStateAttack_Melee ? (!get_state_current()->check_completion() && object->aom_close_melee_allowed(true)) :
-                                                     (get_state(eStateAttack_Melee)->check_start_conditions() && object->aom_close_melee_allowed(false))))
+                                                     (!object->m_nlc_aom_biting && // NLC 31.1: not during the running bite
+                                                      get_state(eStateAttack_Melee)->check_start_conditions() && object->aom_close_melee_allowed(false))))
         select_state(eStateAttack_Melee);
     else if (can_attack_on_move)
         select_state(eStateAttack_Attack_On_Run);
@@ -177,6 +178,7 @@ void CStateMonsterAttackAbstract::execute()
                 LPCSTR why = current_substate != eStateAttack_Attack_On_Run ? "another state" :
                     (d >= start || d >= close)                             ? "distance" :
                     !seen                                                  ? "enemy not seen" :
+                    object->com_man().is_jumping()                         ? "jumping" : // NLC 10.7: the gate is shut mid-jump
                                                                              "?";
                 Msg("~ [melee_gate] [%s]: no standing melee at %.2f m (start < %.2f, close < %.2f, seen %s, state %s %u): %s", object->cName().c_str(), d, start, close,
                     seen ? "yes" : "no", sname.c_str(), current_substate & 0xff, why);

@@ -39,16 +39,10 @@ public:
     // E3: the hop glide shares stand_run_attack_0 with the AOM bite: no attack-param hit while jumping
     virtual bool nlc_anim_hit_blocked();
     virtual void on_attack_on_run_hit();
-    // E9: the snake approach
-    virtual bool nlc_approach_target(Fvector& pos, u32& node);
-    virtual void nlc_approach_reset();
     // E10: the stride hop plays faster than its natural speed
     virtual float nlc_override_anim_speed_k();
     // D7: the run takes over from the stride hop with a faster blend
     virtual float nlc_next_blend_k();
-    // T1: no standing-turn clip on a weave bend (the run turns instead)
-    virtual void SetTurnAnimation(bool turn_left);
-    float nlc_snake_slope_k(float amp, float len, float wave, float x) const;
 
 private:
     enum ENlcHopKind : u8
@@ -101,53 +95,7 @@ private:
     bool m_nlc_rot_jump{}; // nlc_rot_jump
     float m_nlc_rot_jump_max_dist{4.f}; // nlc_rot_jump_max_dist: in AOM only for an enemy this close
 
-    // snake approach (E9)
-    float m_nlc_snake_chance{}; // nlc_snake_chance (0 = off)
-    float m_nlc_snake_amp{0.8f}; // nlc_snake_amp, m
-    float m_nlc_snake_wavelength{8.f}; // nlc_snake_wavelength, m
-    Fvector2 m_nlc_snake_dist{5.f, 30.f}; // nlc_snake_dist: end, start (m to the enemy)
-    float m_nlc_snake_lookahead{2.5f}; // nlc_snake_lookahead, m
-    bool m_nlc_snake_actor_only{true}; // nlc_snake_actor_only
-    float m_nlc_snake_min_len{3.f}; // nlc_snake_min_len: no weave with less run than this left to the end distance, m
-    float m_nlc_snake_turn_margin{1.2f}; // nlc_snake_turn_margin: the sharpest bend is at least this x the run turn radius
-    float m_nlc_snake_min_amp{0.35f}; // nlc_snake_min_amp: a shorter run whose bends would need less amplitude: no weave, m
-    float m_nlc_snake_speed_match{}; // nlc_snake_speed_match: share of the weave's extra path made up in speed (0-1)
-    bool m_nlc_snake_log{}; // nlc_snake_debug_log: the "[tushkano_snake]" log lines
     float m_nlc_snake_hold{}; // nlc_snake_hold: no lunge while this far off the weave's line, m (0 = off)
-    struct SNlcSnake
-    {
-        bool rolled{};
-        bool on{};
-        bool active{};
-        u16 enemy_id{u16(-1)};
-        u32 last_call{};
-        u32 seen_until{};
-        u32 log_next{};
-        Fvector origin{};
-        Fvector axis{};
-        float phase{};
-        float wave{}; // fitted wavelength, m
-        float amp{}; // fitted amplitude (turn-limited), m
-        float turn_r{}; // the run turn radius times the margin at the fit, m
-        float speed_k{1.f}; // W3/W6: speed (and turn) factor while weaving; W6: from the local slope
-        float speed_max{1.f}; // W6: the largest local factor of the fitted weave (log)
-        bool boosted{}; // W3: nlc_set_dodge was applied
-        float run_v{}; // D12: Velocity_RunFwdNormal linear at the fit
-        u32 slow_since{}; // D12: slow-weave diagnostics
-        bool slow_logged{};
-        bool reached{}; // P2: ran at 90 % of the expected speed once in this weave
-        u32 turn_kept{}; // T1: stand-turn clips replaced by the run in this weave
-        float turn_max{}; // T1: the largest yaw lag kept on the run, deg
-        Fvector meas_pos{}; // W7: measured ground speed over 0.2 s windows
-        u32 meas_t{};
-        float v_meas{-1.f}; // m/s, -1 = no window yet
-        float end_prog{}; // the weave ends this far along the axis from the origin, m
-        float lateral{}; // the monster's offset from the line at the last call, m
-        int loops{};
-        bool hold_logged{};
-        u32 hold_since{};
-    };
-    SNlcSnake m_nlc_snake;
 
     // stride hop (E10)
     bool m_nlc_stride_enabled{}; // nlc_stride_hop_chance > 0 and the clip exists

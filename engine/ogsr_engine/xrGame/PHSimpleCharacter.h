@@ -113,6 +113,12 @@ protected:
     bool b_depart_control;
     bool b_jump;
     bool b_jumping;
+    u32 m_nlc_jump_grace{}; // NLC 19.2: steps left in which b_lose_control stays set after a jump
+
+public:
+    virtual void nlc_set_jump_grace(u32 steps) { m_nlc_jump_grace = steps; }
+
+protected:
     bool b_clamb_jump;
     bool b_external_impulse;
     u64 m_ext_impuls_stop_step;

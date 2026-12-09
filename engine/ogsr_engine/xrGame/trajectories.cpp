@@ -60,7 +60,7 @@ IC BOOL trajectory_query_callback(collide::rq_result& result, LPVOID params)
 
 static bool trajectory_check_collision(float low, float high, Fvector const& position, Fvector const& velocity, Fvector const& gravity, CObject* const self_object,
                                        CObject* const ignored_object, Fvector& collide_position, collide::rq_results& temp_rq_results, Fvector box_size,
-                                       xr_vector<trajectory_pick>* const out_trajectory_picks, xr_vector<Fvector>* const out_collide_tris)
+                                       xr_vector<trajectory_pick>* const out_trajectory_picks, xr_vector<Fvector>* const out_collide_tris, bool skip_passable)
 {
     Fvector start;
     trajectory_get_position(start, position, velocity, gravity, low);
@@ -129,7 +129,7 @@ static bool trajectory_check_collision(float low, float high, Fvector const& pos
             out_trajectory_picks->push_back(pick);
         }
 
-        box_result = !Level().ObjectSpace.BoxQuery(box_center, box_z_axis, box_y_axis, box_size, out_collide_tris);
+        box_result = !Level().ObjectSpace.BoxQuery(box_center, box_z_axis, box_y_axis, box_size, out_collide_tris, skip_passable);
     }
 
     if (ignored_object)
@@ -148,7 +148,8 @@ static bool trajectory_check_collision(float low, float high, Fvector const& pos
 
 bool trajectory_intersects_geometry(float trajectory_time, Fvector const& trajectory_start, Fvector const& trajectory_end, Fvector const& trajectory_velocity,
                                     Fvector& collide_position, CObject* const self_object, CObject* const ignored_object, collide::rq_results& temp_rq_results,
-                                    xr_vector<trajectory_pick>* const out_trajectory_picks, xr_vector<Fvector>* const out_collide_tris, Fvector const& box_size)
+                                    xr_vector<trajectory_pick>* const out_trajectory_picks, xr_vector<Fvector>* const out_collide_tris, Fvector const& box_size,
+                                    bool skip_passable)
 {
     out_trajectory_picks;
     out_collide_tris;
@@ -170,7 +171,7 @@ bool trajectory_intersects_geometry(float trajectory_time, Fvector const& trajec
         float time = trajectory_select_pick_time(low, high, trajectory_start, trajectory_start, gravity, epsilon);
 
         if (!trajectory_check_collision(low, time, trajectory_start, trajectory_velocity, gravity, self_object, ignored_object, collide_position, temp_rq_results, box_size,
-                                        out_trajectory_picks, out_collide_tris))
+                                        out_trajectory_picks, out_collide_tris, skip_passable))
         {
             if (fsimilar(time, high) && collide_position.similar(trajectory_end, .2f))
                 break;

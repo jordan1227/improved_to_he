@@ -177,7 +177,9 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
     float precision = 0.5f;
 
     // Если нет движения по пути
-    if (!move_along_path())
+    // NLC 22.1: nor in jump flight: the old path ran on for a frame after the launch (the jump's path stop arrives a control
+    // update later) and moved the body kinematically, SetPosition + DisableCharacter, which cancelled the jump
+    if (!move_along_path() || object().nlc_jump_in_flight())
     {
         m_speed = 0.f;
 

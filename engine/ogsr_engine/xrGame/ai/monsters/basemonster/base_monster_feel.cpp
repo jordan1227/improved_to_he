@@ -304,7 +304,10 @@ void CBaseMonster::HitSignal(float amount, Fvector& vLocalDir, CObject* who, s16
 
     // NLC: a hit by the enemy switches the zigzag side (feel_sound_new above already did for a shot sound; the call is idempotent)
     if (who && EnemyMan.get_enemy() && who->ID() == EnemyMan.get_enemy()->ID())
+    {
         nlc_zz_on_fire();
+        nlc_hit_react(); // CHIMERA_SNORK_REDESIGN.md 15.3
+    }
 
     // NLC: a hit in the back from close range provokes (threat only, no health), so a flanking
     // knife pulls aggro even when it barely hurts

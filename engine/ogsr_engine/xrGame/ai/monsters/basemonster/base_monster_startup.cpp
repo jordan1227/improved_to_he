@@ -61,6 +61,11 @@ void CBaseMonster::Load(LPCSTR section)
     // NLC: evasion pass ([monster_evasion] + per-section overrides)
     nlc_evade_load(section);
 
+    // NLC: positioning jumps, jump keys, check-corpse sniff (species section only)
+    nlc_pos_load(section);
+    nlc_snake_load(section); // NLC CHIMERA_SNORK_REDESIGN.md 3.1: the shared weave
+    nlc_blend_fix_load(section); // NLC 13.1: clips with a fixed blend rate
+
     // NLC mutant aim B1: ranged threat distance for stalkers
     m_nlc_npc_threat_dist = READ_IF_EXISTS(pSettings, r_float, section, "nlc_npc_threat_dist", 0.f);
     m_nlc_npc_aim_cone = READ_IF_EXISTS(pSettings, r_float, section, "nlc_npc_aim_cone", 0.f);
@@ -291,6 +296,9 @@ void CBaseMonster::reinit()
 
     nlc_siege_reset(); // NLC
     nlc_evade_reset(); // NLC
+    nlc_pos_reinit(); // NLC
+    m_nlc_snake = SNlcSnake(); // NLC shared weave
+    m_nlc_blend_fix_resolved = false; // NLC 13.1: resolve the clips again on the current visual
 
     anim().clear_override_animation();
 }

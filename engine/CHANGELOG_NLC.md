@@ -5,6 +5,207 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.39 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `2FD4C0EE56D87F17FE8A9B94CB8769A42B22F6366D364907079379613E765804` (archived with its PDB in `nlc_tools/builds/20261209_135539_2fd4c0ee`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 32).
+- The `nlc_aom_prefer` pounce gate moved from the attack-on-move state to `CBaseMonster::check_start_conditions` (`m_nlc_aom_prefer_until`, refreshed while the preferring approach runs, 4 s after it): it now also holds through a standing-melee interlude, where the pounce used to start.
+- `nlc_aom_runup_dist`: an approach that prefers the running bite rolls at the start of its run-off, runs to at least this far from the enemy (at most 3 s; the run-off point moves out past it), then closes at run speed.
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx`; `nlc_jump_debug_log` turned on for dog, pseudodog, cat and bloodsucker (`m_dog.ltx`, `m_pseudodog.ltx`, `m_cat.ltx`, `m_bloodsucker.ltx`) for the 32.4 measuring pass.
+
+## nlc-3.612.38 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `4348559C80655472AF5CC0D1B5F698F05BAA19CF2936AAF6B2F87E39EC9747F3` (archived with its PDB in `nlc_tools/builds/20261209_133003_4348559c`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 31).
+- The standing melee of attack-on-move monsters does not start while the attack-on-move bite plays (`CBaseMonster::m_nlc_aom_biting`); it cut slow running bites under 1.9 m.
+- The `nlc_aom_prefer` roll survives a short (3 s) interlude in another attack substate, such as the standing melee; it re-rolled on the return and a 2 m pounce followed.
+- No game data changes.
+
+## nlc-3.612.37 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `C3FBF6156AA8AA8C486085EE25DC7ADC4AA28687D8887798D47EEE0F16701C30` (archived with its PDB in `nlc_tools/builds/20261209_131055_c3fbf615`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 30).
+- `nlc_aom_prefer = chance, dist`: each attack-on-move approach rolls once; when it wins, no jump starts inside `dist` during the go_close phase (the running bite gets its window). Snork.
+- `[jump_hit]` names the chimera's own jumps (`chimera attack`, `chimera prepare (crouched)`); the crouched prepare jump was logged as "attack".
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx`, `gamedata/scripts/sivol/sivol_chimera_roar.script`, `sivol_psy_vision.script`.
+
+## nlc-3.612.36 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `B1EAE528E0C4F84EE1CAF8144334B066D6C77E5B34DCDB95A01B0D91A506A697` (archived with its PDB in `nlc_tools/builds/20261209_124559_b1eae528`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 28, batch B).
+- `nlc_aom_commit`: no jump starts while the attack-on-move bite runs (the pounce cut it). Snork.
+- Chimera: `nlc_chimera_attack_max_dist` (no attack leap from farther; a prepare leap closes in), `nlc_chimera_aimed_delay_ms` (the attack leap waits longer while the enemy aims at it).
+- Script export `game_object:nlc_monster_frenzy(ms)`: no positioning leaps or jukes and no prepare phase for this long; the chimera roar starts it.
+- The first aggressive sound after a positioning jump no longer snarls (once per juke).
+- `nlc_land_turn_on = all | miss | hit` replaces `nlc_land_turn_miss_only` and `nlc_land_turn_skip_miss`; an `in_place` token in `nlc_jump_land_line_steps` replaces `nlc_jump_land_in_place`.
+- The `[jump_phys]` physics diagnostic is removed.
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx`, `gamedata/scripts/sivol/sivol_chimera_roar.script`, `sivol_psy_vision.script`.
+
+## nlc-3.612.35 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `41B32A6C7BD0B438386E29CD6FC0C1DC4F21ED7BE5C74437042F61E1D9FE75DA` (archived with its PDB in `nlc_tools/builds/20261209_120512_41b32a6c`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 27.4).
+- `nlc_jump_hit_min_ms`: no jump hit (the in-jump test and the glide clip's attack params) before the launch or within this many ms after it; landing clips keep their hits. Snork only (its hit landed on the takeoff frames).
+- Chimera prepare leaps: `nlc_chimera_prepare_aim_deg` (launch within this of the target; attack leaps keep 20 deg), `nlc_chimera_prepare_crouch` (no crouch clip before a prepare leap), `nlc_chimera_run_leap_heading` (the running prepare leap's heading gate, was 45 deg), `nlc_pos_prepare_land_speed` (the prepare leap's landing clip speed, crouched and running).
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx`.
+
+## nlc-3.612.34 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `879CDD63F1C0DE81E95A1ACEFA3FF1EAF92AD0E60C38CC74432995C86ABAA36B` (archived with its PDB in `nlc_tools/builds/20261209_094512_879cdd63`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 25).
+- `nlc_jump_land_line_steps`: shorter landing run-out lines tried after the first fails, every failure logged with its reason; `nlc_jump_land_in_place`: an attack jump with no run-out plays its landing clip in place (it ended at the touch-down: a missed leap had no landing and left no opening).
+- `nlc_land_turn_skip_miss`: no landing turn boost after a missed attack jump.
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx`; script `gamedata/scripts/sivol/sivol_chimera_roar.script` (roar shaky hands).
+
+## nlc-3.612.33 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `5461D9BF4F3EF9DC2615569BADB40E184BA3CFDCB96E1A52141EFE4FF6413DD0` (archived with its PDB in `nlc_tools/builds/20261209_092439_5461d9bf`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 24).
+- `nlc_pos_juke_after_attack_ms`: no juke (the hit-react juke included) until this long after an attack jump ends; a snork juked in the frame its attack jump landed.
+- `nlc_chimera_rotate_max_ms`: the chimera attack state's turn in place before a jump gives up after this, releases the path and the movement, restarts the jump timeouts and picks again; logged with the angle, target distance and height (a crouch-turn looped 9.6 s with the player on a truck).
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx`.
+
+## nlc-3.612.32 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `1E6489BD53E1F43CCC260E2202FD63B69A7884B73F5A6F2173FD6A65AD6EE609` (archived with its PDB in `nlc_tools/builds/20261209_090912_1e6489bd`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 23).
+- A juke with its own landing clip (the snork roll) plays the clip in place when the landing run-out path cannot be built; it used to end at the touch-down. The path and the movement are stopped first (a failed build could leave a stale path enabled). A `[jump_hit]` line logs every failed run-out path.
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx` (`nlc_jump_phys_grace_steps` back to 4: the ground-control loss on the second physics step is a real, rare second cause).
+
+## nlc-3.612.31 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `5DF5849F77B2CD9957D88656C734D01E895DF0E83747F0FC3D33541E754C903C` (archived with its PDB in `nlc_tools/builds/20261209_084952_5df5849f`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 22).
+- Launch brake fix: `nlc_jump_hold_path` species take no path movement while in jump flight (`CMovementManager::move_along_path`, `CCustomMonster::nlc_jump_in_flight`). The old path ran on for a frame after the launch and moved the body kinematically (`SetPosition` + `DisableCharacter`), which cancelled the jump.
+- `nlc_jump_min_vy_all`: the minimum takeoff speed up (`nlc_jump_min_vy`) applies to every jump of the species, not only forced ones (a flat or downward jump slid out on the ground).
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx` (hold path, min vy 2 for every jump, `nlc_jump_phys_grace_steps` back to 0).
+
+## nlc-3.612.30 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `E16D9B9400EBF56FE53988A51FD769BED25E49C93EDCDD0E8A1E09F476A79EFC` (archived with its PDB in `nlc_tools/builds/20261209_082925_e16d9b94`).
+- **Status:** diagnostic build, runtime pending (`docs/CHIMERA_SNORK_REDESIGN.md` 20-21).
+- `[jump_phys]` log for the 8 physics steps after a monster jump launch (species with `nlc_jump_debug_log`): `Jump()`, each `PhTune` (velocity and the control / contact flags at the start, after the jump block, after `ApplyAcceleration`), each step's velocity before and after `SafeAndLimitVelocity`, and every `SetVelocity`, `SetPosition`, `SetAcceleration`, `Disable` on that character in the window.
+- Review notes from .29: the jump grace and the diagnostic reset in `CPHSimpleCharacter::Destroy`; a null guard in the relaunch log line.
+
+## nlc-3.612.29 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0CF4FAFD4E9A4ACA805CC6483A054DCD23313F07F064BB07E6B8AA03965E0C9B` (archived with its PDB in `nlc_tools/builds/20261209_080409_0cf4fafd`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 19).
+- `nlc_jump_phys_grace_steps`: for this many physics steps after a monster jump launch a ground contact does not give the control back (`CPHSimpleCharacter::PhTune`); a launch from a run lost its whole velocity to the ground control. Off unless set.
+- A relaunch re-times the running glide clip to the new flight (the landing clip played in the air and was skipped).
+- `nlc_jump_pass_bushes`: the jump trajectory test ignores physics-passable materials (`CObjectSpace::BoxQuery` `skip_passable`). Chimera only.
+- The relaunch log line prints the body velocity.
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx`.
+
+## nlc-3.612.28 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `1AF3337A12A15935E6EABCC141265B260B48D18D128E502AED748C7AF50F80DA` (archived with its PDB in `nlc_tools/builds/20261209_074243_1af3337a`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 17).
+- Stuck jump test from 50 ms (rise under 0.04 m before 120 ms): a braked positioning launch relaunches after about 50 ms; the launch probe logs the body velocity at 60 ms.
+- `nlc_pos_juke_land` takes a clip name (the juke's own landing clip) and `nlc_pos_juke_land_speed` its speed.
+- Siege: `elev_direct_h` (a jumper attacks an enemy up to this high with its own jumps, `elev_direct_ms` without a jump hands over to the siege), `elev_shot_policy = strike` (shot or suppressed: strikes on, no retreat); the chimera's attack state holds the siege through a 1.5 s want flicker.
+- Required game data: `gamedata/config/creatures/m_snork.ltx` (faster bound, somersault landing, direct 2 m, no watcher), `m_chimera.ltx` (direct 6 m, strike, no watcher, quicker jump-up tries).
+
+## nlc-3.612.27 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `5C86FB9BC5B90F7A8DAA6FEBF907BFEEA501C1E2DBB957885DAD5D5293B12576` (archived with its PDB in `nlc_tools/builds/20261209_071130_5c86fb9b`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 16).
+- Chimera siege: `ChimeraAttackState` hosts the siege substate (the chimera was excluded for its own attack state); the handover waits for a jump in flight; the siege jump-up passes the state's jump gate. `elev_jump_min_dist` / `elev_jump_max_dist` override the perch-strike band.
+- `nlc_pos_juke_factor`, `nlc_pos_juke_end`: a juke's own arc and landing distance (the snork's juke becomes a forward bound).
+- Jump logs (`nlc_jump_debug_log`): a launch line (planned velocity, apex, angle to the heading, run speed) and a +120 ms probe (physics state at 0 / 60 / 120 ms, moved, rise); a stuck jump that may not relaunch logs once; a hit window that ends without a juke roll logs why.
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx` (`jump_max_height` 9, elev keys). Same deploy: `sivol_chimera_roar.script` (ceiling drain).
+
+## nlc-3.612.26 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `176CAAAE65F8B40B071EEEFE078CAEC4C6F9F5ACD5E46EBB9D75825F40308E3E` (archived with its PDB in `nlc_tools/builds/20261209_063900_176caaae`).
+- **Status:** experimental, runtime pending. Chimera and snork pass (`docs/CHIMERA_SNORK_REDESIGN.md` 15).
+- Hit reaction: a hit by the current enemy opens a 700 ms window (one per 1.5 s). `nlc_pos_hit_juke` rolls the juke at once (no aim needed) with that much added chance; `nlc_snake_hit_roll` turns a "snake no" approach on.
+- `nlc_pos_hp_min`: no jukes, positioning legs or weave below this health (the damaged threshold still gates as before).
+- `nlc_jump_relaunch_min_flight`: no stuck relaunch for shorter planned flights; a relaunch logs its numbers under `nlc_jump_debug_log`.
+- Required game data: `gamedata/config/creatures/m_snork.ltx` (weave band 6-30 m / strong 7-30 m, lobes 6 m, run +10 %, hit and health keys), `m_chimera.ltx` (juke chance 0.45, hit and health keys).
+
+## nlc-3.612.25 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `20DEFEB7C59C0926DBB091B393BDA4F2A090D24FFEE9B04A4EFE0AD689A51FAE` (archived with its PDB in `nlc_tools/builds/20261209_052759_20defeb7`).
+- **Status:** experimental, runtime pending. Fixes from the .24 test (`docs/CHIMERA_SNORK_REDESIGN.md` 14).
+- Stuck-jump relaunch: slow progress and no 0.12 m rise (the .24 `peInAir` latch was set by the run itself and stopped every relaunch: chimeras hung in the air over their take-off point). `[jump_hit]` marks a touch-down under 30 % of the plan `STUCK`.
+- `nlc_jump_ground_speed` now applies (the ground state test read the wrong field).
+- `nlc_chimera_crouch_speed`: `jump_attack_0` before a crouched jump plays faster and the prepare time shortens with it.
+- Required game data: `gamedata/config/creatures/m_chimera.ltx` (`Velocity_Rotate` 8.0, `attack_jump_timeout` 500, turn clip 1.7, crouch 1.3).
+
+## nlc-3.612.24 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `BB5ED98D07A4552FF34114BE4D553751D5E01EE07A1A47C4A67BA0BDFEF5EE69` (archived with its PDB in `nlc_tools/builds/20261209_044805_bb5ed98d`).
+- **Status:** experimental, runtime pending. Chimera and snork animation pass (`docs/CHIMERA_SNORK_REDESIGN.md` 13).
+- `nlc_blend_fix` (clip, rate pairs): listed clips blend in, and the previous clip out, at a fixed rate. The chimera glide `jump_attack_1` has accrue 0 in its motion def, which the loader turns into a one-frame pose switch.
+- Chimera rotate step: the turn clip plays at `nlc_chimera_turn_clip_speed` x the land turn; the 20 deg aim test uses `angle_difference` (stock bug at the +-180 seam); `[posjump] rotate step done in N ms`.
+- Jumps relaunch only while the body never left the ground (the progress test relaunched every short snork juke in the air).
+- `nlc_pos_juke_land = none` (a juke lands straight into the run), `nlc_land_turn_juke` (turn boost after a juke), `nlc_jump_ground_speed` (the stock landing clip after a miss), `nlc_pos_land_line` (a positioning leg's landing run-out).
+- Snork threaten: `nlc_snork_threaten_chance`, `_speed`, `_min_dist` (stock: 50 %, x1, any distance).
+- The chimera's "flank pick: none passed" line lists the rejections.
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `m_chimera.ltx`. Same deploy: `shaders/r3/nlc_psy_vision.h`, `sivol_psy_vision.script` (roar vignette retune).
+
+## nlc-3.612.23 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `D506366392BF285CB6132D03896482A7CCC11F2E8F16BB6D40BEBF7500FA08E6` (archived with its PDB in `nlc_tools/builds/20261209_034844_d5063663`).
+- **Status:** experimental, runtime pending. Fixes from the first .22 test (`docs/CHIMERA_SNORK_REDESIGN.md` 12).
+- Weave lobes: `nlc_snake_lobes` counts half waves (`nlc_snake_lobe_len`), so a short run is one C-swerve instead of a cramped S. Off by default (the tushkano keeps whole loops).
+- Chimera: `nlc_flank_max_off` (deg) keeps a running flank leg from going backwards (a retreat leg landed facing away and the leap after it was refused as unseen).
+- `[jump_hit]` prints the touch-down distance and time (first ground hit after the planned flight) next to the distance at the end of the landing clip.
+- Required game data: `gamedata/config/creatures/m_snork.ltx` (juke factor 1.15-1.35, glide `stand_attack_2_0` from 0.55, weave lobes, amp 3.0), `gamedata/config/creatures/m_chimera.ltx` (`nlc_pos_seen_ms` 2500, `nlc_flank_max_off` 100). Same deploy: `shaders/r3/nlc_psy_vision.h` (fear vignette), `sivol_psy_vision.script`, `sivol_chimera_roar.script`.
+
+## nlc-3.612.22 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `9C1FF348362CD151ACF52CFAB532189493DE66EF4DFBF13373266856FC48446C` (archived with its PDB in `nlc_tools/builds/20261209_032146_9c1ff348`).
+- **Status:** experimental, runtime pending. Chimera and snork redesign (`docs/CHIMERA_SNORK_REDESIGN.md` 11).
+- The tushkano snake (weave) approach moved into `CBaseMonster` (`base_monster_snake.cpp`) so any monster can use it through the `nlc_snake_*` keys; the tushkano's behaviour is unchanged and its log tag is now `[snake]`. New keys: `nlc_snake_amp_rand` (each weave rolls its amplitude share), `nlc_snake_pack_sides` (a pack alternates the first bend's side).
+- `nlc_pos_seen_ms`: positioning jumps and leaps accept an enemy seen within that many ms (visual memory). The chimera's running leap was refused every time because it lands facing away.
+- `nlc_land_turn` (+ `nlc_land_turn_miss_only`): a turn-rate boost after a jump lands (the bloodsucker melee-dodge hook).
+- `nlc_pos_juke_attack_gap_ms`: the attack gap after a juke, so a juke can lead straight into the pounce.
+- `[melee_gate]` names `jumping` when a jump keeps the standing bite shut.
+- Required game data: `gamedata/config/creatures/m_snork.ltx` (weave, jukes, land turn), `gamedata/config/creatures/m_chimera.ltx` (seen 1500 ms, land turn, `Velocity_Rotate` comma). Scripts in the same deploy: `sivol_chimera_roar.script` (new), `sivol_psy_vision.script`, `bind_monster.script`, `ogse_signals_addons_list.script`.
+
+## nlc-3.612.21 (2026-12-09)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `C8A4D03FE3CDDF5A4F763761455DD984729FBD694DA2890D6CE5E3CB1F369067` (archived with its PDB in `nlc_tools/builds/20261209_021825_c8a4d03f`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.20` after its first test (`docs/CHIMERA_SNORK_HOP_DESIGN.md` 10.6-10.7).
+- One hit per jump from whichever source lands first: a clip attack-param hit in a jump is allowed until the jump has hit, and a clip hit ends the in-jump hit test. The chimera's jumps deal damage again (its clip hit was blocked in `.20`). A clip miss in mid-jump no longer counts as a melee attempt.
+- The standing bite of attack-on-move monsters (`aom_close_melee_dist`) does not start or continue while the monster is jumping (it opened in the snork's pounce landing and never bit).
+- Snork: `nlc_snork_juke_any_time` lets a juke start while the pounce is ready.
+- Chimera: the running leap logs why it was refused (`running leap refused: ...`, with `nlc_pos_debug_log`).
+- Required game data: `gamedata/config/creatures/m_snork.ltx` (approach and pursuit chains off, `nlc_snork_juke_any_time`), `gamedata/config/creatures/m_chimera.ltx` (`prepare_jump_timeout` 1400, `attack_jump_timeout` 700). Both carry the chimera/snork debug switches on for testing.
+
+## nlc-3.612.20 (2026-12-08)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `06B35EB6A3B2097FE4426DFAE3157288088B0E74D2F798EFF8908BC1D3095309` (archived with its PDB in `nlc_tools/builds/20261208_183406_06b35eb6`).
+- **Status:** experimental, runtime pending. Built on `nlc-3.612.19` with its RPC name change (`fetch_deps.ps1` applies `discord_rpc_name.patch`).
+- Chimera and snork positioning jumps (`docs/CHIMERA_SNORK_HOP_DESIGN.md` 3, 10): a shared hop-chain system in `base_monster_posjump.cpp` (approach, pursuit and juke chains), driven by `nlc_pos_*` keys per species. Positioning jumps can hit. They keep the stock jump data and cooldown intact (`CControlJump::nlc_pos_arm` / `nlc_pos_disarm`, flag `eNlcPosJump`).
+- Snork: short hop chains with jukes away from the crosshair, glide clip `stand_run_0`, landing `stand_attack_2_2`; one hit per pounce (clip hits blocked while jumping); quick landing clip after a pounce hit; reach of `stand_attack_0` cut to 2.5 m; standing bite distance 1.9 m.
+- Chimera: long running leaps that flank by score (behind the player first, else away from the crosshair; `hidden` weight 0), rolled attack and prepare jump counts, a tapering speed carry after chains and leaps.
+- Corpse sniffing: snorks and chimeras sniff a corpse before eating it; a snork that notices a dead pack mate walks over and sniffs it.
+- Logs behind their own switches: `nlc_pos_debug_log`, `nlc_jump_debug_log`, `nlc_corpse_debug_log` (off by default).
+- Required game data: `gamedata/config/creatures/m_snork.ltx`, `gamedata/config/creatures/m_chimera.ltx`.
+
 ## nlc-3.612.19 (2026-12-08)
 
 - RPC rebuild: Discord Rich Presence sends `HE OGSR` as the application name. Exe SHA-256 `CB77E97A9CC4E33D6029082194EA34D037F0A2EED22EDAEB65F0ECE35ABF8172`. Archived with its PDB in `nlc_tools/builds/20261208_191200_cb77e97a`.

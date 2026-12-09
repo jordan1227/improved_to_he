@@ -3,6 +3,8 @@ elev_jump               = true ; NLC siege pass 2 (docs/DESIGN_monster_siege_pas
 elev_jump_max_h         = 4.0 ; NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md 12)
 elev_jump_chance        = 0.9 ; NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md 12)
 elev_patience           = 75000 ; NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md 12)
+elev_direct_h           = 2.0 ; NLC CHIMERA_SNORK_REDESIGN.md 17.3: a perch this low is attacked with its jumps, no siege
+elev_watch_count        = 0 ; 17.3: no watcher (it stood and stared)
 supp_policy             = cover ; NLC siege pass 2 (docs/DESIGN_monster_siege_pass2.md 11)
 concern_enemy_range     = 25 ; NLC stealth M4 (docs/STEALTH_DESIGN.md 18)
 concern_bold            = 1 ; NLC stealth M4 (docs/STEALTH_DESIGN.md 18)
@@ -111,7 +113,7 @@ ph_skel_shot_up_factor        = 0.25
 Velocity_Stand		    = 0,		5.5,			5.2,		1,		1
 Velocity_WalkFwdNormal	= 1.05,		3.1,			3.2,		0.02,	2.0
 Velocity_WalkFwdDamaged	= 0.9,		3.1,			3.2,		0.02,	2.0
-Velocity_RunFwdNormal	= 4.5,		3.5,			3.2,		0.4,	1
+Velocity_RunFwdNormal	= 4.95,		5.0,			4.5,		0.4,	1	; NLC 3.4: turn 3.5 / 3.2 -> 5.0 / 4.5 (docs/CHIMERA_SNORK_HOP_DESIGN.md); 15.5: run 4.5 -> 4.95
 Velocity_RunFwdDamaged	= 2.2,		3.5,			3.2,		0.2,	1
 Velocity_Drag			= 1.0,		1.0,			1.0,		1,		1
 Velocity_Steal			= 1.5,		3.0,			3.0,		1,		1
@@ -127,7 +129,7 @@ Accel_Aggressive		= 12.0
 ; Attack parameters
 ;--------------------------------------------------------------------------
 MinAttackDist			= 1.9	;0.5
-MaxAttackDist			= 2.9	;3.8
+MaxAttackDist			= 2.9	; CHIMERA_SNORK_REDESIGN.md 30.1: back from 2.4 (it is also the running bite window: AOM allowed = (hit time x speed + this) x 0.9); stock 3.8
 as_min_dist				= 1.5
 as_step					= 0.4
 hit_type				= wound				; type of attack
@@ -136,6 +138,7 @@ hit_type				= wound				; type of attack
 ; Attack On Move
 ;------------------------------------------------------------------------
 aom_enabled						=	1
+aom_close_melee_dist				=	1.9 ; NLC S1 (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.6): a standing bite at contact (= MinAttackDist)
 aom_animation_left         				=	stand_run_attack_right_
 aom_animation_right       				=	stand_run_attack_left_ ; stand_attack_
 aom_far_radius						=	5 ;10 ;12
@@ -154,11 +157,87 @@ jump_factor			= 2.0
 jump_ground_trace_range		= 1.5
 jump_hit_trace_range		= 2.0
 jump_build_line_distance	= 6.0
+nlc_jump_land_line_steps	= 2.5, in_place	; CHIMERA_SNORK_REDESIGN.md 25.1: a shorter run-out when the first line fails, then the landing clip in place
 jump_min_distance		= 2.0
 jump_max_distance		= 10.0
 jump_max_angle			= 0.6
 jump_max_height			= 13.5
 jump_auto_aim_factor		= 0.2
+
+;--------------------------------------------------------------------------
+; NLC positioning jumps (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.2): hop chains, jukes, pursuit, carry
+;--------------------------------------------------------------------------
+nlc_pos_enabled			= true
+nlc_pos_chance			= 0		; 10.7: approach chains off (first test: a flat fast skim, no gain); was 0.4
+nlc_snork_juke_any_time		= true		; 10.7: jukes also while the pounce is ready
+nlc_pos_juke_chance		= 0.8		; CHIMERA_SNORK_REDESIGN.md 32.3: +0.1 (was 0.7; 0.45 before 3.2)
+nlc_pos_juke_dist		= 8, 14		; CHIMERA_SNORK_REDESIGN.md 16.3: the forward bound (was 4, 12)
+nlc_pos_juke_len		= 5.5, 6.5	; 28.2: +1 m (was 4.5, 5.5); weak 5-6, strong 6-7.5
+nlc_pos_juke_angle		= 40, 50		; deg off the line to the enemy, towards it (was 50, 70: a flat side hop that stuck)
+nlc_pos_juke_factor		= 1.3, 1.4	; 17.1: a fast bound, about 0.45 s, 10-12 m/s across (1.0-1.15 was a lob no faster than the run)
+nlc_pos_juke_end		= 5		; m: lands inside the pounce band, not on top of the enemy
+nlc_pos_juke_every		= 2500, 4000	; was 4000, 6000
+nlc_pos_juke_after_attack_ms	= 1500		; CHIMERA_SNORK_REDESIGN.md 24: no juke this long after an attack jump (it juked in the landing frame)
+nlc_pos_clear			= 2.5
+nlc_pos_max_dy			= 1.0
+nlc_pos_attack_gap_ms		= 400, 700
+nlc_pos_juke_attack_gap_ms	= 100, 250	; 3.2: a juke may lead straight into the pounce
+nlc_pos_carry			= 1.25, 1500	; k0, ms
+nlc_pos_ground_skip		= true
+nlc_pos_glide			= stand_attack_2_0	; 12.1 (HOP doc G3): the pounce take-off without the swipe; was stand_run_0. Never stand_attack_2_1
+nlc_pos_glide_start		= 0.55		; from its rise frame (skip the 0.27 s crouch)
+nlc_pos_land			= stand_attack_2_2
+nlc_pos_debug_log		= true
+; NLC docs/CHIMERA_SNORK_REDESIGN.md 3.1, 3.3: the weave approach (the shared snake), its skitter and pack sides,
+; and the turn-back after a missed pounce
+nlc_snake_chance		= 0.6		; rolled per approach
+nlc_snake_amp			= 3.0		; m; the fit lowers it to the turn limit (12.2: was 1.6)
+nlc_snake_wavelength		= 10
+nlc_snake_dist			= 6, 30	; end, start (m); 15.2: was 11, 30 (it re-engages from 9-14 m: no weave ever started)
+nlc_snake_lookahead		= 3
+nlc_snake_min_len		= 4		; 12.2: was 6; 15.2: was 8
+nlc_snake_turn_margin		= 1.4
+nlc_snake_speed_match		= 0.6
+nlc_snake_amp_rand		= 0.75, 1.0	; each weave rolls this share of the amplitude (uneven curves)
+nlc_snake_pack_sides		= true		; a pack fans out to alternate sides
+nlc_snake_lobes			= true		; 12.2: count lobes (half waves): a short run is one C-swerve, not a cramped S
+nlc_snake_lobe_len		= 6		; m per lobe (15.2: was 9)
+nlc_snake_debug_log		= true
+nlc_land_turn			= 1.8, 900	; k, ms: turn fast after a missed pounce
+nlc_land_turn_on		= miss		; all | miss | hit: after which attack jumps (jukes always)
+nlc_aom_commit			= true		; 28.1: a running bite in progress finishes (no pounce cuts it)
+nlc_aom_prefer			= 0.6, 7	; 30.1: chance per approach, m: no pounce inside this while it goes for the running bite
+nlc_aom_runup_dist		= 6		; 32.1: a preferring approach backs off at least this far first (at most 3 s), then bites at run speed
+; NLC CHIMERA_SNORK_REDESIGN.md 13.3-13.4: the juke lands into the run and turns back at once; a quicker somersault;
+; the stock threaten rarer, quicker and never up close
+nlc_land_turn_juke		= 2.0, 700	; k, ms after a juke (it lands facing 50-65 deg off)
+nlc_pos_juke_land		= stand_somersault_0	; 17.1: the juke lands into the roll (was none: no landing clip looked awkward)
+nlc_pos_juke_land_speed		= 1.7		; 30.5: 1.37 -> 0.8 s (2.1 still snapped; 3.0 before)
+nlc_blend_fix			= stand_somersault_0, 6	; 30.5: the roll blends in over about 0.17 s (real time, not scaled by the clip speed)
+nlc_jump_ground_speed		= 1.6		; stand_somersault_0 after a missed pounce: 1.37 s -> about 0.86 s
+nlc_snork_threaten_chance	= 0.25		; stock 0.5
+nlc_snork_threaten_speed	= 1.7		; stand_threaten_0: 4.57 s -> about 2.7 s
+nlc_snork_threaten_min_dist	= 8
+; NLC CHIMERA_SNORK_REDESIGN.md 15.3, 15.4, 15.7: hit reaction, low-health gate, no relaunch for short jukes
+nlc_pos_hp_min			= 0.35		; no jukes, legs or weave below this health
+nlc_pos_hit_juke		= 0.3		; a hit by the enemy: the juke roll at once, +0.3 chance
+nlc_snake_hit_roll		= true		; a hit turns a "snake no" approach on
+nlc_jump_relaunch_min_flight	= 0		; s (16.3: the stuck relaunch is back for the bound; was 0.5)
+nlc_jump_phys_grace_steps	= 4		; CHIMERA_SNORK_REDESIGN.md 19.2 / 23: 80 ms after a launch a ground contact keeps no control (rare second cause, 1 in 79 jumps)
+nlc_jump_hold_path		= true		; 22.1: no path movement in jump flight (the old path took the body back after the launch)
+; every jump of the species
+nlc_jump_clip_hit		= false		; S3: one hit per jump (the in-jump hit)
+nlc_jump_hit_min_ms		= 150		; 27.4: no jump hit until 150 ms after the takeoff (it hit on the takeoff frames)
+nlc_jump_bounce_grace_ms	= 150
+nlc_jump_min_vy			= 2		; 22.2: m/s up at takeoff at least (a flat or downward jump slid out); was 0
+nlc_jump_min_vy_all		= true		; 22.2: for every jump, not only forced ones
+nlc_jump_ground_on_hit		= stand_attack_2_2	; S2: a pounce that hit lands quick, a miss keeps the roll
+nlc_jump_debug_log		= true
+; check-corpse sniff (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.5)
+nlc_eat_sniff_chance		= 0.6
+nlc_eat_sniff_speed		= 1.5
+nlc_corpse_sniff		= true
+nlc_corpse_debug_log		= true
 
 
 ;-------------------------------------------------------------------------
@@ -384,6 +463,10 @@ fire_wound_immunity		= 0.18
 ; WEAK PROFILE
 ;*********************************************************************************
 [snork_weak]:m_snork_e
+nlc_pos_juke_chance		= 0.6		; 32.3: +0.1 (was 0.5)
+nlc_pos_juke_len		= 5, 6		; 28.2: weak: shorter, slower
+nlc_pos_juke_factor		= 1.2, 1.3
+nlc_snake_chance		= 0.4
 $spawn				= "monsters\snorks\snork_01_weak"
 visual				= monsters\snork\snork
 corpse_visual		= monsters\snork\snork_dead
@@ -410,8 +493,8 @@ fire_wound_immunity		= 0.3
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 ;	anim			| time[0..1] | hit_power | impulse | impulse_dir (x,y,z)  |	Field of hit_test  (left,right, bottom, top ) |	Test Dist
 ;---------------------------------------------------------------------------------------------------------------------------------------------
-stand_attack_0 =	  	0.30,		0.4,			20,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,		3.5
-stand_attack_2_1 =	  	0.30,		0.5,			50,        0.0, 1.0, 2.0,		-1.8, 1.8, -1.8, 1.8,		3.5
+stand_attack_0 =	  	0.30,		0.4,			20,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,		2.5	; NLC S1: the clip lunges 0.57 m (was 3.5)
+stand_attack_2_1 =	  	0.6,		0.5,			50,        0.0, 1.0, 2.0,		-1.8, 1.8, -1.8, 1.8,		2.2 ; NLC 25.2: hit at 0.6 of the flight, 2.2 m reach (was 0.30, 3.5: it hit 2-3.4 m away right after the takeoff)
 
 
 stand_run_attack_left_0  =	  	0.40,		0.35,			20,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,		3.5
@@ -462,8 +545,8 @@ fire_wound_immunity		= 0.2
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 ;	anim			| time[0..1] | hit_power | impulse | impulse_dir (x,y,z)  |	Field of hit_test  (left,right, bottom, top ) |	Test Dist
 ;---------------------------------------------------------------------------------------------------------------------------------------------
-stand_attack_0 =	  	0.30,		0.45,			25,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,				3.5
-stand_attack_2_1 =	  	0.30,		0.55,			55,        0.0, 1.0, 2.0,		-1.8, 1.8, -1.8, 1.8,				3.5
+stand_attack_0 =	  	0.30,		0.45,			25,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,				2.5	; NLC S1: the clip lunges 0.57 m (was 3.5)
+stand_attack_2_1 =	  	0.6,		0.55,			55,        0.0, 1.0, 2.0,		-1.8, 1.8, -1.8, 1.8,				2.2 ; NLC 25.2: hit at 0.6 of the flight, 2.2 m reach (was 0.30, 3.5: it hit 2-3.4 m away right after the takeoff)
 
 stand_run_attack_left_0  =	  	0.40,		0.4,			25,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,		3.5
 stand_run_attack_right_0  =	  	0.40,		0.4,			25,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,		3.5
@@ -483,6 +566,12 @@ stand_run_attack_right_0  =	  	0.40,		0.4,			25,        0.0, 0.5, 0.5,		-1.8, 1.
 ; STRONG PROFILE
 ;*********************************************************************************
 [snork_strong]:m_snork_e
+nlc_pos_juke_chance		= 0.9		; 32.3: +0.1 (was 0.8)
+nlc_pos_juke_len		= 6, 7.5	; 28.2: strong: longer, faster
+nlc_pos_juke_factor		= 1.4, 1.5
+nlc_snake_chance		= 0.8
+nlc_snake_amp			= 3.0		; the cap (12.2: was 2.0, above the old 1.6)
+nlc_snake_dist			= 7, 30	; 15.2: was 14, 30
 $spawn				= "monsters\snorks\snork_03_strong"
 visual				= monsters\snork\snork_strong
 corpse_visual		= monsters\snork\snork_dead
@@ -494,7 +583,7 @@ attack_params		= snork_attack_params_strong
 spec_rank			= strong
 community			= snork
 Spawn_Inventory_Item_Probability = 0.30
-Velocity_RunFwdNormal	= 4.75,		3.75,			3.75,		0.4,	1	
+Velocity_RunFwdNormal	= 5.6,		5.3,			4.8,		0.4,	1	; NLC 3.4: turn 3.75 / 3.75 -> 5.3 / 4.8; 15.5: run 4.75 -> 5.25; 16.4: 5.6
 Velocity_RunFwdDamaged	= 2.4,		2.2,			2.2,		0.2,	1
 
 jump_delay					= 2000
@@ -507,19 +596,19 @@ jump_max_height			= 14.85
 burn_immunity			= 0.2
 strike_immunity			= 0.01
 shock_immunity			= 0.0
-wound_immunity			= 0.1
+wound_immunity			= 0.15		; 16.4: was 0.1
 radiation_immunity		= 0.0
 telepatic_immunity		= 0.0
 chemical_burn_immunity	= 0.0
 explosion_immunity		= 0.32
-fire_wound_immunity		= 0.1
+fire_wound_immunity		= 0.14		; 16.4: was 0.1 (half the normal's bullet damage: twice as tough); now about 1.4x
 
 [snork_attack_params_strong]
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 ;	anim			| time[0..1] | hit_power | impulse | impulse_dir (x,y,z)  |	Field of hit_test  (left,right, bottom, top ) |	Test Dist
 ;---------------------------------------------------------------------------------------------------------------------------------------------
-stand_attack_0 =	  	0.30,		0.55,			30,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,				3.5
-stand_attack_2_1 =	  	0.30,		0.65,			60,        0.0, 1.0, 2.0,		-1.8, 1.8, -1.8, 1.8,				3.5
+stand_attack_0 =	  	0.30,		0.55,			30,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,				2.5	; NLC S1: the clip lunges 0.57 m (was 3.5)
+stand_attack_2_1 =	  	0.6,		0.65,			60,        0.0, 1.0, 2.0,		-1.8, 1.8, -1.8, 1.8,				2.2 ; NLC 25.2: hit at 0.6 of the flight, 2.2 m reach (was 0.30, 3.5: it hit 2-3.4 m away right after the takeoff)
                                                                                                                           
 stand_run_attack_left_0  =	  	0.40,		0.5,			30,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,		3.5
 stand_run_attack_right_0  =	  	0.40,		0.5,			30,        0.0, 0.5, 0.5,		-1.8, 1.8, -1.8, 1.8,		3.5

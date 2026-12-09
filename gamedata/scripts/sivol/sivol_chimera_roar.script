@@ -1,0 +1,302 @@
+-- sivol_chimera_roar.script (NLC 2026-12-09)
+-- The chimera roar (docs/CHIMERA_SNORK_REDESIGN.md 4.2). Replaces the old 3 s / 50 % roll in bind_monster.script that
+-- set the actor's stamina to 0.05 at once. Now: a per-chimera cooldown; a roar from where the chimera stands; a fear
+-- treatment that is dry and physical (the dog and pseudodog psy sounds are the swimming, chorused ones); a short
+-- tunnel and hearing duck (sivol_psy_vision burst kind "roar", not scaled by the psy mask); and a gradual stamina
+-- drain scaled by distance (far: 30 % over 2 s; 3 m or closer: 80 % over 5 s; never below 0.10). The drain is a ceiling
+-- (CHIMERA_SNORK_REDESIGN.md 16.7): the stamina is held under a line falling to the target and kept there for hold_s,
+-- so the regen cannot win it back while it runs.
+-- af_star_new on the belt (artifacts working) makes the roar much weaker and discharges the artifact.
+--
+-- Layers of one roar (k = closeness, 1 at 3 m or closer, 0 at 15 m):
+--   roar      monsters\chimera\attack_2, 3D at the chimera, natural pitch with a small per-roar variation
+--   chest     the same roar 2D at frequency 0.55 when close (k > 0.75): a sub-bass thump
+--   fear      controller_presence_4/5 _l and _r pitched down to 0.8, held left and right of the head for the drain time
+--             (fades out over its last second)
+--   heart     affects\heartbeat at frequency 1.12, again every 2.9 s while the drain runs
+--   picture   a fear vignette (black closing in from the edges, first on the roar's side) for the drain time, a light
+--             edge warp and a blink; hearing ducks (gain and highs only)
+--
+-- Called from bind_monster.script (the chimera branch, every 3 s per chimera): sivol_chimera_roar.try_roar(obj, enemy, dist)
+-- Console:
+--   fl sivol_chimera_roar.test(8)          a roar 8 m ahead of the camera (no chimera needed)
+--   fl sivol_chimera_roar.test(3, true)    the same with the af_star_new reduction (no discharge)
+--   fl sivol_chimera_roar.debug(true)      log every roar and drain ("[chimera_roar]")
+--   fl sivol_chimera_roar.set("share_close", 0.6)   change one setting for this session (names: cfg below)
+
+local cfg = {
+	range = 15, -- m: the chimera roars at an actor it sees this close
+	close = 3, -- m: full strength at this distance or closer
+	chance = 0.75, -- per eligible 3 s check (bind_monster's chimera timer; 28.5: was 0.6)
+	interval_min = 6000, interval_max = 10000, -- ms between roars of one chimera (28.5: was 9000, 15000)
+	first_min = 1500, first_max = 3000, -- ms from the first sighting of a fight to its first roar
+	forget_ms = 10000, -- a chimera that has not been eligible this long starts a new fight (first-roar delay again)
+	-- stamina: a share of what the actor has at the roar; a ceiling falls to it over the drain time, then holds
+	share_far = 0.30, share_close = 0.80, -- 16.7: was 0.25, 0.70
+	time_far = 2.0, time_close = 5.0, -- s
+	hold_s = 1.5, -- s at the target before the regen may climb again
+	floor = 0.10,
+	-- sound
+	roar_snd = [[monsters\chimera\attack_2]],
+	roar_volume = 2.5, pitch_min = 0.93, pitch_max = 1.0,
+	chest_k = 0.75, chest_freq = 0.55, chest_volume = 0.5,
+	fear_k = 0.3, fear_freq = 0.8, fear_volume = 0.7, fear_side = 0.8, -- m left and right of the head
+	heart_snd = [[affects\heartbeat]], heart_freq = 1.12, heart_volume = 1.4, heart_every = 2.9,
+	-- picture
+	power_min = 0.25, power_max = 0.7,
+	dark_min = 0.5, dark_max = 0.95, -- fear vignette peak, far / close (CHIMERA_SNORK_REDESIGN.md 12.3)
+	-- shaky hands (25.3): the weapon wobble k, far / close, for the drain time (the controller's stamina hit uses 1.75)
+	wobble_min = 1.25, wobble_max = 1.75,
+	-- 28.5 / 30.3: the roar shake amp (sivol_psy_vision roar channel: amp 1 = hand 1.6, tremor 0.0125), far / close;
+	-- full for 1.5x the drain time, then a taper over 2x it; af_star_new halves it
+	shake_min = 0.625, shake_max = 1.0,
+	-- 28.5: the chimera's frenzy after its roar (no repositioning leaps or jukes), the drain time x this
+	frenzy_k = 1.0,
+	-- af_star_new
+	art = "af_star_new", art_discharge = 0.005,
+	art_volume_k = 0.5, art_power_k = 0.25, art_share_k = 0.2, art_dur_k = 0.6, art_dark_k = 0.25,
+}
+
+local debug_on = true -- CHIMERA_SNORK_REDESIGN.md 30: testing (roar, frenzy lines); set false before release
+local per_obj = {} -- [id] = { next_at, seen_at, last_ok }
+local drain = nil -- { p0, target, t0, dur, t_end }
+local layers = {} -- running sound layers: { snd, kind, t_end, fade, side, vol }
+local heart = nil -- { next_t, until_t, vol }
+local last_t = 0
+
+local function clamp(v, a, b) if v < a then return a elseif v > b then return b end return v end
+local function rlog(fmt, ...)
+	if debug_on then log2("[chimera_roar] " .. fmt, ...) end
+end
+
+local function art_on()
+	return sak and sak.arts_operate == true and sak_inventory and sak_inventory.belt_items and sak_inventory.belt_items[cfg.art] and true or false
+end
+
+local function closeness(dist)
+	return clamp((cfg.range - dist) / (cfg.range - cfg.close), 0, 1)
+end
+
+-- the constructor and the play both run protected: a missing file must not stop the roar (review: Play THROWs)
+local function snd_play(path, pos)
+	local ok, snd = pcall(function()
+		local s = sound_object(path)
+		if pos then
+			s:play_at_pos(db.actor, pos, 0)
+		else
+			s:play(db.actor, 0, sound_object.s2d)
+		end
+		return s
+	end)
+	if ok and snd then return snd end
+	rlog("cannot play %s: %s", tostring(path), tostring(snd))
+	return nil
+end
+
+local function play_2d(path, freq, vol)
+	local snd = snd_play(path)
+	if not snd then return nil end
+	snd.frequency = freq
+	snd.volume = vol
+	return snd
+end
+
+local function side_pos(side)
+	local dev = device()
+	return vector():set(dev.cam_pos):mad(dev.cam_right, side * cfg.fear_side)
+end
+
+-- the ceiling at a time (falls linearly from p0 to the target over dur, then holds)
+local function drain_ceiling(d, now)
+	local t = clamp((now - d.t0) / (d.dur * 1000), 0, 1)
+	return d.p0 + (d.target - d.p0) * t
+end
+
+-- the drain: the lower ceiling wins when roars overlap
+local function start_drain(share, dur)
+	local now = time_global()
+	local p0 = db.actor.power
+	if drain then p0 = math.min(p0, drain_ceiling(drain, now)) end
+	local target = math.max(cfg.floor, p0 * (1 - share))
+	local t_end = now + (dur + cfg.hold_s) * 1000
+	if drain and drain.target <= target and drain.t_end >= t_end then return end
+	drain = { p0 = p0, target = math.min(target, drain and drain.target or target), t0 = now, dur = math.max(dur, 0.1), t_end = math.max(t_end, drain and drain.t_end or 0) }
+	last_t = now -- the idle ticks are 250 ms apart: start the drain clock now
+end
+
+local function roar_at(pos, dist, reduced)
+	local actor = db.actor
+	if not (actor and actor:alive()) then return end
+	local k = closeness(dist)
+	local now = time_global()
+	local vol_k = reduced and cfg.art_volume_k or 1
+
+	-- layer 1: the roar from where it stands
+	local snd = snd_play(cfg.roar_snd, pos)
+	if snd then
+		snd.frequency = cfg.pitch_min + (cfg.pitch_max - cfg.pitch_min) * math.random()
+		snd.volume = cfg.roar_volume * vol_k
+		table.insert(layers, { snd = snd, t_end = now + 4000 })
+	end
+
+	local share = cfg.share_far + (cfg.share_close - cfg.share_far) * k
+	local dur = cfg.time_far + (cfg.time_close - cfg.time_far) * k
+	local power = cfg.power_min + (cfg.power_max - cfg.power_min) * k
+	local dark = cfg.dark_min + (cfg.dark_max - cfg.dark_min) * k
+	if reduced then
+		share, power, dark = share * cfg.art_share_k, power * cfg.art_power_k, dark * cfg.art_dark_k
+	else
+		-- layer 2: the chest thump when close
+		if k > cfg.chest_k then
+			local chest = play_2d(cfg.roar_snd, cfg.chest_freq, cfg.chest_volume * k)
+			if chest then table.insert(layers, { snd = chest, t_end = now + 4000 }) end
+		end
+		-- layer 3: the fear bed, left and right of the head, pitched down, for the drain time
+		if k > cfg.fear_k then
+			local n = math.random(4, 5)
+			for _, side in ipairs({ -1, 1 }) do
+				local path = string.format([[monsters\controller\controller_presence_%d_%s]], n, side < 0 and "l" or "r")
+				local f = snd_play(path, side_pos(side))
+				if f then
+					f.frequency = cfg.fear_freq
+					local v = cfg.fear_volume * k
+					f.volume = v
+					table.insert(layers, { snd = f, t_end = now + (dur + 1) * 1000, fade = 1000, side = side, vol = v })
+				end
+			end
+		end
+		-- layer 4: the heartbeat through the drain
+		heart = { next_t = now, until_t = now + dur * 1000, vol = cfg.heart_volume * math.max(k, 0.4) }
+	end
+
+	start_drain(share, dur)
+	-- 25.3: shaky hands for the drain time (af_star_new: half the extra wobble, the shorter time)
+	local wobble = cfg.wobble_min + (cfg.wobble_max - cfg.wobble_min) * k
+	if reduced then wobble = 1 + (wobble - 1) * 0.5 end
+	local wobble_ms = math.floor(dur * (reduced and cfg.art_dur_k or 1) * 1000)
+	if sivol_weapon and sivol_weapon.start_controller_stamina_wobble then
+		sivol_weapon.start_controller_stamina_wobble(wobble_ms, wobble)
+	end
+	local shake = cfg.shake_min + (cfg.shake_max - cfg.shake_min) * k
+	if reduced then shake = shake * 0.5 end
+	if sivol_psy_vision and sivol_psy_vision.burst then
+		sivol_psy_vision.burst(power, nil, nil, { from = pos, kind = "roar", dur_k = reduced and cfg.art_dur_k or 1,
+			dark = dark, dark_dur = dur * (reduced and cfg.art_dur_k or 1),
+			shake = shake, shake_dur = dur * (reduced and cfg.art_dur_k or 1) })
+	end
+	rlog("roar at %.1f m: k %.2f, power %.2f, dark %.2f, drain %.2f of %.2f over %.1f s, wobble x%.2f for %d ms, shake %.2f%s", dist, k, power, dark, share, actor.power, dur,
+		wobble, wobble_ms, shake, reduced and ", af_star_new" or "")
+	return dur
+end
+
+-- bind_monster.script, the chimera branch: a chimera above 20 % health whose enemy is the actor
+function try_roar(obj, enemy, dist)
+	if not (obj and enemy and db.actor and enemy:id() == db.actor:id()) then return end
+	local id = obj:id()
+	local now = time_global()
+	local st = per_obj[id]
+	local eligible = dist < cfg.range and obj:see(enemy)
+	if not eligible then return end
+	if not st or now > st.last_ok + cfg.forget_ms then
+		st = { next_at = now + math.random(cfg.first_min, cfg.first_max), last_ok = now }
+		per_obj[id] = st
+		rlog("chimera id=%d sees the actor at %.1f m: first roar in %d ms", id, dist, st.next_at - now)
+	end
+	st.last_ok = now
+	if now < st.next_at then return end
+	if math.random() >= cfg.chance then return end
+	st.next_at = now + math.random(cfg.interval_min, cfg.interval_max)
+	local reduced = art_on()
+	if reduced and arc_arts and arc_arts.discharge_art_on_belt then
+		arc_arts.discharge_art_on_belt(cfg.art, cfg.art_discharge)
+	end
+	local p = obj:position()
+	local dur = roar_at(vector():set(p.x, p.y + 1.2, p.z), dist, reduced)
+	-- 28.5: the roar is the cue: the chimera goes on the offensive for the drain time (engine export, nlc-3.612.36)
+	if dur and cfg.frenzy_k > 0 then
+		local ms = math.floor(dur * cfg.frenzy_k * 1000)
+		obj:nlc_monster_frenzy(ms)
+		rlog("chimera id=%d frenzy for %d ms", id, ms)
+	end
+end
+
+local function on_update()
+	local active = drain or heart or #layers > 0
+	ogse_signals.get_mgr():reschedule(active and 50 or 250)
+	local now = time_global()
+	local dt = last_t > 0 and math.min(0.25, (now - last_t) / 1000) or 0
+	last_t = now
+	if not active then return end
+	local actor = db.actor
+	if not (actor and actor:alive()) then
+		drain, heart = nil, nil
+		for _, l in ipairs(layers) do if l.snd and l.snd:playing() then l.snd:stop() end end
+		layers = {}
+		return
+	end
+	if drain then
+		-- the power setter is a delta (CEntityCondition::ChangePower), applied at the next condition update
+		local over = actor.power - math.max(drain_ceiling(drain, now), cfg.floor)
+		if over > 0.001 then
+			actor.power = -over
+		end
+		if now >= drain.t_end then
+			rlog("drain done after %d ms, stamina about %.2f (target %.2f)", now - drain.t0, actor.power, drain.target)
+			drain = nil
+		end
+	end
+	if heart then
+		if now >= heart.next_t then
+			local h = play_2d(cfg.heart_snd, cfg.heart_freq, heart.vol)
+			if h then table.insert(layers, { snd = h, t_end = now + 4000 }) end
+			heart.next_t = now + cfg.heart_every * 1000
+		end
+		if heart.next_t > heart.until_t then heart = nil end
+	end
+	for i = #layers, 1, -1 do
+		local l = layers[i]
+		local alive = l.snd and l.snd:playing()
+		if not alive or now >= l.t_end then
+			if alive then l.snd:stop() end
+			table.remove(layers, i)
+		else
+			if l.side then l.snd:set_position(side_pos(l.side)) end
+			if l.fade and now > l.t_end - l.fade then
+				l.snd.volume = l.vol * math.max(0, (l.t_end - now) / l.fade)
+			end
+		end
+	end
+end
+
+local function on_monster_net_destroy(obj)
+	if obj then per_obj[obj:id()] = nil end
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_monster_net_destroy", fun = on_monster_net_destroy })
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- console helpers
+
+function test(dist, reduced)
+	dist = tonumber(dist) or 8
+	local dev = device()
+	local pos = vector():set(dev.cam_pos):mad(dev.cam_dir, dist)
+	roar_at(pos, dist, reduced and true or false)
+end
+
+function debug(on)
+	debug_on = on and true or false
+	log2("[chimera_roar] debug %s", tostring(debug_on))
+end
+
+function set(key, value)
+	if cfg[key] == nil then
+		log2("[chimera_roar] no setting %s", tostring(key))
+		return
+	end
+	cfg[key] = type(cfg[key]) == "number" and tonumber(value) or value
+	log2("[chimera_roar] %s = %s", tostring(key), tostring(cfg[key]))
+end

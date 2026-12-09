@@ -15,4 +15,5 @@ struct trajectory_pick
 bool trajectory_intersects_geometry(float trajectory_time, Fvector const& trajectory_start, Fvector const& trajectory_end, Fvector const& trajectory_velocity,
                                     Fvector& collide_position, CObject* const self_object, CObject* const ignored_object, collide::rq_results& temp_rq_results,
                                     xr_vector<trajectory_pick>* const out_trajectory_picks, xr_vector<Fvector>* const out_collide_tris,
-                                    Fvector const& box_size); // can be zero - ray is traced then
+                                    Fvector const& box_size, // can be zero - ray is traced then
+                                    bool skip_passable = false); // NLC 19.3: the box test ignores passable materials (bushes)

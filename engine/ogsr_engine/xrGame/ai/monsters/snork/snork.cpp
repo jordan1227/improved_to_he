@@ -22,6 +22,10 @@ CSnork::~CSnork() { xr_delete(StateMan); }
 void CSnork::Load(LPCSTR section)
 {
     inherited::Load(section);
+    m_nlc_juke_any_time = !!READ_IF_EXISTS(pSettings, r_bool, section, "nlc_snork_juke_any_time", false);
+    m_nlc_threaten_chance = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_snork_threaten_chance", 0.5f), 0.f, 1.f);
+    m_nlc_threaten_speed = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_snork_threaten_speed", 1.f), 0.5f, 3.f);
+    m_nlc_threaten_min_dist = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_snork_threaten_min_dist", 0.f), 0.f, 30.f);
 
     anim().accel_load(section);
 
@@ -230,7 +234,7 @@ void CSnork::CheckSpecParams(u32 spec_params)
 {
     if ((spec_params & ASP_CHECK_CORPSE) == ASP_CHECK_CORPSE)
     {
-        com_man().seq_run(anim().get_motion_id(eAnimCheckCorpse));
+        nlc_sniff_run(); // NLC 3.5: the clip at nlc_eat_sniff_speed (stock speed 1), with its end and cut logs
     }
 
     if ((spec_params & ASP_STAND_SCARED) == ASP_STAND_SCARED)
@@ -264,11 +268,23 @@ bool CSnork::check_start_conditions(ControlCom::EControlType type)
 
         start_threaten = false;
 
-        if (Random.randI(100) < 50)
+        // NLC 13.4: chance and distance from the ltx (stock: 50 %, any distance)
+        if (Random.randF() >= m_nlc_threaten_chance)
             return false;
+        if (m_nlc_threaten_min_dist > 0.f)
+            if (const CEntityAlive* enemy = EnemyMan.get_enemy(); enemy && enemy->Position().distance_to(Position()) < m_nlc_threaten_min_dist)
+                return false;
     }
 
     return true;
+}
+
+bool CSnork::nlc_pos_species_ok(u8 kind)
+{
+    if (kind != eNlcPosJuke || m_nlc_juke_any_time)
+        return true;
+    CControlJump* jc = com_man().get_jump_control();
+    return jc && jc->nlc_time_next_allowed() > Device.dwTimeGlobal;
 }
 
 void CSnork::on_activate_control(ControlCom::EControlType type)

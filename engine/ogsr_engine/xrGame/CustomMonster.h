@@ -313,6 +313,8 @@ public:
     bool force_critical_wound(CriticalWoundType type);
     // NLC: a killing hit from this object skips the CoP death animation, so the ragdoll gets the full impulse
     virtual bool nlc_kill_hit_ragdoll() const { return false; }
+    // NLC (CHIMERA_SNORK_REDESIGN.md 22.1): a monster in jump flight; the path movement leaves the body to the physics
+    virtual bool nlc_jump_in_flight() const { return false; }
 
 public:
     IC bool critically_wounded();

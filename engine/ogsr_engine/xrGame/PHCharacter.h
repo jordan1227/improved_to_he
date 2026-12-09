@@ -122,6 +122,9 @@ public:
     virtual void ApplyForce(float x, float y, float z) = 0;
     virtual void AddControlVel(const Fvector& vel) = 0;
     virtual void Jump(const Fvector& jump_velocity) = 0;
+    // NLC (CHIMERA_SNORK_REDESIGN.md 19.2): physics steps after the next jump in which a ground contact does not give the
+    // control back (a launch from a run lost its whole velocity to the ground control on the following step)
+    virtual void nlc_set_jump_grace(u32 steps) {}
     virtual bool JumpState() = 0;
     virtual EEnvironment CheckInvironment() = 0;
     virtual bool ContactWas() = 0;

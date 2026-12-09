@@ -35,6 +35,7 @@ void ATTACK_ON_RUN_STATE::initialize()
 
     m_target_vertex = (u32)(-1);
     m_attacking = false;
+    object->m_nlc_aom_biting = false; // NLC 31.1
 
     m_attack_side = !(rand() % 2) ? left : right;
     m_prepare_side_chosen_time = 0;
@@ -79,6 +80,11 @@ void ATTACK_ON_RUN_STATE::choose_next_atack_animation()
 TEMPLATE_SIGNATURE
 bool ATTACK_ON_RUN_STATE::check_control_start_conditions(ControlCom::EControlType type)
 {
+    // NLC 28.1 (CHIMERA_SNORK_REDESIGN.md): a running bite in progress finishes; no jump cuts it (nlc_aom_commit)
+    if (type == ControlCom::eControlJump && m_attacking && object->nlc_aom_commit())
+        return false;
+    // NLC 30.1 / 32.1: the "prefer the running bite" pounce gate is on the monster (CBaseMonster::check_start_conditions)
+
     if (type == ControlCom::eAntiAim)
     {
         return (m_phaze == go_close) && !m_attacking;
@@ -113,6 +119,32 @@ void ATTACK_ON_RUN_STATE::set_movement_phaze(phaze const new_phaze, LPCSTR why)
     }
     if (new_phaze == go_close && m_phaze == go_prepare)
         object->nlc_approach_reset(); // NLC W1: each pass is a new approach (the tushkano rolls its snake again)
+    // NLC 30.1 / 32.1: each approach rolls once whether it goes for the running bite (no pounce inside the prefer distance):
+    // at the start of its run-off (go_prepare, so the run-off can take a run-up) or, entering go_close without one, there;
+    // a close phase that follows the run-off keeps that roll; coming back from a standing melee (initialize: no reason
+    // given) within 4 s keeps the roll it had
+    const bool nlc_prefer_on = object->nlc_aom_prefer_dist() > 0.f;
+    if (new_phaze == go_close && m_phaze == go_prepare && why)
+    {
+        // keep the run-off's roll
+    }
+    else if (new_phaze == go_close && !why && object->m_nlc_aom_left_at && Device.dwTimeGlobal < object->m_nlc_aom_left_at + 4000)
+    {
+        m_nlc_prefer_bite = object->m_nlc_aom_prefer_kept;
+        if (CMeleeChecker::debug_log() && m_nlc_prefer_bite)
+            Msg("~ [aom] [%s]: back within 4 s: the approach still prefers the running bite", object->cName().c_str());
+    }
+    else if (new_phaze == go_close || new_phaze == go_prepare)
+    {
+        const bool was = m_nlc_prefer_bite;
+        m_nlc_prefer_bite = nlc_prefer_on && ::Random.randF() < object->nlc_aom_prefer_chance();
+        if (CMeleeChecker::debug_log() && nlc_prefer_on && (m_nlc_prefer_bite || was))
+            Msg("~ [aom] [%s]: approach %s the running bite (no pounce inside %.1f m%s)", object->cName().c_str(), m_nlc_prefer_bite ? "prefers" : "does not prefer",
+                object->nlc_aom_prefer_dist(), new_phaze == go_prepare && m_nlc_prefer_bite ? ", run-up first" : "");
+    }
+    else
+        m_nlc_prefer_bite = false;
+    object->m_nlc_aom_prefer_until = m_nlc_prefer_bite ? Device.dwTimeGlobal + 4000 : 0;
     m_phaze = new_phaze;
     m_phaze_chosen_time = current_time();
     m_prepare_side_chosen_time = current_time();
@@ -123,6 +155,7 @@ void ATTACK_ON_RUN_STATE::set_movement_phaze(phaze const new_phaze, LPCSTR why)
     }
     else if (m_phaze == go_prepare)
     {
+        m_nlc_runup_logged = false; // NLC 32.1
         m_go_far_start_point = object->Position();
         m_can_do_rotation_jump = !(rand() % 2);
         CEntityAlive const* const enemy = object->EnemyMan.get_enemy();
@@ -326,7 +359,16 @@ void ATTACK_ON_RUN_STATE::update_movement_target()
 
     if (m_phaze == go_prepare)
     {
-        if (current_time() > m_phaze_chosen_time + prepare_time * 1000)
+        // NLC 32.1: an approach that prefers the running bite does not end its run-off on time before it is
+        // nlc_aom_runup_dist from the enemy (at most 3 s): the bite then starts at run speed
+        const float runup = object->nlc_aom_runup_dist();
+        const bool runup_hold = m_nlc_prefer_bite && runup > 0.f && self2enemy_mag < runup && current_time() < m_phaze_chosen_time + 3000;
+        if (runup_hold && current_time() > m_phaze_chosen_time + prepare_time * 1000 && !m_nlc_runup_logged && CMeleeChecker::debug_log())
+        {
+            m_nlc_runup_logged = true;
+            Msg("~ [aom] [%s]: run-off held for the run-up at %.2f m (until %.1f m or 3 s)", object->cName().c_str(), self2enemy_mag, runup);
+        }
+        if (current_time() > m_phaze_chosen_time + prepare_time * 1000 && !runup_hold)
         {
             set_movement_phaze(go_close, "prepare time");
         }
@@ -390,7 +432,9 @@ void ATTACK_ON_RUN_STATE::update_movement_target()
 
         Fvector const predicted2part = cr_fvector3(predicted2self.x * cos_alpha - predicted2self.z * sin_alpha, 0, predicted2self.x * sin_alpha + predicted2self.z * cos_alpha);
 
-        Fvector const predicted2target = normalize(predicted2part) * far_radius;
+        // NLC 32.1: a preferring run-off aims past its run-up distance (the stock point sits at far_radius, 5 m for the snork)
+        const float nlc_runup = m_nlc_prefer_bite ? object->nlc_aom_runup_dist() : 0.f;
+        Fvector const predicted2target = normalize(predicted2part) * (nlc_runup > 0.f ? std::max(far_radius, nlc_runup + 1.f) : far_radius);
         self2target = self2predicted + predicted2target;
     }
     else if (m_nlc_close_in) // NLC M2: at the enemy itself, no pass-by point
@@ -510,6 +554,7 @@ void ATTACK_ON_RUN_STATE::update_attack()
         {
             choose_next_atack_animation();
             m_attacking = false;
+            object->m_nlc_aom_biting = false; // NLC 31.1
 
             // set_movement_phaze				(go_prepare);
 
@@ -594,6 +639,7 @@ void ATTACK_ON_RUN_STATE::update_attack()
         {
             object->on_attack_on_run_hit();
             m_attacking = true;
+            object->m_nlc_aom_biting = true; // NLC 31.1: the standing melee waits for the bite
             m_reach_old_target = true;
             m_reach_old_target_start_time = current_time();
 
@@ -612,7 +658,8 @@ void ATTACK_ON_RUN_STATE::update_attack()
         }
     }
 
-    if (m_is_jumping && !object->is_jumping())
+    // NLC (docs/CHIMERA_SNORK_HOP_DESIGN.md F4): a positioning leg lands into the run; only an attack jump sends it out
+    if (m_is_jumping && !object->is_jumping() && !(object->com_man().get_jump_control() && object->com_man().get_jump_control()->nlc_last_was_pos()))
     {
         set_movement_phaze(go_prepare, "landed");
     }
@@ -623,6 +670,8 @@ void ATTACK_ON_RUN_STATE::update_attack()
 TEMPLATE_SIGNATURE
 void ATTACK_ON_RUN_STATE::execute()
 {
+    if (m_nlc_prefer_bite) // NLC 32.1: keep the monster's pounce gate up while the preferring approach runs
+        object->m_nlc_aom_prefer_until = Device.dwTimeGlobal + 4000;
     calculate_predicted_enemy_pos();
     update_movement_target();
     update_try_min_time();
@@ -663,6 +712,10 @@ void ATTACK_ON_RUN_STATE::execute()
 TEMPLATE_SIGNATURE
 void ATTACK_ON_RUN_STATE::finalize()
 {
+    // NLC 31.1: no bite left flagged; keep the approach roll for a quick return
+    object->m_nlc_aom_biting = false;
+    object->m_nlc_aom_prefer_kept = m_nlc_prefer_bite && m_phaze == go_close;
+    object->m_nlc_aom_left_at = Device.dwTimeGlobal;
     object->anim().set_override_animation();
     inherited::finalize();
 }
@@ -670,6 +723,11 @@ void ATTACK_ON_RUN_STATE::finalize()
 TEMPLATE_SIGNATURE
 void ATTACK_ON_RUN_STATE::critical_finalize()
 {
+    // NLC 31.1 (review): select_state ends the substate here, not in finalize: keep the roll for the melee interlude too
+    // (32.1: m_nlc_aom_prefer_until keeps the pounce gate up through it)
+    object->m_nlc_aom_biting = false;
+    object->m_nlc_aom_prefer_kept = m_nlc_prefer_bite && m_phaze == go_close;
+    object->m_nlc_aom_left_at = Device.dwTimeGlobal;
     object->anim().set_override_animation();
     inherited::critical_finalize();
 }

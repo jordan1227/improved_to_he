@@ -2061,20 +2061,10 @@ function generic_object_binder:update( delta )
 				diagnostic_log( "chimera_emp_" .. sfobj:id(), 5000, "electro-chimera id=%d passive EMP registered tier=%s dist=%.1f", sfobj:id(), tostring( sivol_emp_config.ELECTRO_CHIMERA_TIER ), dist_to_actor )
 			end
 
-			if npc and npc:id() == actor:id() then
-				if sfobj:see(npc) and dist_to_actor < 15 and lua_random() < 0.5 then
-					local snd_obj
-					local sound = "monsters\\chimera\\attack_2"
-					if sak.arts_operate == true and sak_inventory.belt_items["af_star_new"] and lua_random() < 0.66 then
-						arc_arts.discharge_art_on_belt("af_star_new", 0.005)
-					else
-						snd_obj = xr_sound.get_safe_sound_object(sound)
-						snd_obj:play_no_feedback(npc, sound_object.s2d, 0, vector(), 2.5)
-						-- old_HE reference: sound distance/volume argument 5.0
-						params.power_health_add(0.05)
-					end
-				end
-
+			-- NLC docs/CHIMERA_SNORK_REDESIGN.md 4.2: the roar moved to sivol_chimera_roar (per-chimera cooldown, fear sound
+			-- layers, tunnel, gradual stamina drain; af_star_new weakens it). Old: every 3 s a 50 % roll set stamina to 0.05
+			if npc and npc:id() == actor:id() and sivol_chimera_roar and sivol_chimera_roar.try_roar then
+				sivol_chimera_roar.try_roar(sfobj, npc, dist_to_actor)
 			end
 		end
 	end

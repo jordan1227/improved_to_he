@@ -85,6 +85,10 @@ public:
 
     bool check_if_jump_possible(Fvector const& target, bool full_check);
     bool jump_if_possible(Fvector const& target, CEntityAlive* target_object, bool use_target_direction, bool use_velocity_bounce = true, bool check_possibility = true);
+    // NLC positioning jump (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.1): to `position`, the enemy as the hit target (the
+    // in-jump hit as usual), no prepare, no auto aim, the given clips (an invalid ground clip lands without one); the
+    // stock jump data and cooldown stay as they are. The caller's species gate decides (CBaseMonster::nlc_pos_jump_call)
+    bool nlc_pos_jump(CEntityAlive* target_object, const Fvector& position, MotionID glide, float glide_start, MotionID ground, u32 ground_vel_mask);
 
     void script_jump(const Fvector& position, float factor);
     void script_capture(ControlCom::EControlType type);

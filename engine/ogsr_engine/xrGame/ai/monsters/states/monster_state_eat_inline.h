@@ -187,6 +187,12 @@ void CStateMonsterEatAbstract::setup_substates()
         data.action = ACT_STAND_IDLE;
         data.spec_params = 0;
         data.time_out = 1500;
+        // NLC K1 (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.5): the species may sniff the corpse first (its check-corpse clip)
+        if (const u32 sniff = object->nlc_eat_sniff_ms())
+        {
+            data.spec_params = ASP_CHECK_CORPSE;
+            data.time_out = sniff;
+        }
         data.sound_type = MonsterSound::eMonsterSoundEat;
         data.sound_delay = object->db().m_dwEatSndDelay;
 
