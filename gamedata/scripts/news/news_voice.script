@@ -884,7 +884,12 @@ local function emit_time(kind, voice, name, id, st, force, slvl)
 	return true
 end
 
--- returns true when a line was made; the old window logic runs only when false and the game is Russian
+-- the old tables answer when no new line is made: always in Russian, in English only at night (the radio intercepts)
+local function old_lines(kind)
+	return is_rus() or kind == "night"
+end
+
+-- returns true when a line was made; when false, news_main.on_daytime runs the old window logic
 function daytime()
 	if not is_enabled() then return false end
 	local c = load_cfg().num
@@ -900,9 +905,9 @@ function daytime()
 	if kind == nil then return not is_rus() end
 	local st = state()
 	local cat = "time_" .. kind
-	if not ready(st, cat, c.time_cd) then return not is_rus() end
-	if is_rus() and lua_random(100) > c.time_voice_chance then return false end
-	if not budget_ok(st, "ambient") then return not is_rus() end
+	if not ready(st, cat, c.time_cd) then return not old_lines(kind) end
+	if old_lines(kind) and lua_random(100) > c.time_voice_chance then return false end
+	if not budget_ok(st, "ambient") then return not old_lines(kind) end
 	local name, id, v, slvl = speaker(nil, st, nil, "world")
 	if emit_time(kind, v, name, id, st, false, slvl) then
 		spend(st, cat)
@@ -910,7 +915,7 @@ function daytime()
 		return true
 	end
 	save(st)
-	return not is_rus()
+	return not old_lines(kind)
 end
 
 -- ---------------------------------------------------------------- A-life events

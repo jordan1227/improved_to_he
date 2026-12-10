@@ -11,19 +11,19 @@
 local events = {}
 
 events[ "anomaly_info" ] = function()
-	local text = "[Прикреплённые видео аномалий Зоны]:"
+	local text = game.translate_string("he_s_pda_videos")
 	if has_alife_info( "journal_zone_anomalies" ) then return text end
 	db.actor:give_info_portion( "journal_zone_anomalies" )
 	local nlc_cnt = get_value( "pda_read_count", 0 )
 	pda_read_count = nlc_cnt + 1
 	set_value( "pda_read_count", pda_read_count )	
-	sak.send_tip( "Хм, должно быть полезная инфа, перекачаю себе в ПДА", "Мысли вслух", 0, 5, "g_g", "no", "yellow" )		
+	sak.send_tip( game.translate_string("he_s_pda_copy"), game.translate_string("he_s_thought_head"), 0, 5, "g_g", "no", "yellow" )		
 	return text
 end
 
 events[ "incoming_contracts" ] = function()
     local task_ini = ini_file( "misc\\task_manager.ltx" )
-    if not task_ini:section_exist( "list" ) then return "Нет данных" end
+    if not task_ini:section_exist( "list" ) then return game.translate_string("he_s_pda_nodata") end
 
     local n = task_ini:line_count( "list" )
     local all_tasks = {}
@@ -34,28 +34,28 @@ events[ "incoming_contracts" ] = function()
         end
     end
 
-    if #all_tasks == 0 then return "Нет данных" end
+    if #all_tasks == 0 then return game.translate_string("he_s_pda_nodata") end
 
     local type_msg = {
-        artefact        = "Поиск артефакта",
-        monster_part    = "Образец мутанта",
-        courier         = "Курьерское поручение",
-        find_item       = "Поиск предмета",
-        kill_stalker    = "Личное дело",
-        eliminate_lager = "Зачистка территории",
-        defend_lager    = "Охрана периметра",
+        artefact        = game.translate_string("he_s_task_artefact"),
+        monster_part    = game.translate_string("he_s_task_part"),
+        courier         = game.translate_string("he_s_task_courier"),
+        find_item       = game.translate_string("he_s_task_find"),
+        kill_stalker    = game.translate_string("he_s_task_kill"),
+        eliminate_lager = game.translate_string("he_s_task_eliminate"),
+        defend_lager    = game.translate_string("he_s_task_defend"),
     }
 
     local t = {
-        "[ПДА] Контракт #доступен:",
-        "[ПДА] Новый запрос в сети:",
-        "[ПДА] Активный контракт:",
-        "[ПДА] Обнаружен запрос:",
-        "[ПДА] Входящий контракт:",
-        "[ПДА] Засечена активность:",
-        "[ПДА] Входящая передача:",
-        "[ПДА] Данные в сети:",
-        "[ПДА] Передача принята:",
+        game.translate_string("he_s_pda_hdr_1"),
+        game.translate_string("he_s_pda_hdr_2"),
+        game.translate_string("he_s_pda_hdr_3"),
+        game.translate_string("he_s_pda_hdr_4"),
+        game.translate_string("he_s_pda_hdr_5"),
+        game.translate_string("he_s_pda_hdr_6"),
+        game.translate_string("he_s_pda_hdr_7"),
+        game.translate_string("he_s_pda_hdr_8"),
+        game.translate_string("he_s_pda_hdr_9"),
     }
 
 	local count = lua_random( 3, 6 )
@@ -93,8 +93,8 @@ events[ "incoming_contracts" ] = function()
     end
 	
     sak.send_tip(
-        "Интересно, что это такое... Надо бы поспрашивать у местных кулибиных",
-        "Мысли вслух", 2, 12, "g_g", "sak", "yellow"
+        game.translate_string("he_s_pda_curious"),
+        game.translate_string("he_s_thought_head"), 2, 12, "g_g", "sak", "yellow"
     )	
 
 	give_info( "info_docent_pda_task_known" )
@@ -196,10 +196,10 @@ events[ "disable_pda" ] = function()
 		set_value( "tbl_disabled_pda", tbl_disabled_pda )
 
 		local new_name = {
-			"Доступ ограничен владельцем",
-			"Активирована защита персональных данных",
-			"Данные владельца скрыты",	
-			"Личные данные владельца засекречены"			
+			game.translate_string("he_s_pda_lock_1"),
+			game.translate_string("he_s_pda_lock_2"),
+			game.translate_string("he_s_pda_lock_3"),	
+			game.translate_string("he_s_pda_lock_4")			
 		}
 		
 		local new_pass = {
@@ -221,7 +221,7 @@ events[ "disable_pda" ] = function()
 			"д2дедее4",         -- boot
 		}
 		-- Чет там hex код, плюс буквы замененны на русские, типо шифровки. Без разницы, цифры все равно не получится ввести вручную
-		vergas_pda.set_pda_pass( active_pda, { name = "Неизвестно", pass = new_pass[ lua_random( #new_pass ) ], login = new_name[ lua_random( #new_name ) ] } )
+		vergas_pda.set_pda_pass( active_pda, { name = game.translate_string("he_s_pda_unknown"), pass = new_pass[ lua_random( #new_pass ) ], login = new_name[ lua_random( #new_name ) ] } )
 		log2( "SETTINGN EW PASS ")
         if ui_cheat_pda.cheat_instance then
 			log2( "LOCKED" )
@@ -232,7 +232,7 @@ events[ "disable_pda" ] = function()
                 ui_cheat_pda.cheat_instance:btn_stop()
             end		
 		end )
-        return "Несанкционированный доступ, в доступе отказано \\n \\nАвтоматическое выключение через 2 секунды"
+        return game.translate_string("he_s_pda_denied")
     else
         local saved = tbl_disabled_pda[ serial ]
         if saved then
@@ -249,7 +249,7 @@ events[ "disable_pda" ] = function()
 		if ui_cheat_pda.cheat_instance then
 			ui_cheat_pda.cheat_instance:remove_action_and_refresh( "pda_actions.disable_pda" )
 		end  
-        return "Авторизация пройдена. Память устройства разблокирована"
+        return game.translate_string("he_s_pda_unlocked")
     end
 end
 
@@ -279,7 +279,7 @@ function way_event( info_id, obj_names )
                         local tips = string.gsub( from .. " — " .. where, "[«»]", "\"" )
                         sak.send_tip(
                             "%c[255,20,120,215]" .. "«" .. tips .. "»",
-                            "Найдена информация о новом пути!", 0, 10, "nlc", "pda_news", "gray"
+                            game.translate_string("he_s_pda_newpath"), 0, 10, "nlc", "pda_news", "gray"
                         )
                         break
                     end

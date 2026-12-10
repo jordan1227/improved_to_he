@@ -9,21 +9,23 @@
 #
 # What it does (Python 3 standard library only; text files are Windows-1251, so it never uses an XML parser:
 # several string tables have no root element and rely on the engine's lenient loader):
-#   1. Works out which files the engine really loads for each language: the "files =" list of
-#      [string_table] in system.ltx plus every '#include "text\<lang>\x.xml"' reachable from them.
-#      Files that exist on disk but are never loaded are only listed as information.
-#   2. Reads every <string id="..."><text>...</text></string> of the loaded files.
-#   3. ERRORS (exit code 1): an id present in --src but not in --dst (missing); a string that is not
+#   1. Reproduces what the engine (xrGame/string_table.cpp + xrXMLParser.cpp) loads for a language: the
+#      "files =" list of [string_table] in system.ltx, then every file of an optional [string_table_files]
+#      section, with each '#include "text\<lang>\x.xml"' line (first column) replaced in place by that
+#      file's content. Strings are stored in a map in that order, so when an id appears twice THE LAST ONE
+#      WINS. Files on disk that are never reached are listed as information.
+#   2. ERRORS (exit code 1): an id present in --src but not in --dst (missing); a string that is not
 #      closed correctly; a loaded file with a BOM, bare LF, mixed line endings, bytes that are not
 #      Windows-1251, or a wrong <?xml encoding?>; %c[...] colour tags, $placeholders, &entities;
-#      %s/%d or literal "\n" counts that differ between the two languages.
-#   4. WARNINGS: ids present only in --dst (orphans); an id defined twice in one language (the engine
-#      keeps one of them; which one wins depends on load order); em/en dashes and Cyrillic in --dst
-#      text; a --dst text identical to the --src text that contains Cyrillic (left untranslated);
+#      %s/%d or literal "\n" counts that differ between the winning --src and --dst strings.
+#   3. WARNINGS: ids present only in --dst (orphans); an id defined twice in one language with different
+#      text (the later definition wins; identical repeats are only counted); em/en dashes and Cyrillic in
+#      --dst text; a --dst text identical to the --src text that contains Cyrillic (left untranslated);
 #      different digits between the two texts; banned names from the glossary file.
 #   Ids listed in text_parity_ignore.txt (one per line, "#" comments) are dead strings and are skipped
-#   everywhere. text_parity_glossary.txt holds "banned = preferred" pairs, matched as whole words in
-#   --dst text.
+#   everywhere; an entry written "cyr:<id>" only allows Cyrillic in that id's English text (names in
+#   the credits, quoted keyboard letters, in-game markings).
+#   text_parity_glossary.txt holds "banned = preferred" pairs, matched as whole words in --dst text.
 import argparse
 import os
 import re
@@ -35,7 +37,7 @@ DEFAULT_CONFIG = os.path.normpath(os.path.join(HERE, "..", "..", "gamedata", "co
 
 STRING_RE = re.compile(r'<string\s+id="([^"]+)"\s*>\s*<text>(.*?)</text>\s*</string>', re.S)
 OPEN_RE = re.compile(r'<string\s+id="([^"]+)"')
-INCLUDE_RE = re.compile(r'^\s*#include\s+"([^"]+)"', re.M)
+INCLUDE_RE = re.compile(r'^#include[^\r\n]*', re.M)
 TAG_RE = re.compile(r'%c\[[^\]]*\]')
 PLACEHOLDER_RE = re.compile(r'\$\w+')
 ENTITY_RE = re.compile(r'&#?\w+;')
@@ -49,48 +51,67 @@ def read_text(path):
     return raw, raw.decode("cp1251", "replace")
 
 
-def loaded_files(config, lang):
-    """Return (ordered list of file paths the engine loads for lang, error list)."""
+def top_level_files(config, lang):
+    """Names (without .xml) the engine loads first-level for lang, in order, plus errors."""
     errors = []
-    sysltx = os.path.join(config, "system.ltx")
-    _, text = read_text(sysltx)
+    _, text = read_text(os.path.join(config, "system.ltx"))
+    names = []
     m = re.search(r"^\[string_table\]\s*$(.*?)(?=^\[)", text, re.S | re.M)
-    if not m:
-        errors.append("system.ltx: [string_table] section not found")
-        return [], errors
-    body = m.group(1)
-    fm = re.search(r"^\s*files\s*=\s*(.+?)\s*$", body, re.M)
+    fm = re.search(r"^\s*files\s*=\s*(.+?)\s*$", m.group(1), re.M) if m else None
     if not fm:
-        errors.append("system.ltx: [string_table] has no files = line")
-        return [], errors
-    names = [n.strip() for n in fm.group(1).split(",") if n.strip()]
-    text_dir = os.path.join(config, "text", lang)
-    order, seen = [], set()
+        errors.append("system.ltx: [string_table] files = line not found")
+    else:
+        names += [n.strip() for n in fm.group(1).split(",") if n.strip()]
+    # optional section read by CStringTable::Init after the main list
+    sm = re.search(r"^\[string_table_files\]\s*$(.*?)(?=^\[|\Z)", text, re.S | re.M)
+    if sm:
+        for line in sm.group(1).splitlines():
+            line = line.split(";", 1)[0].strip()
+            if line:
+                names.append(re.split(r"[\s=]", line, 1)[0])
+    return names, errors
 
-    def add(path):
-        key = os.path.normcase(os.path.abspath(path))
-        if key in seen:
-            return
-        seen.add(key)
-        if not os.path.isfile(path):
-            errors.append("%s: file listed or included but missing" % os.path.relpath(path, config))
-            return
-        order.append(path)
-        _, t = read_text(path)
-        for inc in INCLUDE_RE.findall(t):
-            inc = inc.replace("\\", os.sep).replace("/", os.sep)
-            parts = inc.split(os.sep)
-            # text\<lang>\x.xml -> keep the language being checked
-            if len(parts) >= 3 and parts[0].lower() == "text":
-                parts[1] = lang
-            add(os.path.join(config, *parts))
 
+def walk(config, path, out, visited, errors, depth=0):
+    """Append (id, body, relfile) to out in engine order, expanding #include lines in place."""
+    rel = os.path.relpath(path, config)
+    if depth > 16:
+        errors.append("%s: #include nesting too deep" % rel)
+        return
+    if not os.path.isfile(path):
+        errors.append("%s: file listed or included but missing" % rel)
+        return
+    visited.add(os.path.normcase(os.path.abspath(path)))
+    _, text = read_text(path)
+    events = [(m.start(), "inc", m.group(0)) for m in INCLUDE_RE.finditer(text)]
+    events += [(m.start(), "str", (m.group(1), m.group(2))) for m in STRING_RE.finditer(text)]
+    for _, kind, data in sorted(events, key=lambda e: e[0]):
+        if kind == "str":
+            out.append((data[0], data[1], rel))
+        else:
+            parts = data.split('"')
+            if len(parts) < 2:
+                continue
+            inc = parts[1].replace("\\", os.sep).replace("/", os.sep)
+            walk(config, os.path.join(config, inc), out, visited, errors, depth + 1)
+
+
+def read_strings(config, lang):
+    names, errors = top_level_files(config, lang)
+    out, visited = [], set()
     for n in names:
-        add(os.path.join(text_dir, n + ".xml"))
-    return order, errors
+        walk(config, os.path.join(config, "text", lang, n + ".xml"), out, visited, errors)
+    strings = {}                        # id -> (relfile, body) of the definition that wins
+    dups = defaultdict(list)            # id -> [(relfile, body)] of earlier, overridden definitions
+    for sid, body, rel in out:
+        if sid in strings:
+            dups[sid].append(strings[sid])
+        strings[sid] = (rel, body)
+    return strings, dups, visited, errors
 
 
-def file_hygiene(path, raw, text, config):
+def file_hygiene(path, config):
+    raw, text = read_text(path)
     out = []
     rel = os.path.relpath(path, config)
     if raw[:3] == b"\xef\xbb\xbf":
@@ -106,29 +127,11 @@ def file_hygiene(path, raw, text, config):
     head = raw[:200].decode("latin-1")
     if head.lstrip().startswith("<?xml") and "windows-1251" not in head.lower():
         out.append("%s: <?xml?> declaration is not windows-1251" % rel)
-    # every <string opener must be matched by a complete entry
     opens = len(OPEN_RE.findall(text))
     full = len(STRING_RE.findall(text))
     if opens != full:
         out.append("%s: %d <string> opener(s) but %d complete entries (unclosed or malformed string)" % (rel, opens, full))
     return out
-
-
-def read_strings(files, config):
-    strings = {}          # id -> (relfile, text)
-    dups = defaultdict(list)
-    hygiene = []
-    for path in files:
-        raw, text = read_text(path)
-        hygiene += file_hygiene(path, raw, text, config)
-        rel = os.path.relpath(path, config)
-        for m in STRING_RE.finditer(text):
-            sid, body = m.group(1), m.group(2)
-            if sid in strings:
-                dups[sid].append(rel)
-                continue
-            strings[sid] = (rel, body)
-    return strings, dups, hygiene
 
 
 def load_list(path):
@@ -171,59 +174,82 @@ def main():
     ap.add_argument("--strict", action="store_true", help="exit 1 on warnings as well")
     a = ap.parse_args()
 
-    ignore = set(load_list(a.ignore))
+    ignore, cyr_ok = set(), set()
+    for entry in load_list(a.ignore):
+        if entry.lower().startswith("cyr:"):
+            cyr_ok.add(entry[4:].strip())     # Cyrillic is intended in the English text of this id
+        else:
+            ignore.add(entry)
     glossary = load_glossary(a.glossary)
 
-    src_files, e1 = loaded_files(a.config, a.src)
-    dst_files, e2 = loaded_files(a.config, a.dst)
-    src, src_dups, src_hyg = read_strings(src_files, a.config)
-    dst, dst_dups, dst_hyg = read_strings(dst_files, a.config)
+    src, src_dups, src_files, e1 = read_strings(a.config, a.src)
+    dst, dst_dups, dst_files, e2 = read_strings(a.config, a.dst)
 
     errors = defaultdict(list)
     warns = defaultdict(list)
     errors["load problems"] += e1 + e2
-    errors["file hygiene (%s)" % a.src] += src_hyg
-    errors["file hygiene (%s)" % a.dst] += dst_hyg
+    for lang, files in ((a.src, src_files), (a.dst, dst_files)):
+        for p in sorted(files):
+            errors["file hygiene (%s)" % lang] += file_hygiene(p, a.config)
 
     missing = [k for k in src if k not in dst and k not in ignore]
-    orphans = [k for k in dst if k not in src and k not in ignore]
+    # "prefix*" in the ignore list: ids that exist in one language on purpose
+    prefixes = tuple(e[:-1] for e in ignore if e.endswith("*"))
+    orphans = [k for k in dst if k not in src and k not in ignore and not (prefixes and k.startswith(prefixes))]
     errors["missing in %s" % a.dst] += missing
     warns["only in %s (orphans)" % a.dst] += orphans
-    warns["defined twice in %s" % a.dst] += ["%s (%s, also %s)" % (k, dst[k][0], ", ".join(v)) for k, v in dst_dups.items() if k not in ignore]
-    warns["defined twice in %s" % a.src] += ["%s (%s, also %s)" % (k, src[k][0], ", ".join(v)) for k, v in src_dups.items() if k not in ignore]
+
+    for lang, strings, dups in ((a.dst, dst, dst_dups), (a.src, src, src_dups)):
+        same = 0
+        for k, earlier in dups.items():
+            if k in ignore:
+                continue
+            for rel, body in earlier:
+                if body == strings[k][1]:
+                    same += 1
+                else:
+                    warns["conflicting duplicate in %s (last wins)" % lang].append(
+                        "%s: wins from %s, overrides %s" % (k, strings[k][0], rel))
+        if same:
+            print("info: %d identical repeated definition(s) in %s (harmless)" % (same, lang))
 
     for k, (f, body) in dst.items():
         if k in ignore:
             continue
         if "—" in body or "–" in body or "\x96" in body or "\x97" in body:
             warns["em/en dash in %s" % a.dst].append("%s (%s)" % (k, f))
-        if CYR_RE.search(body):
+        if CYR_RE.search(body) and k not in cyr_ok:
             if k in src and body.strip() == src[k][1].strip():
                 warns["left untranslated in %s" % a.dst].append("%s (%s)" % (k, f))
             else:
                 warns["Cyrillic in %s" % a.dst].append("%s (%s)" % (k, f))
         for bad, good in glossary:
-            if re.search(r"(?<![\w'])%s(?![\w])" % re.escape(bad), body):
+            # a literal \n glues its "n" to the next word, which would hide the name
+            if re.search(r"(?<![\w'])%s(?![\w])" % re.escape(bad), body.replace("\\n", " ")):
                 warns["glossary: %s -> %s" % (bad, good)].append("%s (%s)" % (k, f))
         if k in src:
             sb = src[k][1]
+            if not sb.replace("\xa0", "").strip() and body.replace("\xa0", "").strip():
+                # the Russian text is blank / a no-break space: the label is deliberately hidden in the layout
+                warns["hidden in %s (blank) but visible in %s" % (a.src, a.dst)].append("%s (%s)" % (k, f))
             ts, td = tokens(sb), tokens(body)
             names = ("%c[..] colour tags", "$placeholders", "&entities;", "%s/%d formats", "literal \\n count")
             for name, x, y in zip(names, ts, td):
                 if x != y:
-                    errors["token mismatch: " + name].append("%s (%s): %s vs %s" % (k, f, dict(x) if isinstance(x, Counter) else x, dict(y) if isinstance(y, Counter) else y))
+                    errors["token mismatch: " + name].append("%s (%s): %s vs %s" % (
+                        k, f, dict(x) if isinstance(x, Counter) else x, dict(y) if isinstance(y, Counter) else y))
             if sorted(re.findall(r"\d+", sb)) != sorted(re.findall(r"\d+", body)):
                 warns["digits differ"].append("%s (%s)" % (k, f))
 
-    print("%s -> %s: %d ids in %s (%d files loaded), %d in %s (%d files loaded), %d ignored dead ids"
+    print("%s -> %s: %d ids in %s (%d files reached), %d in %s (%d files reached), %d ignored dead ids"
           % (a.src, a.dst, len(src), a.src, len(src_files), len(dst), a.dst, len(dst_files), len(ignore)))
     on_disk = set(os.path.normcase(os.path.abspath(os.path.join(a.config, "text", a.dst, f)))
                   for f in os.listdir(os.path.join(a.config, "text", a.dst)) if f.lower().endswith(".xml"))
-    unloaded = on_disk - set(os.path.normcase(os.path.abspath(p)) for p in dst_files)
+    unloaded = on_disk - dst_files
     if unloaded:
         print("info: %d %s file(s) are on disk but never loaded: %s" % (len(unloaded), a.dst, ", ".join(sorted(os.path.basename(p) for p in unloaded))))
 
-    def show(title, groups, tag):
+    def show(groups, tag):
         n = 0
         for name, items in groups.items():
             if not items:
@@ -236,8 +262,8 @@ def main():
                 print("        ... %d more" % (len(items) - a.details))
         return n
 
-    ne = show("errors", errors, "ERROR")
-    nw = show("warnings", warns, "WARN ")
+    ne = show(errors, "ERROR")
+    nw = show(warns, "WARN ")
     if missing:
         byfile = Counter(src[k][0] for k in missing)
         print("missing ids by %s file: %s" % (a.src, ", ".join("%s %d" % (f, n) for f, n in byfile.most_common())))

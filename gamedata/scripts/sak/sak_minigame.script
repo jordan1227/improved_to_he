@@ -1025,10 +1025,7 @@ if nlc_vars == nil then
   } )
 end
 local mongol_wins_today     = nlc_vars.mongol_wins or 0
-local summ_dises = {
-    "один", "два", "три", "четыре", "пять", "шесть", "семь",
-    "восемь", "девять", "десять", "одиннадцать", "двенадцать"
-}
+local summ_dises = setmetatable( {}, { __index = function( _, i ) return game.translate_string( "sakm.summ_dises" .. i ) end } )
 
 local lisiy_art = "af_medusa_dyn2d"
 local mongol_tbl = { "suhpay", "device_pda_npc", "grenade_f1", "ammo_vog-25" }
@@ -1038,34 +1035,26 @@ function roll_dice_ochko_npc_for_gg( npc )
     die_a = lua_random( 1, 6 )
     if ( die_a + gg_sum ) == ochko then
         db.actor:give_talk_message(
-            "%c[255,216,186,140]Так..."       .. numer[ die_a ]
-            .. "%c[255,216,186,140], а было " .. summ_dises[ gg_sum ]
-            .. "\\n%c[255,216,186,140]Всего одиннадцать! Очко! Повезло...",
+            string.format( game.translate_string("sakm.roll_ochko_gg_1"), numer[ die_a ], summ_dises[ gg_sum ] ),
             "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
         )
         handle_minigame_wins( npc )
     elseif ( die_a + gg_sum ) > ochko then
         db.actor:give_talk_message(
-            "%c[255,216,186,140]Ха! У тебя "  .. numer[ die_a ]
-            .. "%c[255,216,186,140], а было " .. summ_dises[ gg_sum ]
-            .. "\\n%c[255,216,186,140]Перебор... Банк мой!",
+            string.format( game.translate_string("sakm.roll_ochko_gg_2"), numer[ die_a ], summ_dises[ gg_sum ] ),
             "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
         )
         db.actor:give_info_portion( "gg_luser" )
     elseif ( die_a + gg_sum ) < ochko then
         if gg_sum ~= 0 then
             db.actor:give_talk_message(
-                "%c[255,216,186,140]У тебя "      .. numer[ die_a ]
-                .. "%c[255,216,186,140], а было " .. summ_dises[ gg_sum ]
-                .. "\\nВсего %c[255,255,255,255]" .. summ_dises[ ( gg_sum + die_a ) ]
-                .. "\\n%c[255,216,186,140]Ещё? Бросать?",
+                string.format( game.translate_string("sakm.roll_ochko_gg_3"), numer[ die_a ], summ_dises[ gg_sum ], "%c[255,255,255,255]" .. summ_dises[ ( gg_sum + die_a ) ] ),
                 "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
             )
             gg_sum = die_a + gg_sum
         else
             db.actor:give_talk_message(
-                "%c[255,216,186,140]У тебя " .. numer[ die_a ]
-                .. "\\n%c[255,216,186,140]Ещё бросать? Или хватит?",
+                string.format( game.translate_string("sakm.roll_ochko_gg_4"), numer[ die_a ] ),
                 "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
             )
             gg_sum = die_a + gg_sum
@@ -1076,34 +1065,26 @@ function roll_dice_ochko_npc( npc )
     die_e = lua_random( 1, 5 )
     if ( die_e + npc_sum ) == ochko then
         db.actor:give_talk_message(
-            "%c[255,216,186,140]Ага! У меня "  .. numer[ die_e ]
-            .. "%c[255,216,186,140], а было "  .. summ_dises[ npc_sum ]
-            .. "\\n%c[255,216,186,140]Очко! Я забираю банк...", 
+            string.format( game.translate_string("sakm.roll_ochko_npc_1"), numer[ die_e ], summ_dises[ npc_sum ] ),
             "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
         )
         db.actor:give_info_portion( "gg_luser" )
     elseif ( die_e + npc_sum ) > ochko then
         db.actor:give_talk_message(
-            "%c[255,216,186,140]Блинн! "      .. numer[ die_e ]
-            .. "%c[255,216,186,140], а было " .. summ_dises[ npc_sum ]
-            .. "\\n%c[255,216,186,140]Перебор... Банк твой...",
+            string.format( game.translate_string("sakm.roll_ochko_npc_2"), numer[ die_e ], summ_dises[ npc_sum ] ),
             "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
         )
         handle_minigame_wins( npc )
     elseif ( die_e + npc_sum ) < gg_sum then
         if npc_sum ~= 0 then
             db.actor:give_talk_message(
-                "%c[255,216,186,140]Так "                       .. numer[ die_e ]
-                .. "%c[255,216,186,140], да ещё до этого было " .. summ_dises[ npc_sum ]
-                .. "\\nВсего "                                  .. summ_dises[ ( npc_sum + die_e ) ]
-                .. "\\n%c[255,216,186,140]Бросаю ещё! Не против?",
+                string.format( game.translate_string("sakm.roll_ochko_npc_3"), numer[ die_e ], summ_dises[ npc_sum ], summ_dises[ ( npc_sum + die_e ) ] ),
                 "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
             )
             npc_sum = ( die_e + npc_sum )
         else
             db.actor:give_talk_message(
-                "%c[255,216,186,140]У меня " .. numer[ die_e ]
-                .. "\\n%c[255,216,186,140]Едем дальше...\\nДа?",
+                string.format( game.translate_string("sakm.roll_ochko_npc_4"), numer[ die_e ] ),
                 "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
             )
             npc_sum = ( die_e + npc_sum )
@@ -1111,17 +1092,13 @@ function roll_dice_ochko_npc( npc )
     elseif ( die_e + npc_sum ) == gg_sum then
         if npc_sum ~= 0 then
             db.actor:give_talk_message(
-                "%c[255,216,186,140]Ну вот... "   .. numer[ die_e ]
-                .. "%c[255,216,186,140], а было " .. summ_dises[ npc_sum ]
-                .. "\\nВсего "                    .. summ_dises[ ( npc_sum + die_e ) ]
-                .. "\\n%c[255,216,186,140]Не буду больше бросать, останемся при своих...",
+                string.format( game.translate_string("sakm.roll_ochko_npc_5"), numer[ die_e ], summ_dises[ npc_sum ], summ_dises[ ( npc_sum + die_e ) ] ),
                 "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
             )
             npc_sum = ( die_e + npc_sum )
         else
             db.actor:give_talk_message(
-                "%c[255,216,186,140]Ну вот... " .. numer[ die_e ]
-                .. "\\n%c[255,216,186,140]Не буду больше бросать, останемся при своих...",
+                string.format( game.translate_string("sakm.roll_ochko_npc_6"), numer[ die_e ] ),
                 "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
             )
             npc_sum = ( die_e + npc_sum )
@@ -1133,17 +1110,13 @@ function roll_dice_ochko_npc( npc )
     then
         if npc_sum ~= 0 then
             db.actor:give_talk_message(
-                "%c[255,216,186,140]Ну вот... "   .. numer[ die_e ]
-                .. "%c[255,216,186,140], а было " .. summ_dises[ npc_sum ]
-                .. "\\nВсего "                    .. summ_dises[ ( npc_sum + die_e ) ]
-                .. "\\n%c[255,216,186,140]Я победил! Кровные Меченного уплыли...",
+                string.format( game.translate_string("sakm.roll_ochko_npc_7"), numer[ die_e ], summ_dises[ npc_sum ], summ_dises[ ( npc_sum + die_e ) ] ),
                 "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
             )
             npc_sum = ( die_e + npc_sum )
         else
             db.actor:give_talk_message(
-                "%c[255,216,186,140]Ага! Вот... " .. numer[ die_e ]
-                .. "\\n%c[255,216,186,140]Я победил! Кровные Меченного уплыли...",
+                string.format( game.translate_string("sakm.roll_ochko_npc_8"), numer[ die_e ] ),
                 "ui\\ui_iconsTotal", Frect():set( 498, 188, 83, 47 ), "iconed_answer_item"
             )
             npc_sum = ( die_e + npc_sum )
@@ -1191,8 +1164,7 @@ function gg_cheater_money( flag, stor_name )
 	
 	if flag == "show" then 
 		db.actor:give_talk_message(
-			"%c[255,216,186,140]Верни должок в виде: " .. "%c[255, 238, 153, 26]" .. cheater_money .."%c[default]"
-			.. " рубликов, тогда и поиграем.",
+			"%c[255,216,186,140]" .. game.translate_string("he_s_dice_debt_a") .. " %c[255, 238, 153, 26]" .. cheater_money .. "%c[default] " .. game.translate_string("he_s_dice_debt_b"),
 			"ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0 ), "simple_answer_item"
 		)	
 	end
@@ -1256,13 +1228,12 @@ function gg_minigame_zubr( flag, section )
 	if flag == "show" then
 		if timers.check_timer( "zubr_rewrite" ) then
 			db.actor:give_talk_message(
-				"Подходи через " .. new_quests.check_timer( 'zubr_rewrite', "sak_minigame.gg_minigame_zubr( 'rewrite' )" ) .." минут, необходимо подготовить всё, тогда и поиграем ещё...",
+				string.format( game.translate_string("he_s_dice_wait"), new_quests.check_timer( 'zubr_rewrite', "sak_minigame.gg_minigame_zubr( 'rewrite' )" ) ),
 				"ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0 ), "simple_answer_item"
 			)			
 		elseif cheated_item ~= "false" then 
 			db.actor:give_talk_message(
-				"%c[255,216,186,140]Мы ведь не так давно играли с тобой, ты ещё обещал артефакт вернуть... \\nВ общем, пока не вернёшь - " .. "%c[255, 238, 153, 26]".. get_inv_name( cheated_item ) .."%c[default]"
-				.. ", играть с тобой не буду.",
+				"%c[255,216,186,140]" .. string.format( game.translate_string("he_s_dice_cheated"), "%c[255, 238, 153, 26]" .. get_inv_name( cheated_item ) .. "%c[default]" ),
 				"ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0 ), "simple_answer_item"
 			)
 		end
@@ -1359,7 +1330,7 @@ function mongol_bet_today()
     mongol_ind = dsh.get_fixed_random( "minigame_bet_rnd", day, 1, #mongol_tbl )
     db.actor:give_talk_message(
         game.translate_string( system_ini():r_string( mongol_tbl[ mongol_ind ], "inv_name" ) )
-        .. " - одна штука",
+        .. " - " .. game.translate_string("he_s_one_item"),
         "ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0 ), "simple_answer_item"
     )
 end

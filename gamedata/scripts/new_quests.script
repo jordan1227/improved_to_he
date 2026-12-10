@@ -270,9 +270,9 @@ function format_voron_text( reward_list )
 	local reward_text = ""
 	for k, v in pairs( reward_list ) do
 		if string.sub( k, 1, 4 ) == "ammo" then
-			reward_text = reward_text .. get_inv_name( k ) .. " - ".. v .." пачек;\\n"
+			reward_text = reward_text .. get_inv_name( k ) .. " - ".. v .." " .. game.translate_string("he_s_packs") .. ";\\n"
 		else
-			reward_text = reward_text .. get_inv_name( k ) .. " - ".. v .." шт.;\\n"
+			reward_text = reward_text .. get_inv_name( k ) .. " - ".. v .." " .. game.translate_string("he_s_pcs") .. ";\\n"
 		end
 	end
 	return reward_text
@@ -337,9 +337,9 @@ end
 function monster_spot_on_map( name, flag )
 	local mob_val_text = ""
 	local names = {
-		{ " тварь",  " особь",  " мутант"   },
-		{ " твари",  " особи",  " мутанта"  },
-		{ " тварей", " особей", " мутантов" },
+		{ game.translate_string("he_s_mob1_a"), game.translate_string("he_s_mob1_b"), game.translate_string("he_s_mob1_c") },
+		{ game.translate_string("he_s_mob2_a"), game.translate_string("he_s_mob2_b"), game.translate_string("he_s_mob2_c") },
+		{ game.translate_string("he_s_mob5_a"), game.translate_string("he_s_mob5_b"), game.translate_string("he_s_mob5_c") },
 	}
 	local t = type( name )
 	if t == "string" then 
@@ -354,7 +354,7 @@ function monster_spot_on_map( name, flag )
 				else
 					mob_val_text = names[ 3 ][ lua_random( 1, #names ) ]
 				end	
-				amk.add_spot_on_map( mobj.id, "eliminate_lager_location", "Логово монстров \\nПо последним данным тут обитает: ".. tonumber( gulag_val ) .. mob_val_text .."" )
+				amk.add_spot_on_map( mobj.id, "eliminate_lager_location", string.format( game.translate_string("he_s_lair_spot"), tonumber( gulag_val ), mob_val_text ) )
 			end
 			if flag == "remove" then
 				amk.remove_spot_from_map( mobj.id, "eliminate_lager_location" )					
@@ -375,7 +375,7 @@ function monster_spot_on_map( name, flag )
 							else
 								mob_val_text = names[ 3 ][ lua_random( 1, #names ) ]
 							end
-						amk.add_spot_on_map( mobj.id, "eliminate_lager_location", "Логово монстров \\nПо последним данным тут обитает: ".. tonumber( gulag_val ) .. mob_val_text .."" )
+						amk.add_spot_on_map( mobj.id, "eliminate_lager_location", string.format( game.translate_string("he_s_lair_spot"), tonumber( gulag_val ), mob_val_text ) )
 					end	
 					if flag == "remove" then
 						amk.remove_spot_from_map( mobj.id, "eliminate_lager_location" )					
@@ -392,12 +392,12 @@ function voron_come_when()
 	if days > 7 then days = 7 end	
 	if days <= 1 then 
 		db.actor:give_talk_message(
-			"Через ".. kotovod.declension( math.round( voron_timer / 60 ), ' час', ' часа', ' часов' ) .." обещают новым заказом обеспечить, тогда и подходи, обсудим.",
+			string.format( game.translate_string("he_s_voron_hours"), math.round( voron_timer / 60 ), kotovod.declension( math.round( voron_timer / 60 ), game.translate_string("he_s_hour_a1"), game.translate_string("he_s_hour_a2"), game.translate_string("he_s_hour_a3") ) ),
 			"ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0), "simple_answer_item"
 		)	
 	else
 		db.actor:give_talk_message(
-			"Приходи через ".. days .." суток. Может чего-нибудь и придумаем...",
+			string.format( game.translate_string("he_s_voron_days"), days ),
 			"ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0), "simple_answer_item"
 		)
 	end	
@@ -414,20 +414,20 @@ function voron_generated_items( flag )
 			or math.round( voron_timer / 24 / 60 )
 			
 		local days_text = 
-			voron_timer <= 60 and kotovod.declension( days, ' минуту', ' минуты', ' минут' ) 
-			or voron_timer <= 1440 and kotovod.declension( days, ' час', ' часа', ' часов' ) 
-			or kotovod.declension( days, ' сутки', ' суток', ' суток' )
+			voron_timer <= 60 and kotovod.declension( days, game.translate_string("he_s_minu_a1"), game.translate_string("he_s_min_a2"), game.translate_string("he_s_min_a3") )
+			or voron_timer <= 1440 and kotovod.declension( days, game.translate_string("he_s_hour_a1"), game.translate_string("he_s_hour_a2"), game.translate_string("he_s_hour_a3") )
+			or kotovod.declension( days, game.translate_string("he_s_sutki_a1"), game.translate_string("he_s_sutki_a2"), game.translate_string("he_s_sutki_a3") )
 
-		local text  = {
-			"Для одного человека с Большой земли за " .. days .. days_text .. " нужно собрать хабар. Но учти, заказчик придирчивый: 'пустые' камни, что уже в осадок выпали и едва светятся, не приноси. Мне нужен живой товар, а не зола. Нужно:",
-			"Есть у меня заказик от ювелиров. Сами понимаете, дамы любят, чтоб камень играл, а не крошился как старый кирпич. Так что 'выдохшуюся' шляпу и битые корки оставь себе. Уложиться надо за " .. days .. days_text .. ":",
-			"Слушай, военные учёные ищут образцы для тестов. Сроку — " .. days .. days_text .. ". Им нужны целые структуры, а не те ошмётки, что в паутину превратились и почти не фонят. Если арт наполовину потух — даже не показывай. Требуются:",
-			"Фирмачи хотят делать защиту для охотников. За " .. days .. days_text .. " надо успеть. И не вздумай совать мне мусор, который вот-вот в труху рассыплется или уже начал 'линять'. Качество — прежде всего! Нужно:",
-			"Охотнички заходили, просили подсобить. Срок — " .. days .. days_text .. ". Ты же знаешь этих ребят — они за 'битый' товар и спросить могут. Так что неси нормальные, плотные образцы, чтоб жизнь в них была. 'Окаменевший' хлам мне не впаришь:",
-			"Головастики ковыряют альтернативную энергетику. Им для КПД нужны свежие образцы. Если арт уже почти остыл и потенциала в нём на грош, толку от него ноль. За " .. days .. days_text .. " доставь им вот это:",
-			"Закордонная контора интересуется нашей Зоной. Хотят чистые образцы за " .. days .. days_text .. ". Потускневший шлак и колотые 'огрызки' не предлагать — репутация дороже. В списке значится:",	
-			"Нетерпеливые клиенты хотят экзотики, но ждать готовы всего " .. days .. days_text .. ". Только не пытайся им всучить 'тухляк' — если арт не греет и не светит, они сразу прочухают. Вот их список:",
-			"Перекупщик один ищет товар, но парень он тёртый — за километр видит, живой арт или он уже в стадию распада пошёл и скоро в пыль превратится. Успеешь за " .. days .. days_text .. " достать нормальный хабар? Нужно:",
+		local period = days .. " " .. days_text local text  = {
+			string.format( game.translate_string("he_s_voron_req_1"), period ),
+			string.format( game.translate_string("he_s_voron_req_2"), period ),
+			string.format( game.translate_string("he_s_voron_req_3"), period ),
+			string.format( game.translate_string("he_s_voron_req_4"), period ),
+			string.format( game.translate_string("he_s_voron_req_5"), period ),
+			string.format( game.translate_string("he_s_voron_req_6"), period ),
+			string.format( game.translate_string("he_s_voron_req_7"), period ),
+			string.format( game.translate_string("he_s_voron_req_8"), period ),
+			string.format( game.translate_string("he_s_voron_req_9"), period ),
 		}
 		if nlc_vars.voron_reward == nil then nlc_vars.voron_reward = dsh.get_next_random( "voron_generated_items", #text ) end
 		
@@ -440,7 +440,7 @@ function voron_generated_items( flag )
 			if game_options.IconsDialogue == false then 
 				local colour = "%c[ 255, 255, 255, 255 ]"
 				db.actor:give_talk_message(
-					"   • " .. colour .. get_inv_name( v ) .. "%c[default]" .. " - 1 шт.",
+					"   • " .. colour .. get_inv_name( v ) .. "%c[default]" .. " - 1 " .. game.translate_string("he_s_pcs"),
 					"ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0), "simple_answer_item"			
 				)
 			else	
@@ -453,9 +453,9 @@ function voron_generated_items( flag )
 		local reward_text   = format_voron_text( reward )
 		local reward_money 	= generate_reward[ level ][ 10 ][ 1 ] 
 		local money_texture, money_rect = get_texture_info( "ui_iconsTotal_found_money" )
-		db.actor:give_talk_message( "За выполнение получишь следующее:", "ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0), "simple_answer_item" )		
+		db.actor:give_talk_message( game.translate_string("he_s_voron_reward"), "ui\\ui_iconsTotal", Frect():set( 0, 0, 0, 0), "simple_answer_item" )		
 		db.actor:give_talk_message( reward_text, task_texture, task_rect, "iconed_trade_info" )
-		db.actor:give_talk_message( "Ну, или ".. reward_money .." рублей", money_texture, money_rect, "iconed_trade_info" )		
+		db.actor:give_talk_message( string.format( game.translate_string("he_s_voron_money"), reward_money ), money_texture, money_rect, "iconed_trade_info" )
 		return 
 	end
 	

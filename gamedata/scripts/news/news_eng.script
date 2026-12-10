@@ -1,0 +1,374 @@
+-- [HE-PORT] English side of the old AMK news generator. Record: docs/ENG_NEWS_DESIGN.md
+-- news_main and trade_arts_news call in here when the game is English; the Russian grammar
+-- generator stays as it was. Text: string_table_he_news_gen.xml (ids he_s_ng_*), whole sentences
+-- with $slots.
+
+-- number of lines in each numbered family he_s_ng_<family>_<n>
+local COUNT = {
+	heli_seen = 5, heli_combat = 7, heli_flame = 7, heli_die = 8, heli_retreat = 3,
+	blow = 14, blowreply = 11, trade = 18, find_art = 11, find_wpn = 9, abuse = 4, semen = 16,
+	artad = 18, capsule = 4, quality_1 = 3, quality_2 = 3, quality_3 = 3, quality_4 = 3,
+	rank_novice = 4, rank_experienced = 3, rank_veteran = 2, rank_master = 3,
+	hit_1 = 6, hit_2 = 4, hit_3 = 5, hit_4 = 3, hit_5 = 3, hit_6 = 4, hit_7 = 4, hit_8 = 3,
+	wkill = 10, mkill = 12, akill = 8, corpse_stalker = 12, corpse_npc = 10, corpse_mob = 10,
+	hear = 12, kact = 10, spawn = 10, spawng = 10, seen = 8, seeng = 8,
+	night_reply = 14,
+}
+
+-- same order as news_data.anomalies and news_data.monsters
+local SEM_ANOMS = 8
+local SEM_MOBS = 16
+
+-- classic preset: do_seen_monster_templates index -> string id. Where the old wording matches the newer
+-- encounter text, its he_enc_* string is reused
+local SIGHT = {
+	"he_enc_esc_farm_bloodsucker_1",
+	"he_enc_esc_camp_tushkano_1",
+	"he_enc_esc_bridge_pseudodog_1",
+	"he_enc_esc_checkpoint_cats_1",
+	"he_enc_gar_graveyard_bloodsucker_1",
+	"he_enc_agr_catacomb_flesh_1",
+	"he_enc_agr_factory_poltergeist_1",
+	"he_enc_agr_open_bloodsucker_1",
+	"he_enc_agr_bus_giant_1",
+	"he_enc_agr_base_dogs_1",
+	"he_s_ng_sight_11",
+	"he_enc_mil_farm_pseudodogs_1",
+	"he_enc_mil_stop_giant_1",
+	"he_s_ng_sight_14",
+	"he_s_ng_sight_15",
+	"he_enc_mil_swamp_snorks_1",
+	"he_s_ng_sight_17",
+	"he_s_ng_sight_18",
+	"he_s_ng_sight_19",
+	"he_enc_dsc_road_electro_1",
+	"he_enc_mar_burned_poltergeist_1",
+	"he_enc_mar_yard_electro_1",
+	"he_s_ng_sight_23",
+	"he_s_ng_sight_24",
+	"he_s_ng_sight_25",
+	"he_enc_red_tunnel_burer_1",
+	"he_s_ng_sight_27",
+	"he_enc_lim_electro_tushkano_1",
+	"he_s_ng_sight_29",
+	"he_enc_dead_electro_1",
+	"he_s_ng_sight_31",
+	"he_enc_val_mystery_electro_1",
+	"he_s_ng_sight_33",
+	"he_s_ng_sight_34",
+	"he_s_ng_sight_35",
+	"he_s_ng_sight_36",
+	"he_enc_agr_sakharov_chimeras_1",
+	"he_s_ng_sight_38",
+	"he_s_ng_sight_39",
+	"he_s_ng_sight_40",
+	"he_s_ng_sight_41",
+}
+
+-- the templates with a named sender
+local SIGHT_AUTHOR = {
+	[17] = "dolg", [18] = "dolg", [30] = "ecolog", [33] = "dolg",
+	[34] = "source_unknown", [37] = "sakharov", [38] = "source_unknown", [39] = "dolg",
+}
+
+function active()
+	return game.translate_string("he_news_lang") == "eng"
+end
+
+function text(key)
+	return game.translate_string("he_s_ng_" .. key)
+end
+
+local function any(family)
+	return text(family .. "_" .. lua_random(COUNT[family]))
+end
+
+-- the whole family, for the callers in news_main that pick from a list
+function list(family)
+	local out = {}
+	for i = 1, COUNT[family] do out[i] = text(family .. "_" .. i) end
+	return out
+end
+
+local function upper_after(head, letter)
+	return head .. string.upper(letter)
+end
+
+-- Capital letter at the start of a message and of each sentence, so a slot may open one.
+-- "..." is left alone. English only: never call this on Russian text.
+function cap(s)
+	s = string.gsub(s, "^(%l)", string.upper)
+	s = string.gsub(s, "([^%.][%.!%?]%s+)(%l)", upper_after)
+	s = string.gsub(s, "([^%.][%.!%?]\\n)(%l)", upper_after)
+	return s
+end
+
+function cap_if_eng(s)
+	if active() then return cap(s) end
+	return s
+end
+
+-- unknown or absent slots stay as written
+local function slots(s, t)
+	return (string.gsub(s, "%$([%a_]+)", t))
+end
+
+local function line(s, t)
+	s = slots(s, t)
+	s = string.gsub(s, "  +", " ")
+	s = string.gsub(s, " +$", "")
+	return cap(s)
+end
+
+-- ---------------------------------------------------------------- places
+
+-- "" for a level the news does not name
+function level_phrase(lname)
+	if not lname or not news_data.level_name[lname] then return "" end
+	local id = "he_where_" .. lname
+	local s = game.translate_string(id)
+	if s == id then return "" end
+	return s
+end
+
+-- thresholds and angles match news_main.get_point_description
+local function relation(dist, angle)
+	if dist <= 20 then return "at" end
+	if dist < 50 then return "close" end
+	if dist < 100 then return "near" end
+	if angle >= 330 or angle <= 30 then return "east" end
+	if angle <= 60 then return "north_east" end
+	if angle <= 120 then return "north" end
+	if angle <= 150 then return "north_west" end
+	if angle <= 210 then return "west" end
+	if angle <= 240 then return "south_west" end
+	if angle <= 300 then return "south" end
+	if angle <= 330 then return "south_east" end
+	return "not_far"
+end
+
+-- lowercase start: the phrase goes inside a sentence
+function place(lname, idx, dist, angle)
+	local lv = level_phrase(lname)
+	if not idx or lv == "" then return lv end
+	return slots(text("pl_" .. relation(dist, angle)), {
+		point = text("pt_" .. lname .. "_" .. idx),
+		at_point = text("pta_" .. lname .. "_" .. idx),
+		level = lv,
+	})
+end
+
+local function where_of(obj)
+	return news_main.get_point_description(news_main.get_object_levelname(obj), news_main.get_object_position(obj))
+end
+
+-- ---------------------------------------------------------------- fixed lines
+
+function death_line(name, where, cause)
+	return line(text("death_line"), { name = name, where = where, cause = cause })
+end
+
+function artefact_name(name)
+	return slots(text("artefact"), { item = name })
+end
+
+function monster_cause(kind)
+	return text("mdeath_" .. kind)
+end
+
+function anomaly_cause(kind)
+	return text("anom_" .. kind)
+end
+
+function semetsky_comment(n)
+	return text("semen_" .. n)
+end
+
+-- killer is the Russian word from news_data (sak.script uses it as a key), shown in English
+function semetsky_cause(killer)
+	for i = 1, SEM_ANOMS do
+		if news_data.anomalies[i] == killer then return text("sem_anom_" .. i) end
+	end
+	for i = 1, SEM_MOBS do
+		if news_data.monsters[i] == killer then return text("sem_mob_" .. i) end
+	end
+	return ""
+end
+
+function heli(obj, kind)
+	if not (obj and kind and COUNT["heli_" .. kind]) then return "" end
+	local where = ""
+	if news_main.get_object_position(obj) then
+		where = where_of(obj)
+		if where == "" then return "" end
+	end
+	return line(any("heli_" .. kind), { where = where })
+end
+
+-- item may be nil for a capsule that names no content; quality is the dyn tier 1..4
+function art_ad(n, is_capsule, item, dyn, where)
+	if is_capsule then
+		return line(any("capsule"), { item = item, where = where })
+	end
+	local quality = ""
+	if COUNT["quality_" .. tostring(dyn)] then quality = any("quality_" .. dyn) end
+	return line(text("artad_" .. n), { item = item, quality = quality, where = where })
+end
+
+function sight_text(n)
+	return game.translate_string(SIGHT[n])
+end
+
+-- nil for a template that takes the nearest stalker's name
+function sight_author(n)
+	local a = SIGHT_AUTHOR[n]
+	if not a then return nil end
+	if a == "source_unknown" then return text(a) end
+	return text("author_" .. a)
+end
+
+-- night radio intercept: conversation n of news_data.night_templates, line k
+function night_line(n, k)
+	return text("night_" .. n .. "_" .. k)
+end
+
+-- ---------------------------------------------------------------- assembled news
+
+-- "a bandit" / "bandits" for a community, "a bloodsucker" / "bloodsuckers" for a mutant kind
+local function noun(key, many)
+	if not key or key == "" then return "" end
+	local suf = many and "_p" or "_s"
+	local id = "he_s_ng_comm_" .. key .. suf
+	local s = game.translate_string(id)
+	if s ~= id then return s end
+	id = "he_nv_mob_" .. key .. suf
+	s = game.translate_string(id)
+	if s ~= id then return s end
+	return ""
+end
+
+local function mob_of(obj)
+	return noun(news_main.get_monster_name(obj, 1), false)
+end
+
+function monster_death(obj)
+	local mob = obj and mob_of(obj) or ""
+	if mob == "" then return "" end
+	return line(any("mkill"), { mob = mob })
+end
+
+local function anomaly_kind(obj)
+	local sect
+	if news_main.isGameObject(obj) and obj.section then
+		sect = obj:section()
+	elseif obj.section_name then
+		sect = obj:section_name()
+	end
+	if not sect then return nil end
+	for k in pairs(news_data.anomaly_classes) do
+		if string.find(sect, k, 1, true) then return k end
+	end
+	return nil
+end
+
+function anomaly_death(obj)
+	local kind = obj and anomaly_kind(obj)
+	if not kind then return "" end
+	return line(any("akill"), { anom = text("anoma_" .. kind), effect = text("effect_" .. kind .. "_" .. lua_random(3, 4)) })
+end
+
+function weapon_kill(wtype)
+	if not (wtype and COUNT["hit_" .. wtype]) then return "" end
+	return line(any("wkill"), { weapon = text("weapon_" .. wtype), hit = any("hit_" .. wtype) })
+end
+
+function corpse_stalker(obj)
+	if obj == nil then return "" end
+	local where = where_of(obj)
+	if where == "" then return "" end
+	local rank = news_main.get_npc_rank(obj)
+	local rank_text = ""
+	if COUNT["rank_" .. rank] then rank_text = any("rank_" .. rank) end
+	return line(any("corpse_stalker"), { name = news_main.get_npc_name(obj), where = where, rank = rank_text })
+end
+
+function corpse_npc(obj)
+	if obj == nil then return "" end
+	local where = where_of(obj)
+	if where == "" then return "" end
+	local man = noun(news_main.get_npc_community(obj), false)
+	if man == "" then man = text("comm_unknown") end
+	return line(any("corpse_npc"), { name = news_main.get_npc_name(obj), where = where, man = man })
+end
+
+function corpse_monster(obj)
+	if obj == nil then return "" end
+	local where = where_of(obj)
+	local mob = mob_of(obj)
+	if where == "" or mob == "" then return "" end
+	return line(any("corpse_mob"), { where = where, mob = mob })
+end
+
+-- kind: w1..w8 (weapon type), scream, roar
+function hear(obj, kind)
+	if not (obj and kind) then return "" end
+	local where = where_of(obj)
+	if where == "" then return "" end
+	local id = "he_s_ng_sound_" .. kind .. "_" .. lua_random(2)
+	local sound = game.translate_string(id)
+	if sound == id then return "" end
+	return line(any("hear"), { where = where, sound = sound })
+end
+
+function killer_act(obj)
+	if obj == nil then return "" end
+	local where = where_of(obj)
+	if where == "" then return "" end
+	local foe
+	if _g.IsMonster(obj) then
+		foe = mob_of(obj)
+	else
+		foe = noun(news_main.get_npc_community(obj), false)
+	end
+	if foe == "" then return "" end
+	return line(any("kact"), { where = where, foe = foe })
+end
+
+local function sighting(family, lname, position, key)
+	if not (lname and position) then return "" end
+	local where = news_main.get_point_description(lname, position)
+	local foe = noun(key, false)
+	if where == "" or foe == "" then return "" end
+	return line(any(family), { where = where, foe = foe })
+end
+
+local function sighting_group(family, lname, position, key, count)
+	if not (lname and position and count) then return "" end
+	local where = news_main.get_point_description(lname, position)
+	local foes = noun(key, true)
+	if where == "" or foes == "" then return "" end
+	local c
+	if count == 2 then c = "couple"
+	elseif count == 3 then c = "several"
+	elseif count >= 4 and count < 6 then c = "group"
+	elseif count >= 6 and count < 8 then c = "big_group"
+	else c = "lot"
+	end
+	return line(any(family), { where = where, foes = foes, count = text("count_" .. c) })
+end
+
+function spawn(lname, position, key)
+	return sighting("spawn", lname, position, key)
+end
+
+function spawn_group(lname, position, key, count)
+	return sighting_group("spawng", lname, position, key, count)
+end
+
+function seen(lname, position, key)
+	return sighting("seen", lname, position, key)
+end
+
+function seen_group(lname, position, key, count)
+	return sighting_group("seeng", lname, position, key, count)
+end

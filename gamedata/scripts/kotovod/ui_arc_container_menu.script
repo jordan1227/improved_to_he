@@ -300,7 +300,7 @@ function arc_8container_menu:DrawBackground()
     self.art_box             = art_box
 
     self.btn_quit            = self.xml:InitButton("btn_quit", art_box)
-	self.btn_quit:SetText( string.format( "Закрыть [%d]", self.object:id() ) )
+	self.btn_quit:SetText( string.format( game.translate_string("he_s_arc_close"), self.object:id() ) )
     self:Register(self.btn_quit, self.btn_quit:WindowName())
     self:AddCallback(
         self.btn_quit:WindowName(), ui_events.BUTTON_CLICKED,
@@ -569,7 +569,7 @@ function put_out_art(id, slot, art_section, condition)
             return false
         end
 
-        local name = arts[slot].section or "неизвестный"
+        local name = arts[slot].section or game.translate_string("he_s_arc_unknown")
         arts[slot] = {}
         removed = true
         log3("- удалён %s из слота %d", name, slot)
@@ -778,20 +778,20 @@ function arc_8container_menu:show_summary()
     local rad, arts_weight, count = arc_radiation.calc_container(sect, self.artefacts)
     local total = get_float(sect, "inv_weight", 0) + arts_weight
 
-    y = ui_inv_descr.popup_header(rows, wnd, width, y, "Параметры контейнера")
-    y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, "Заполнено", string.format("%d / %d", count, self.slots))
-    y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, "Вес артефактов", string.format("%.2f кг", arts_weight))
-    y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, "Общий вес", string.format("%.2f кг", total))
+    y = ui_inv_descr.popup_header(rows, wnd, width, y, game.translate_string("he_s_arc_params"))
+    y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, game.translate_string("he_s_arc_filled"), string.format("%d / %d", count, self.slots))
+    y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, game.translate_string("he_s_arc_art_weight"), string.format(game.translate_string("he_s_arc_kg"), arts_weight))
+    y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, game.translate_string("he_s_arc_total_weight"), string.format(game.translate_string("he_s_arc_kg"), total))
     local rad_text
     if rad > 0 then
         rad_text = string.format("%%c[red]+%d %s", math.ceil(rad / radiation_v), translate("ui_inv_st_ki"))
     else
-        rad_text = "%c[green]нет"
+        rad_text = game.translate_string("he_s_arc_no_rad")
     end
-    y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, "ui_inv_icon_radiation_restore_speed_hd", "Утечка радиации", rad_text)
+    y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, "ui_inv_icon_radiation_restore_speed_hd", game.translate_string("he_s_arc_leak"), rad_text)
     y = ui_inv_descr.popup_gap(rows, wnd, width, y)
     local next_mode = sort_modes[((self.sort_mode or 0) % table.getn(sort_modes)) + 1]
-    y = ui_inv_descr.popup_text_row(rows, wnd, width, y, "[S] Сортировать " .. next_mode.name)
+    y = ui_inv_descr.popup_text_row(rows, wnd, width, y, game.translate_string("he_s_arc_sort") .. " " .. next_mode.name)
 end
 
 -- Artifact level as the game defines it (kotovod.tbl_arts: 1-3 base, 4 dummies, 7-10 modificates, 11 uniques,
@@ -825,8 +825,8 @@ end
 
 -- Sorting refills the slots from the top-left, the same order put_artefact uses.
 sort_modes = {
-    { name = "по уровню", key = function(e) return e.level * 100 + e.tier, e.price end },
-    { name = "по цене",   key = function(e) return e.price, e.level * 100 + e.tier end },
+    { name = game.translate_string("he_s_arc_by_level"), key = function(e) return e.level * 100 + e.tier, e.price end },
+    { name = game.translate_string("he_s_arc_by_price"),   key = function(e) return e.price, e.level * 100 + e.tier end },
 }
 
 function arc_8container_menu:sort_artefacts()
@@ -932,7 +932,7 @@ function arc_8container_menu:show_art_info(wnd, section, condition, data)
 
     if condition then
         y = ui_inv_descr.popup_prop_row(
-            rows, wnd, width, y, nil, "Состояние", string.format("%d%%", math.floor(condition * 100 + 0.5))
+            rows, wnd, width, y, nil, game.translate_string("he_s_arc_condition"), string.format("%d%%", math.floor(condition * 100 + 0.5))
         )
     end
 
@@ -951,11 +951,11 @@ function arc_8container_menu:show_art_info(wnd, section, condition, data)
 
     local cost = get_float(section, "cost", 0)
     if cost ~= 0 then
-        y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, "Стоимость", cost .. " руб.")
+        y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, game.translate_string("he_s_arc_cost"), cost .. " " .. game.translate_string("he_s_rub_short"))
     end
     local inv_weight = get_float(section, "inv_weight", 0)
     if inv_weight ~= 0 then
-        y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, "Вес", string.format("%.2f кг", inv_weight))
+        y = ui_inv_descr.popup_prop_row(rows, wnd, width, y, nil, game.translate_string("he_s_arc_weight"), string.format(game.translate_string("he_s_arc_kg"), inv_weight))
     end
 end
 
@@ -1164,7 +1164,7 @@ function arc_8container_menu:put_artefact(n)
 			local base_rrs = nominal_art_property(src.section, "radiation_restore_speed", src.custom_data)
 			local rrs = base_rrs * get_effective_strength_raw(src.condition, src.section, base_rrs < 0, "radiation_restore_speed")
 			if rrs > self.protection then
-			   sak.send_tip( "Защита недостаточна.", "Контейнер", 0, 10, "death", "sak", "red" )
+			   sak.send_tip( game.translate_string("he_s_arc_weak"), game.translate_string("he_s_arc_head"), 0, 10, "death", "sak", "red" )
 			end
 		end
 
@@ -1207,8 +1207,8 @@ end
 -- out of another box, cannot cancel the others. Both put paths register here: put_artefact (menu) and
 -- put_in_art (drag-and-drop). The handlers re-read the containers, so a tip already taken out is simply not found.
 local BLACK_TIP = "af_dummy_black_tip"
-local BLACK_TIP_TEXT  = "Етижи-пассатижи, вернулась зараза! \\nПохоже, нет никакого смысла помещать её в контейнер..."
-local BLACK_TIP_TITLE = "Мысли вслух"
+local BLACK_TIP_TEXT  = game.translate_string("he_s_arc_black_tip")
+local BLACK_TIP_TITLE = game.translate_string("he_s_thought_head")
 
 local function black_tip_slots(container_id)
     local found = {}
@@ -1466,7 +1466,7 @@ function arc_8container_menu:reload_artefacts()
     self:show_lore()
     self:show_summary()
 	vergas_lib.s_play( "scripts\\inv_art_container_change", 1 )
-    self.btn_quit:SetText( string.format( "Закрыть [%d]", self.object:id() ) )
+    self.btn_quit:SetText( string.format( game.translate_string("he_s_arc_close"), self.object:id() ) )
     for i, t in ipairs(self.artefacts) do
         if t.section then
             local s = self:make_art_button(t, "take")

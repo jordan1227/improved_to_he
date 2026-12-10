@@ -619,7 +619,7 @@ end
 -- true = an old save's record with no data. A table = { o = "actor" or "npc", k, n, c, r = the NPC's
 -- id, name, community, rank; t = game seconds; ps = part section; alpha; strip; ta = the player took it;
 -- l, ln, s, i, lt = who looted it, what and when }.
-local FOREIGN_TIP = "%c[255,230,210,30]Убито не мной, может лучше не трогать?"
+local FOREIGN_TIP = "he_s_mp_foreign"
 local FOREIGN_KILLS_KEY = "monster_parts_foreign_kills"
 
 local claims_cache = nil
@@ -795,10 +795,10 @@ function get_tip_text( obj, can_cut )
 		if has_part then
 			if can_cut then return "cut_off_part" end
 			-- ножа нет: часть не взять, но можно обшарить остальное
-			return has_additional and "%c[green]Обшарим тело" or "knife_need"
+			return has_additional and "he_s_mp_search" or "knife_need"
 		end
 
-		return has_additional and "%c[green]Обшарим тело" or "nothing_to_cut_off"
+		return has_additional and "he_s_mp_search" or "nothing_to_cut_off"
 	end
 		
     return can_cut and "cut_off_part" or "knife_need"
@@ -1224,15 +1224,15 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
             part_to_take:set_condition(mut_cond)
             sak.relocate_item("in", part_to_take:section(), 1)
             if age_cost > BODY_AGE_TIP then
-                sak.send_tip_local("Туша несвежая - часть успела подпортиться.", "Разделка", 0, 6, "g_g", "no", "yellow")
+                sak.send_tip_local(game.translate_string("he_s_mp_stale"), game.translate_string("he_s_mp_head"), 0, 6, "g_g", "no", "yellow")
             end
 
             if will_break and knife_item then
                 misc.release_obj(knife_item)
                 db.actor:drop_item(part_to_take)
                 sak.send_tip_local(
-                    "Чёрт! Совсем нож в негодность пришёл \\nТеперь точно новый покупать...",
-                    "Мысли вслух", 0, 10, "g_g", "no", "red"
+                    game.translate_string("he_s_mp_knife"),
+                    game.translate_string("he_s_thought_head"), 0, 10, "g_g", "no", "red"
                 )
                 misc.easy_sound("scripts\\knife_broke")
                 misc.easy_sound("scripts\\matches_no_light_2")
@@ -1251,7 +1251,7 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
 
         monster:set_tip_text(#mutant_items > 1 and "cut_off_part" or
             (#mutant_items == 1 and #additional_items > 0 and (strpos(monster:name(), "burer_", 1, true)
-                or strpos(monster:name(), "controller", 1, true)) and "%c[green]Обшарим тело"
+                or strpos(monster:name(), "controller", 1, true)) and "he_s_mp_search"
                 or "nothing_to_cut_off")
         )
     end
@@ -1498,7 +1498,7 @@ function on_burer_kill( obj, who, section, id )
 
     if section == "burer_hos" then
 		misc.spawn_to( "mfake_af_dummy_fire", obj )
-        obj:set_tip_text( "%c[green]Обшарим тело" )
+        obj:set_tip_text( "he_s_mp_search" )
         return
     end
 
@@ -1523,7 +1523,7 @@ function on_burer_kill( obj, who, section, id )
             if obj:object("mutant_burer_hand") then
                 obj:set_tip_text( "cut_off_part" )
             else
-                obj:set_tip_text( "%c[green]Обшарим тело" )
+                obj:set_tip_text( "he_s_mp_search" )
             end
             return
         end
