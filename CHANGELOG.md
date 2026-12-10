@@ -1,6 +1,2659 @@
-<!-- nlc-changelog-head: 2fdfe2239ffc952bb2e2329aaae435759247a27a -->
+<!-- nlc-changelog-head: 4e5f8ee536c9ff8301fe1a42e64060799463dddf -->
 
 # NLC Improved changelog
+
+<!-- nlc-changelog-commit: 4e5f8ee536c9ff8301fe1a42e64060799463dddf -->
+## 10.12.26 19:11 МСК - Merge branch 'main' of https://github.com/jordan1227/improved_to_he
+
+Commit: [4e5f8ee](https://github.com/jordan1227/improved_to_he/commit/4e5f8ee536c9ff8301fe1a42e64060799463dddf)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/system.ltx
+- M gamedata/config/text/eng/amk_flame_dialogs.xml
+- M gamedata/config/text/eng/arc_string_table.xml
+- M gamedata/config/text/eng/doc_dialogs.xml
+- M gamedata/config/text/eng/he_watch.xml
+- M gamedata/config/text/eng/mike_strings.xml
+- M gamedata/config/text/eng/sak_strings.xml
+- M gamedata/config/text/eng/sak_strings_attention.xml
+- M gamedata/config/text/eng/sak_strings_six.xml
+- M gamedata/config/text/eng/sak_strings_six2.xml
+- M gamedata/config/text/eng/sak_strings_trade.xml
+- M gamedata/config/text/eng/sak_strings_treasure.xml
+- M gamedata/config/text/eng/script_strings.xml
+- M gamedata/config/text/eng/st_pda_he.xml
+- M gamedata/config/text/eng/stable_bio_name.xml
+- M gamedata/config/text/eng/stable_dialog_manager.xml
+- M gamedata/config/text/eng/stable_dialogs_agroprom.xml
+- M gamedata/config/text/eng/stable_dialogs_amk.xml
+- M gamedata/config/text/eng/stable_dialogs_bar.xml
+- M gamedata/config/text/eng/stable_dialogs_darkvalley.xml
+- M gamedata/config/text/eng/stable_dialogs_escape.xml
+- M gamedata/config/text/eng/stable_dialogs_military.xml
+- M gamedata/config/text/eng/stable_dialogs_nlc30.xml
+- M gamedata/config/text/eng/stable_dialogs_yantar.xml
+- M gamedata/config/text/eng/stable_game_credits.xml
+- M gamedata/config/text/eng/stable_stories.xml
+- M gamedata/config/text/eng/stable_storyline_info_pda.xml
+- M gamedata/config/text/eng/stable_task_manager.xml
+- M gamedata/config/text/eng/stable_treasure_manager.xml
+- M gamedata/config/text/eng/story_dialogs.xml
+- M gamedata/config/text/eng/string_actor_bio.xml
+- M gamedata/config/text/eng/string_news_mikelik.xml
+- M gamedata/config/text/eng/string_table_amk_arts_desc.xml
+- M gamedata/config/text/eng/string_table_amk_metka.xml
+- M gamedata/config/text/eng/string_table_enc_equipment.xml
+- M gamedata/config/text/eng/string_table_enc_mutants.xml
+- M gamedata/config/text/eng/string_table_enc_social.xml
+- M gamedata/config/text/eng/string_table_enc_weapons.xml
+- M gamedata/config/text/eng/string_table_enc_zone.xml
+- M gamedata/config/text/eng/string_table_he_news.xml
+- A gamedata/config/text/eng/string_table_he_news_gen.xml
+- A gamedata/config/text/eng/string_table_he_scripts.xml
+- M gamedata/config/text/eng/string_table_items.xml
+- M gamedata/config/text/eng/string_table_level_tips.xml
+- M gamedata/config/text/eng/string_table_olr_alife.xml
+- M gamedata/config/text/eng/string_table_outfit.xml
+- M gamedata/config/text/eng/string_table_pda_bandit.xml
+- M gamedata/config/text/eng/string_table_pda_freedom.xml
+- M gamedata/config/text/eng/string_table_pda_killer.xml
+- M gamedata/config/text/eng/string_table_pda_military.xml
+- M gamedata/config/text/eng/string_table_pda_stalker.xml
+- M gamedata/config/text/eng/string_table_pda_treasure.xml
+- M gamedata/config/text/eng/string_table_tasks_standart.xml
+- M gamedata/config/text/eng/string_table_tips.xml
+- M gamedata/config/text/eng/string_table_tutorial.xml
+- M gamedata/config/text/eng/string_table_vergas.xml
+- M gamedata/config/text/eng/ui_st_inventory.xml
+- M gamedata/config/text/eng/ui_st_mapdesc.xml
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/eng/ui_st_pda.xml
+- M gamedata/config/text/rus/sak_strings_six.xml
+- M gamedata/config/text/rus/script_strings.xml
+- M gamedata/config/text/rus/stable_task_manager.xml
+- M gamedata/config/text/rus/string_table_amk_arts_desc.xml
+- A gamedata/config/text/rus/string_table_he_news_gen.xml
+- A gamedata/config/text/rus/string_table_he_scripts.xml
+- M gamedata/scripts/allcore_hide.script
+- M gamedata/scripts/amk/amk.script
+- M gamedata/scripts/amk/amk_mod.script
+- M gamedata/scripts/amk/amk_offline_alife.script
+- M gamedata/scripts/arts/arc_diary.script
+- M gamedata/scripts/ballon_refill.script
+- M gamedata/scripts/binders/bind_stalker.script
+- M gamedata/scripts/dialogs/dialog_manager.script
+- M gamedata/scripts/doc.script
+- M gamedata/scripts/engine_callbacks.script
+- M gamedata/scripts/gps_habar.script
+- M gamedata/scripts/kotovod.script
+- M gamedata/scripts/kotovod/art_collections.script
+- M gamedata/scripts/kotovod/detectors_art.script
+- M gamedata/scripts/kotovod/dsh_drag_drop.script
+- M gamedata/scripts/kotovod/dsh_reload.script
+- M gamedata/scripts/kotovod/monster_parts.script
+- M gamedata/scripts/kotovod/pda_actions.script
+- M gamedata/scripts/kotovod/trade_arts_news.script
+- M gamedata/scripts/kotovod/ui_arc_container_menu.script
+- M gamedata/scripts/kotovod/undergrounds_hits.script
+- M gamedata/scripts/mike.script
+- M gamedata/scripts/new_compass_tp.script
+- M gamedata/scripts/new_quests.script
+- M gamedata/scripts/news/news_encounters.script
+- A gamedata/scripts/news/news_eng.script
+- M gamedata/scripts/news/news_main.script
+- M gamedata/scripts/news/news_manager.script
+- M gamedata/scripts/news/news_voice.script
+- M gamedata/scripts/nlc_fixes.script
+- M gamedata/scripts/ogse_critical_hit.script
+- M gamedata/scripts/oxyr.script
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/sak/sak_artmods.script
+- M gamedata/scripts/sak/sak_dialog.script
+- M gamedata/scripts/sak/sak_minigame.script
+- M gamedata/scripts/sak/sak_repair_dialog.script
+- M gamedata/scripts/se/se_monster.script
+- M gamedata/scripts/sivol/sivol.script
+- M gamedata/scripts/sivol/sivol_anom_effects.script
+- M gamedata/scripts/sivol/sivol_mp153_swap.script
+- M gamedata/scripts/sivol/sivol_stealth_bolt.script
+- M gamedata/scripts/task_manager.script
+- M gamedata/scripts/trade_manager.script
+- M gamedata/scripts/treasure_manager.script
+- M gamedata/scripts/ui/ui_barter.script
+- M gamedata/scripts/ui/ui_cheat_flask.script
+- M gamedata/scripts/ui/ui_cheat_flask_quickly.script
+- M gamedata/scripts/ui/ui_cheat_notebook.script
+- M gamedata/scripts/ui/ui_cheat_pda.script
+- M gamedata/scripts/ui/ui_mm_save_load_dialog.script
+- M gamedata/scripts/vergas/used_items.script
+- M gamedata/scripts/vergas/vergas_flask.script
+- M gamedata/scripts/vergas/vergas_krujka.script
+- M gamedata/scripts/vergas/vergas_medical_elastic.script
+
+### Other repository files changed
+
+- M manifest.txt
+- M engine/nlc_tools/check_text_parity.py
+- A engine/nlc_tools/scan_script_literals.py
+- M engine/nlc_tools/text_parity_glossary.txt
+- M engine/nlc_tools/text_parity_ignore.txt
+
+<!-- nlc-changelog-commit: 07f52085c97a044f782cf20f60f3a33bf590bc38 -->
+## 10.12.26 19:11 МСК - English. Thanks to Matin
+
+Commit: [07f5208](https://github.com/jordan1227/improved_to_he/commit/07f52085c97a044f782cf20f60f3a33bf590bc38)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/system.ltx
+- M gamedata/config/text/eng/amk_flame_dialogs.xml
+- M gamedata/config/text/eng/arc_string_table.xml
+- M gamedata/config/text/eng/doc_dialogs.xml
+- M gamedata/config/text/eng/he_watch.xml
+- M gamedata/config/text/eng/mike_strings.xml
+- M gamedata/config/text/eng/sak_strings.xml
+- M gamedata/config/text/eng/sak_strings_attention.xml
+- M gamedata/config/text/eng/sak_strings_six.xml
+- M gamedata/config/text/eng/sak_strings_six2.xml
+- M gamedata/config/text/eng/sak_strings_trade.xml
+- M gamedata/config/text/eng/sak_strings_treasure.xml
+- M gamedata/config/text/eng/script_strings.xml
+- M gamedata/config/text/eng/st_pda_he.xml
+- M gamedata/config/text/eng/stable_bio_name.xml
+- M gamedata/config/text/eng/stable_dialog_manager.xml
+- M gamedata/config/text/eng/stable_dialogs_agroprom.xml
+- M gamedata/config/text/eng/stable_dialogs_amk.xml
+- M gamedata/config/text/eng/stable_dialogs_bar.xml
+- M gamedata/config/text/eng/stable_dialogs_darkvalley.xml
+- M gamedata/config/text/eng/stable_dialogs_escape.xml
+- M gamedata/config/text/eng/stable_dialogs_military.xml
+- M gamedata/config/text/eng/stable_dialogs_nlc30.xml
+- M gamedata/config/text/eng/stable_dialogs_yantar.xml
+- M gamedata/config/text/eng/stable_game_credits.xml
+- M gamedata/config/text/eng/stable_stories.xml
+- M gamedata/config/text/eng/stable_storyline_info_pda.xml
+- M gamedata/config/text/eng/stable_task_manager.xml
+- M gamedata/config/text/eng/stable_treasure_manager.xml
+- M gamedata/config/text/eng/story_dialogs.xml
+- M gamedata/config/text/eng/string_actor_bio.xml
+- M gamedata/config/text/eng/string_news_mikelik.xml
+- M gamedata/config/text/eng/string_table_amk_arts_desc.xml
+- M gamedata/config/text/eng/string_table_amk_metka.xml
+- M gamedata/config/text/eng/string_table_enc_equipment.xml
+- M gamedata/config/text/eng/string_table_enc_mutants.xml
+- M gamedata/config/text/eng/string_table_enc_social.xml
+- M gamedata/config/text/eng/string_table_enc_weapons.xml
+- M gamedata/config/text/eng/string_table_enc_zone.xml
+- M gamedata/config/text/eng/string_table_he_news.xml
+- A gamedata/config/text/eng/string_table_he_news_gen.xml
+- A gamedata/config/text/eng/string_table_he_scripts.xml
+- M gamedata/config/text/eng/string_table_items.xml
+- M gamedata/config/text/eng/string_table_level_tips.xml
+- M gamedata/config/text/eng/string_table_olr_alife.xml
+- M gamedata/config/text/eng/string_table_outfit.xml
+- M gamedata/config/text/eng/string_table_pda_bandit.xml
+- M gamedata/config/text/eng/string_table_pda_freedom.xml
+- M gamedata/config/text/eng/string_table_pda_killer.xml
+- M gamedata/config/text/eng/string_table_pda_military.xml
+- M gamedata/config/text/eng/string_table_pda_stalker.xml
+- M gamedata/config/text/eng/string_table_pda_treasure.xml
+- M gamedata/config/text/eng/string_table_tasks_standart.xml
+- M gamedata/config/text/eng/string_table_tips.xml
+- M gamedata/config/text/eng/string_table_tutorial.xml
+- M gamedata/config/text/eng/string_table_vergas.xml
+- M gamedata/config/text/eng/ui_st_inventory.xml
+- M gamedata/config/text/eng/ui_st_mapdesc.xml
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/eng/ui_st_pda.xml
+- M gamedata/config/text/rus/sak_strings_six.xml
+- M gamedata/config/text/rus/script_strings.xml
+- M gamedata/config/text/rus/stable_task_manager.xml
+- M gamedata/config/text/rus/string_table_amk_arts_desc.xml
+- A gamedata/config/text/rus/string_table_he_news_gen.xml
+- A gamedata/config/text/rus/string_table_he_scripts.xml
+- M gamedata/scripts/allcore_hide.script
+- M gamedata/scripts/amk/amk.script
+- M gamedata/scripts/amk/amk_mod.script
+- M gamedata/scripts/amk/amk_offline_alife.script
+- M gamedata/scripts/arts/arc_diary.script
+- M gamedata/scripts/ballon_refill.script
+- M gamedata/scripts/binders/bind_stalker.script
+- M gamedata/scripts/dialogs/dialog_manager.script
+- M gamedata/scripts/doc.script
+- M gamedata/scripts/engine_callbacks.script
+- M gamedata/scripts/gps_habar.script
+- M gamedata/scripts/kotovod.script
+- M gamedata/scripts/kotovod/art_collections.script
+- M gamedata/scripts/kotovod/detectors_art.script
+- M gamedata/scripts/kotovod/dsh_drag_drop.script
+- M gamedata/scripts/kotovod/dsh_reload.script
+- M gamedata/scripts/kotovod/monster_parts.script
+- M gamedata/scripts/kotovod/pda_actions.script
+- M gamedata/scripts/kotovod/trade_arts_news.script
+- M gamedata/scripts/kotovod/ui_arc_container_menu.script
+- M gamedata/scripts/kotovod/undergrounds_hits.script
+- M gamedata/scripts/mike.script
+- M gamedata/scripts/new_compass_tp.script
+- M gamedata/scripts/new_quests.script
+- M gamedata/scripts/news/news_encounters.script
+- A gamedata/scripts/news/news_eng.script
+- M gamedata/scripts/news/news_main.script
+- M gamedata/scripts/news/news_manager.script
+- M gamedata/scripts/news/news_voice.script
+- M gamedata/scripts/nlc_fixes.script
+- M gamedata/scripts/ogse_critical_hit.script
+- M gamedata/scripts/oxyr.script
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/sak/sak_artmods.script
+- M gamedata/scripts/sak/sak_dialog.script
+- M gamedata/scripts/sak/sak_minigame.script
+- M gamedata/scripts/sak/sak_repair_dialog.script
+- M gamedata/scripts/se/se_monster.script
+- M gamedata/scripts/sivol/sivol.script
+- M gamedata/scripts/sivol/sivol_anom_effects.script
+- M gamedata/scripts/sivol/sivol_mp153_swap.script
+- M gamedata/scripts/sivol/sivol_stealth_bolt.script
+- M gamedata/scripts/task_manager.script
+- M gamedata/scripts/trade_manager.script
+- M gamedata/scripts/treasure_manager.script
+- M gamedata/scripts/ui/ui_barter.script
+- M gamedata/scripts/ui/ui_cheat_flask.script
+- M gamedata/scripts/ui/ui_cheat_flask_quickly.script
+- M gamedata/scripts/ui/ui_cheat_notebook.script
+- M gamedata/scripts/ui/ui_cheat_pda.script
+- M gamedata/scripts/ui/ui_mm_save_load_dialog.script
+- M gamedata/scripts/vergas/used_items.script
+- M gamedata/scripts/vergas/vergas_flask.script
+- M gamedata/scripts/vergas/vergas_krujka.script
+- M gamedata/scripts/vergas/vergas_medical_elastic.script
+
+### Other repository files changed
+
+- M engine/nlc_tools/check_text_parity.py
+- A engine/nlc_tools/scan_script_literals.py
+- M engine/nlc_tools/text_parity_glossary.txt
+- M engine/nlc_tools/text_parity_ignore.txt
+
+<!-- nlc-changelog-commit: 348d9c096c3936108d1d76ee7a71f39dec3eb045 -->
+## 09.12.26 16:38 МСК - манифест
+
+Commit: [348d9c0](https://github.com/jordan1227/improved_to_he/commit/348d9c096c3936108d1d76ee7a71f39dec3eb045)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 40c4c420cac662571dc59e2f877b104e902ad42b -->
+## 09.12.26 16:24 МСК - Merge branch 'main' of https://github.com/jordan1227/improved_to_he
+
+Commit: [40c4c42](https://github.com/jordan1227/improved_to_he/commit/40c4c420cac662571dc59e2f877b104e902ad42b)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/creatures/m_bloodsucker.ltx
+- M gamedata/config/creatures/m_cat.ltx
+- M gamedata/config/creatures/m_chimera.ltx
+- M gamedata/config/creatures/m_dog.ltx
+- M gamedata/config/creatures/m_pseudodog.ltx
+- M gamedata/config/creatures/m_snork.ltx
+- M gamedata/config/text/eng/string_table_enc_weapons.xml
+- M gamedata/scripts/binders/bind_monster.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- A gamedata/scripts/sivol/sivol_chimera_roar.script
+- M gamedata/scripts/sivol/sivol_psy_vision.script
+- M gamedata/shaders/r3/nlc_psy_vision.h
+
+### Other repository files changed
+
+- D he_gui.dll
+- M make_manifest.py
+- M manifest.txt
+- M updater/Launcher.cs
+- M Апдейтер.exe
+- M engine/CHANGELOG_NLC.md
+- A engine/nlc_tools/check_text_parity.py
+- A engine/nlc_tools/text_parity_glossary.txt
+- A engine/nlc_tools/text_parity_ignore.txt
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/CustomMonster.h
+- M engine/ogsr_engine/xrGame/PHCharacter.h
+- M engine/ogsr_engine/xrGame/PHSimpleCharacter.cpp
+- M engine/ogsr_engine/xrGame/PHSimpleCharacter.h
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster.h
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_feel.cpp
+- A engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_posjump.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_siege.cpp
+- A engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_snake.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_startup.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/chimera/chimera.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/chimera/chimera.h
+- M engine/ogsr_engine/xrGame/ai/monsters/chimera/chimera_attack_state.h
+- M engine/ogsr_engine/xrGame/ai/monsters/chimera/chimera_attack_state_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/control_animation.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_animation_base.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_jump.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_jump.h
+- M engine/ogsr_engine/xrGame/ai/monsters/control_manager_custom.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_manager_custom.h
+- M engine/ogsr_engine/xrGame/ai/monsters/snork/snork.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/snork/snork.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_on_run.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_on_run_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_eat_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_hear_int_sound_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano.h
+- M engine/ogsr_engine/xrGame/movement_manager_physic.cpp
+- M engine/ogsr_engine/xrGame/nlc_stealth.cpp
+- M engine/ogsr_engine/xrGame/script_game_object.h
+- M engine/ogsr_engine/xrGame/script_game_object3.cpp
+- M engine/ogsr_engine/xrGame/script_game_object_script2.cpp
+- M engine/ogsr_engine/xrGame/trajectories.cpp
+- M engine/ogsr_engine/xrGame/trajectories.h
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj.filters
+- M engine/ogsr_engine/xr_3da/xr_area.h
+- M engine/ogsr_engine/xr_3da/xr_area_query.cpp
+
+<!-- nlc-changelog-commit: abfd6970f74c8e42d10d1c37713d7b603b265aa0 -->
+## 09.12.26 16:24 МСК - Expand monster AI and combat redesign
+
+Commit: [abfd697](https://github.com/jordan1227/improved_to_he/commit/abfd6970f74c8e42d10d1c37713d7b603b265aa0)
+
+### Description
+
+Add shared monster positioning jumps and snake approaches, refine chimera and snork combat, siege, and jump behavior, and introduce the chimera roar effects. Update creature tuning and engine build; add an English string-table parity checker.
+
+## Химеры и снорки: прыжки, уходы в сторону, рык химеры, укус на бегу; прыжки собак, псевдособак и котов (движок nlc-3.612.20-3.612.39, конфиги и скрипты, 08-09.12.26)
+
+Химеры и снорки переделаны: двигаются прыжками и уходами в сторону, по ним сложнее попасть, а у химеры новый рык страха. Близкая химера по-прежнему очень опасна, это задумано: от длинных прыжков можно увернуться, вблизи - почти нет. Нужен новый exe nlc-3.612.39 и перезапуск игры; старые сохранения подходят.
+
+1. **Снорк: подход змейкой.** Снорк бежит к вам S-кривой, как тушкан.
+   - Обычные петляют в 60% подходов, слабые в 40%, сильные в 80%.
+   - Змейка идёт с 30 м до 6 м, на коротком подходе это один изгиб в сторону. Стая расходится в разные стороны.
+   - Попадание по снорку, который бежал прямо, может включить змейку.
+2. **Снорк: уход в сторону с кувырком.** Когда вы целитесь в снорка, он прыгает вперёд-вбок (40-50° от линии на вас) и приземляется в кувырок.
+   - Длина прыжка: слабый 5-6 м, обычный 5.5-6.5 м, сильный 6-7.5 м.
+   - Не чаще раза в 2.5-4 с. Шанс: слабый 60%, обычный 80%, сильный 90%. Попадание по нему вызывает уход сразу, с повышенным шансом.
+   - После своего атакующего прыжка 1.5 с не уходит в сторону. Ниже 35% здоровья не уходит и не петляет.
+3. **Снорк: атакующий прыжок.**
+   - Один удар за прыжок, и не на взлёте: в первые 0.15 с прыжка удара нет.
+   - Попал - быстро приземляется. Промахнулся - кувырок и быстрый разворот к вам.
+4. **Снорк: укус на бегу.** В 60% подходов снорк сначала отбегает на 6 м (не дольше 3 с), разгоняется и кусает на бегу; в таком подходе он не прыгает ближе 7 м, даже после укуса стоя. Укус на бегу доигрывается до конца: его не прерывают ни прыжок, ни укус стоя. Укус стоя - только вплотную (1.9 м).
+5. **Снорк: угроза.** Стоит и угрожает реже (25% вместо 50%), быстрее и никогда не ближе 8 м.
+6. **Химера: прыжки для смены позиции.**
+   - Длинный прыжок с бега во фланг: сначала за спину, иначе в сторону от вашего прицела. Без присеста, приземление за 0.7-1.1 с.
+   - Прыжки проходят сквозь кусты.
+   - Если не может развернуться для прыжка (вы на машине и т.п.), через 3 с бросает и выбирает заново.
+7. **Химера: уход в сторону.** Когда вы целитесь, химера прыгает в сторону по дуге вокруг вас.
+   - Шанс 45%, раз в 5-8 с.
+   - Длина: слабая 5-7 м, обычная 6-9 м, сильная 7-10 м. Приземляется быстро.
+8. **Химера: атакующий прыжок.**
+   - Только с 12 м и ближе; издалека она сначала подбирается прыжками для смены позиции.
+   - Пока вы целитесь в химеру, атакующий прыжок ждёт на 0.6 с дольше.
+   - Урон прыжка чуть ниже: слабая -10%, обычная и сильная -5%.
+   - После промаха химера приземляется и разворачивается с обычной скоростью: это ваше окно для стрельбы.
+9. **Химера: рык страха.** Заменяет старый: раньше рык с вероятностью 50% каждые 3 с сразу обнулял стамину.
+   - Химера рычит, если видит вас ближе 15 м: первый раз через 1.5-3 с после начала боя, потом раз в 6-10 с (шанс 75%).
+   - Чем ближе, тем сильнее: стамина плавно падает на 30% (далеко, за 2 с) - 80% (3 м и ближе, за 5 с), но не ниже 10%; ещё 1.5 с не восстанавливается.
+   - Страх: чёрная виньетка с краёв (сначала со стороны рыка), стук сердца, глухие голоса слева и справа, приглушённый слух. Вблизи - удар низких частот.
+   - Руки трясутся, камера дрожит: в полную силу 1.5 длительности эффекта, потом плавно затихает ещё 2 длительности. При прицеливании разброс сильнее.
+   - После рыка химера идёт в атаку: на время эффекта только атакующие прыжки, без уходов и смены позиции.
+   - "Звезда" (af_star_new) на поясе сильно ослабляет рык и тратит заряд.
+10. **Химера: регенерация по силе.** 1% здоровья в секунду у слабой, 1.5% у обычной, 2.25% у сильной и электро (было 1% у всех). Отход и долгая перестрелка на расстоянии дают ей восстановиться.
+11. **Химера: больше когтей.** Шанс когтя: слабая 23%, обычная 30%, сильная 35% (было 20/25/30%).
+12. **Химера: осада.** Если вы стоите высоко (машина, ящики), химера может запрыгнуть к вам или осаждать снизу, как другие мутанты.
+13. **Обнюхивание трупов.** Снорки и химеры обнюхивают труп, прежде чем есть. Снорк, заметивший мёртвого сородича, подходит и обнюхивает его.
+14. **Слепые собаки, псевдособаки, коты: прыжки.**
+   - Собаки: прыжок больше не гасится бегом. Раньше после пробежки мимо вас собака прыгала назад высокой дугой почти без скорости; теперь это быстрый бросок.
+   - Псевдособаки: длинный прыжок с 7-9 м больше не обрывается сразу после взлёта (раньше обрывался в 3 случаях из 4).
+   - Коты: скорость бега меньше добавляется к прыжку, они реже перелетают далеко за вас.
+   - У всех троих: если места для приземления мало, приземление играется на месте, а не обрывается.
+15. **Коты поворачивают быстрее.** На бегу 4.0 вместо 2.5 рад/с, шагом 3.0 вместо 1.5; раненые 3.5. Радиус разворота на бегу около 2.4 м вместо 3.8 м.
+
+## Что проверять
+
+- Снорк при прицеливании: уходит вперёд-вбок и катится кувырком, кувырок плавный, без рывка.
+- Снорк вблизи: часто отбегает и кусает на бегу с разгона; укус не обрывается на середине; после укуса стоя нет прыжка в упор с 2 м.
+- Прыжок снорка: удара на взлёте нет.
+- Химера: прыжки для смены позиции быстрые и без присеста, проходят сквозь кусты.
+- Химера с 15-30 м: не прыгает в атаку сразу, сначала подбирается.
+- Рык: тряска рук и камеры хорошо заметна и без прицеливания, затихает постепенно; после рыка химера сразу атакует.
+- Рык с "Звездой" на поясе: заметно слабее.
+- Регенерация: сильная химера после отхода восстанавливается заметно быстрее слабой.
+- Химера, когда вы на машине: не застревает в развороте на месте.
+- Собаки и псевдособаки: прыжки быстрые и низкие, длинный прыжок псевдособаки долетает до вас.
+- Коты: разворачиваются заметно быстрее, не перелетают далеко после прыжка.
+
+Консоль: `fl sivol_chimera_roar.test(8)` - рык в 8 м перед камерой без химеры; `fl sivol_chimera_roar.test(3, true)` - то же со "Звездой". В логе строки `[chimera_roar]`, `[psy_vision] roar shake`, `[aom]`, `[jump_hit]`, `[posjump]`.
+
+Со старым движком (до nlc-3.612.20) новые настройки химер и снорков не работают; играть нужно с новым exe.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/creatures/m_bloodsucker.ltx
+- M gamedata/config/creatures/m_cat.ltx
+- M gamedata/config/creatures/m_chimera.ltx
+- M gamedata/config/creatures/m_dog.ltx
+- M gamedata/config/creatures/m_pseudodog.ltx
+- M gamedata/config/creatures/m_snork.ltx
+- M gamedata/config/text/eng/string_table_enc_weapons.xml
+- M gamedata/scripts/binders/bind_monster.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- A gamedata/scripts/sivol/sivol_chimera_roar.script
+- M gamedata/scripts/sivol/sivol_psy_vision.script
+- M gamedata/shaders/r3/nlc_psy_vision.h
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- A engine/nlc_tools/check_text_parity.py
+- A engine/nlc_tools/text_parity_glossary.txt
+- A engine/nlc_tools/text_parity_ignore.txt
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/CustomMonster.h
+- M engine/ogsr_engine/xrGame/PHCharacter.h
+- M engine/ogsr_engine/xrGame/PHSimpleCharacter.cpp
+- M engine/ogsr_engine/xrGame/PHSimpleCharacter.h
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster.h
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_feel.cpp
+- A engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_posjump.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_siege.cpp
+- A engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_snake.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_startup.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/chimera/chimera.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/chimera/chimera.h
+- M engine/ogsr_engine/xrGame/ai/monsters/chimera/chimera_attack_state.h
+- M engine/ogsr_engine/xrGame/ai/monsters/chimera/chimera_attack_state_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/control_animation.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_animation_base.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_jump.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_jump.h
+- M engine/ogsr_engine/xrGame/ai/monsters/control_manager_custom.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_manager_custom.h
+- M engine/ogsr_engine/xrGame/ai/monsters/snork/snork.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/snork/snork.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_on_run.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_on_run_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_eat_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_hear_int_sound_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano.h
+- M engine/ogsr_engine/xrGame/movement_manager_physic.cpp
+- M engine/ogsr_engine/xrGame/nlc_stealth.cpp
+- M engine/ogsr_engine/xrGame/script_game_object.h
+- M engine/ogsr_engine/xrGame/script_game_object3.cpp
+- M engine/ogsr_engine/xrGame/script_game_object_script2.cpp
+- M engine/ogsr_engine/xrGame/trajectories.cpp
+- M engine/ogsr_engine/xrGame/trajectories.h
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj.filters
+- M engine/ogsr_engine/xr_3da/xr_area.h
+- M engine/ogsr_engine/xr_3da/xr_area_query.cpp
+
+<!-- nlc-changelog-commit: a2e9700c7c992379492b3c2921c026e568b66f4d -->
+## 08.12.26 19:27 МСК - Наложение в меню
+
+Commit: [a2e9700](https://github.com/jordan1227/improved_to_he/commit/a2e9700c7c992379492b3c2921c026e568b66f4d)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/ui/ui_mm_main.xml
+- M gamedata/config/ui/ui_mm_main_16.xml
+
+<!-- nlc-changelog-commit: 4933837f7d54754c68db0e594445573fc405f880 -->
+## 08.12.26 19:22 МСК - Полноразмерный сплэш
+
+Commit: [4933837](https://github.com/jordan1227/improved_to_he/commit/4933837f7d54754c68db0e594445573fc405f880)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- A bin_x64/splash.png
+
+### Other repository files changed
+
+- M engine/ogsr_engine/xr_3da/ui_splash3.png
+- M make_manifest.py
+
+<!-- nlc-changelog-commit: 9ef24475697c133a735df790f6b328c90fd2f272 -->
+## 08.12.26 19:15 МСК - Изменил название в RPC
+
+Commit: [9ef2447](https://github.com/jordan1227/improved_to_he/commit/9ef24475697c133a735df790f6b328c90fd2f272)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- A engine/nlc_tools/discord_rpc_name.patch
+- M engine/nlc_tools/fetch_deps.ps1
+- M engine/ogsr_engine/xr_3da/DiscordRPC.cpp
+
+<!-- nlc-changelog-commit: f02acf268ab6ed1a61772c7a7a02657bc5db3fb8 -->
+## 08.12.26 17:42 МСК - манифест
+
+Commit: [f02acf2](https://github.com/jordan1227/improved_to_he/commit/f02acf268ab6ed1a61772c7a7a02657bc5db3fb8)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 35c0c3438801969b8bc0b57b04da4ef28e1446dc -->
+## 08.12.26 17:41 МСК - Overhaul tushkano combat and movement
+
+Commit: [35c0c34](https://github.com/jordan1227/improved_to_he/commit/35c0c3438801969b8bc0b57b04da4ef28e1446dc)
+
+### Description
+
+Add configurable attack-on-move bites, lunges, snake approaches, and animation behaviors, with close-melee tuning and diagnostics. Update the engine to nlc-3.612.19.
+
+## Тушканы: петляющий подход, выпад, бег прыжками, укус стоя, кровотечение; собаки кусают стоя (движок nlc-3.612.9-3.612.18, конфиги и скрипт, 01-08.12.26)
+
+Тушканы переделаны целиком. Они остаются слабыми мутантами: сложность в том, чтобы по ним попасть, а не в уроне. Теперь они петляют на подходе, прыгают в выпад, бегут прыжками и кусают на бегу и стоя. Заодно починен укус стоя у собак. Нужен новый exe nlc-3.612.18 и перезапуск игры; старые сохранения подходят.
+
+1. **Петляющий подход ("змейка").** Тушкан бежит к вам плавной S-образной кривой, а не по прямой.
+   - Обычные тушканы петляют в 60% подходов, сильные и электро - всегда. Против NPC бегут прямо.
+   - Змейка начинается не дальше 30 м и кончается за 4 м до вас (у сильных за 3 м). Начинается и кончается она прямо на вас, без рывка в сторону; дальше выпад или укус на бегу.
+   - Обычно это одна волна (влево и вправо), на длинном подходе 2-3. Подход короче 9-10 м идёт по прямой.
+   - После отбегания тушкан сначала разворачивается к вам и только потом начинает петлять.
+   - На косых участках он бежит быстрее (до x1.4), на прямых - с обычной скоростью. В итоге приходит не раньше, чем по прямой.
+   - Пока тушкан заметно в стороне от линии, он не делает выпад и не прыгает на бегу.
+2. **Выпад.** Прыжок с 1.3-3.5 м - замедляющий выпад, слабее укуса: урон 0.04 у обычных, 0.08 у сильных и электро.
+   - Кусает только в последней трети полёта, поэтому от выпада можно уйти шагом в сторону.
+   - Высота прыжка каждый раз разная: то низкий и быстрый, то выше и дольше.
+   - Перезарядка 7.3-9.9 с, у стаи не одновременно. 1.5 с после укуса на бегу выпада нет.
+   - Раненый тушкан прыгает втрое чаще и уже с 1 м, но слабее (x0.75).
+   - Если вы стоите выше (ящик, машина, 0.5-1.7 м), тушкан может запрыгнуть к вам.
+3. **Бег прыжками и укус на бегу.** Все тушканы атакуют на ходу: пробегают рядом, кусают на бегу, отбегают и заходят снова. Иногда на прямом бегу делают длинный прыжок-шаг; он не кусает.
+4. **Укус стоя: тушканы и собаки.** Если стоять на месте, тушкан или собака останавливается рядом и кусает стоя. Раньше они упирались в вас и толкали, почти не кусая. Укус стоя тушкана достаёт до 1.3 м.
+5. **Раненые тушканы.** Ниже 40% здоровья бегут вдвое медленнее и не петляют.
+6. **Ожог вблизи тушкана.** Раньше он срабатывал за 3 м (2.4 м на лёгкой сложности), теперь только вплотную - около 30 см между телами.
+7. **Новые анимации.** Тушкан вздрагивает от попаданий с разных сторон, у раненого свой бег.
+8. **Кровотечение тушканов (01.12.26).** Раны теперь складываются и заживают медленно.
+   - Обычный тушкан после попадания из ПМ в корпус истекает кровью примерно за 15 с.
+   - Сильный и электро переживают одно такое попадание, два - нет.
+   - Выстрел в голову сильнее (x2.5 вместо x2.0): попадание в голову из ПМ убивает и сильного.
+   - Удары (пинок и т.п.) наносят тушканам больше урона.
+
+## Что проверять
+
+- Подход стаи с 20-30 м: плавные S-кривые без рывков и замедлений на изгибах, в конце прямо на вас.
+- Обычные тушканы: часть подходов прямо, часть змейкой; сильные петляют всегда.
+- Выпад: уйти шагом в сторону во второй половине прыжка - укуса быть не должно. Высота прыжков разная.
+- Стоять на месте: тушкан и собака останавливаются рядом и кусают стоя, не упираются и не толкают.
+- Раненый тушкан (ниже 40%): медленнее, не петляет, прыгает чаще.
+- Стоять на ящике или машине: тушкан запрыгивает.
+- Ожог: только при контакте, не за 2-3 м.
+- Кровотечение: обычный тушкан после одного попадания из ПМ в корпус умирает примерно через 15 с; сильный - после двух.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/balance_default.ltx
+- M gamedata/config/balance_light.ltx
+- M gamedata/config/creatures/m_tushkano.ltx
+- M gamedata/scripts/binders/bind_monster.script
+- A gamedata/scripts/sivol/sivol_anim_test.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster.h
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_script.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/basemonster/base_monster_siege.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_animation.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_animation_base.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_jump.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/control_jump.h
+- M engine/ogsr_engine/xrGame/ai/monsters/melee_checker.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/melee_checker.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_on_run.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_on_run_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/states/monster_state_attack_run_inline.h
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano.h
+- M engine/ogsr_engine/xrGame/derived_client_classes.cpp
+
+<!-- nlc-changelog-commit: 7986a337635c3d2a5b67a467814d1fd3c724dfe1 -->
+## 07.12.26 02:06 МСК - манифест
+
+Commit: [7986a33](https://github.com/jordan1227/improved_to_he/commit/7986a337635c3d2a5b67a467814d1fd3c724dfe1)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 8e988f8eaec768fceadd1ea1110c3b5748e834ba -->
+## 07.12.26 02:06 МСК - Add hunter passes and monster behavior updates
+
+Commit: [8e988f8](https://github.com/jordan1227/improved_to_he/commit/8e988f8eaec768fceadd1ea1110c3b5748e834ba)
+
+### Description
+
+Add timed Kordon hunter passes with standing, dialogue reactions, and Dan's buckshot rewards. Add tushkano hops, Puzyrok protection from dog psy effects, and preserve scripted dog panic in larger packs. Bump the engine to nlc-3.612.8.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/creatures/m_tushkano.ltx
+- M gamedata/config/gameplay/info_sak_way.xml
+- M gamedata/config/gameplay/sak_dalogs_esc_gar.xml
+- M gamedata/config/text/eng/stable_dialogs_nlc30.xml
+- M gamedata/config/text/rus/stable_dialogs_nlc30.xml
+- M gamedata/scripts/binders/bind_monster.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- M gamedata/scripts/sak/sak.script
+- A gamedata/scripts/sivol/sivol_dram_pass.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/dog/dog_state_manager.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano.h
+- M engine/ogsr_engine/xrGame/ai/monsters/tushkano/tushkano_state_manager.cpp
+
+<!-- nlc-changelog-commit: c45fdfc95c9616ce676800bdd4caa4b1b5e25614 -->
+## 06.12.26 03:08 МСК - Update m_burer.ltx
+
+Commit: [c45fdfc](https://github.com/jordan1227/improved_to_he/commit/c45fdfc95c9616ce676800bdd4caa4b1b5e25614)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/creatures/m_burer.ltx
+
+<!-- nlc-changelog-commit: a0b7439c67b3126fad4bdba9b323e4dba658bdec -->
+## 05.12.26 18:51 МСК - манифест
+
+Commit: [a0b7439](https://github.com/jordan1227/improved_to_he/commit/a0b7439c67b3126fad4bdba9b323e4dba658bdec)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: a87e275e9bf23f9a54d17d2c9a1bd4b58bfbbb54 -->
+## 05.12.26 18:50 МСК - Refine rucksack pickup and stash handling
+
+Commit: [a87e275](https://github.com/jordan1227/improved_to_he/commit/a87e275e9bf23f9a54d17d2c9a1bd4b58bfbbb54)
+
+### Description
+
+Add Shift+Use pickup for empty rucksacks, clarify the interaction tip, and prevent unintended engine pickups. Improve overweight transfer rejection and protect quest stashes from release.
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_inventory.xml
+- M gamedata/config/text/rus/ui_st_inventory.xml
+- M gamedata/scripts/binders/bind_physic_object.script
+- M gamedata/scripts/binders/bind_stalker.script
+- M gamedata/scripts/he_rucksack_pickup.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/sivol/sivol_loot_anim.script
+- M gamedata/scripts/vergas/vergas_rucksack.script
+
+<!-- nlc-changelog-commit: 7c9335a93b297a27f37542dd41a45832d1f43c99 -->
+## 04.12.26 21:54 МСК - манифест
+
+Commit: [7c9335a](https://github.com/jordan1227/improved_to_he/commit/7c9335a93b297a27f37542dd41a45832d1f43c99)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 0190f2b29ec3f40f45eba4a7e56695d532f66cc2 -->
+## 04.12.26 21:53 МСК - Avoid stale object references in gameplay scripts
+
+Commit: [0190f2b](https://github.com/jordan1227/improved_to_he/commit/0190f2b29ec3f40f45eba4a7e56695d532f66cc2)
+
+### Description
+
+Store object IDs instead of retaining engine objects across delays, then resolve live objects before use. Harden corpse harvesting, body-search callbacks, sidearm caching, hold zoom, and sleeping-bag handling against released objects.
+
+### Game files changed
+
+- M gamedata/config/text/eng/script_strings.xml
+- M gamedata/config/text/rus/script_strings.xml
+- M gamedata/scripts/doc.script
+- M gamedata/scripts/kotovod/monster_parts.script
+- M gamedata/scripts/kotovod/on_body_item_drop.script
+- M gamedata/scripts/sivol/sivol_tactics.script
+- M gamedata/scripts/sivol/sivol_weapon_zoom.script
+- M gamedata/scripts/vergas/sleeping_bag.script
+
+<!-- nlc-changelog-commit: f4a4596c244aa47d83797b5cf496fbf23be168f4 -->
+## 04.12.26 21:43 МСК - Update w_fort12.ltx
+
+Commit: [f4a4596](https://github.com/jordan1227/improved_to_he/commit/f4a4596c244aa47d83797b5cf496fbf23be168f4)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/weapons/w_fort12.ltx
+
+<!-- nlc-changelog-commit: 5af9cdec48f6d2fd8f4fbbf0c14654032940227b -->
+## 04.12.26 21:10 МСК - манифест
+
+Commit: [5af9cde](https://github.com/jordan1227/improved_to_he/commit/5af9cdec48f6d2fd8f4fbbf0c14654032940227b)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 3c7601af0e911144f7337693ed29b82b4a29fc2a -->
+## 04.12.26 21:09 МСК - Fix inventory window fade-out crashes
+
+Commit: [3c7601a](https://github.com/jordan1227/improved_to_he/commit/3c7601af0e911144f7337693ed29b82b4a29fc2a)
+
+### Description
+
+Prevent closed corpse, inventory, and trade windows from rebuilding item lists during fade-out, avoiding stale item references. Add a native crash-stack resolver and bump the engine build to nlc-3.612.6.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- A engine/nlc_tools/resolve_crash.py
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/ui/UICarBodyWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UIInventoryWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UITradeWnd.cpp
+
+<!-- nlc-changelog-commit: ce41c94123ed9cea285b9c44f7cd406adb6373cb -->
+## 04.12.26 20:57 МСК - Revalidate inventory item before picking
+
+Commit: [ce41c94](https://github.com/jordan1227/improved_to_he/commit/ce41c94123ed9cea285b9c44f7cd406adb6373cb)
+
+### Description
+
+Re-resolve the item from the simulation before calling `pick_item`, and verify it still matches the expected name and parent. This avoids using a stale object reference after a disarmed trap grenade is released.
+
+### Game files changed
+
+- M gamedata/scripts/amk/amk_offline_alife.script
+
+<!-- nlc-changelog-commit: 7f1867b9add591ab2bf394148fcbc5e310d969d1 -->
+## 04.12.26 12:07 МСК - манифест
+
+Commit: [7f1867b](https://github.com/jordan1227/improved_to_he/commit/7f1867b9add591ab2bf394148fcbc5e310d969d1)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 3f3cb8e146cb1ca3ecaaa5f6263f6f5945cbaa10 -->
+## 04.12.26 11:56 МСК - Add Oksana escort and fix dialog UI
+
+Commit: [3f3cb8e](https://github.com/jordan1227/improved_to_he/commit/3f3cb8e146cb1ca3ecaaa5f6263f6f5945cbaa10)
+
+### Description
+
+Implement Oksana’s Swamp escort with wait-and-rejoin behavior, ambushes, guide interactions, and new dialogue. Prevent fading talk and corpse windows from reopening, and show dialogue lines and options immediately. Also adjust scripted psy-phantom cat handling and update the engine build to nlc-3.612.5.
+
+## Болото: квест Оксаны - сопровождение, ожидание, засады, проводник на Базу (движок nlc-3.612.4-3.612.5, скрипты и конфиги, 04.12.26)
+
+Переработан путь с Оксаной от сарая до Базы Чистого Неба или до Кордона: она больше не гибнет по пустякам, умеет ждать, засады идут по ходу пути, а проводник берёт её с собой. Нужен новый exe nlc-3.612.5 и перезапуск игры; старые сохранения подходят.
+
+1. **Отстали - ждёт, а не гибнет.** Раньше, если уйти от Оксаны дальше 140 м, она погибала. Теперь она остаётся на месте и пишет в ПДА, что подождёт. Чтобы идти дальше, вернитесь и поговорите с ней ("Идём").
+2. **Можно попросить подождать.** В разговоре по пути: "Подожди меня здесь" - она остаётся на месте, пока вы не вернётесь за ней. Здесь же можно спросить, куда вы идёте.
+3. **Проводник на Базу.**
+   - Если Оксана рядом с вами (до 30 м, идёт следом или ждёт), проводник в рыбацкой деревне сначала спрашивает, кто с вами, и только потом соглашается вести обоих. Она оказывается на Базе вместе с вами.
+   - Когда вы подходите к проводнику вместе с ней, Оксана один раз пишет в ПДА: поговорите с ним сами. В разговоре с ней рядом с проводником есть новая реплика.
+   - Вход на Базу через лаз тоже забирает её с собой.
+4. **Путь на Кордон.** Если вы выходите с Базы, а Оксана в это время на Базе, она появляется у вас за спиной и идёт дальше. Уход с Болота после сигнала SOS больше не убивает её, пока она на Базе или вы ведёте её на Кордон.
+5. **Засады по ходу пути.** Вместо фиксированных точек на дороге:
+   - До 4 групп мутантов на каждом отрезке (на Базу и на Кордон): первая примерно через 60-90 м пройденного ею пути, дальше каждые 130-170 м. Одна из групп - кровососы.
+   - Мутанты появляются вне поля зрения, впереди и сбоку, и подтягиваются к вам. После встречи бой идёт рядом с вами, а не там, где они появились.
+   - Уцелевшие мутанты не исчезают: позже они живут на Болоте как обычные стаи.
+6. **Оксана в бою.**
+   - Не стреляет и не лезет в драку: при опасности прячется у вас за спиной.
+   - Урон от мутантов по ней снижен в 4 раза: короткую стычку она переживёт, долгую - нет. До первого разговора с вами мутанты её не ранят.
+   - Военные на посту по ней не стреляют.
+7. **Новые реплики:** у проводника, у Оксаны по пути (ожидание, маршрут, возле проводника) и на Базе (подсказка про Влада при повторном разговоре).
+8. **Исправлено.**
+   - После нападения (например кабанов) Оксана застывала на месте, и с ней нельзя было поговорить.
+   - После "Подожди" она продолжала идти следом, пока не загрузишь сохранение. Это касалось всех спутников, в том числе Матвеева на Янтаре.
+9. **Движок nlc-3.612.4:** окно разговора больше не открывается само после телепорта. Раньше после проводника окно мигало, а "До встречи" возвращало обратно в разговор. Окно обыска трупа тоже больше не открывается снова, если отойти, пока оно закрывается.
+10. **Движок nlc-3.612.5:** строки диалога и варианты ответов появляются сразу, без затухания. Само окно разговора по-прежнему появляется плавно (если включено "Плавное появление окон").
+
+## Что проверять
+
+- Отойти от Оксаны дальше 140 м: сообщение в ПДА, она стоит на месте; вернуться и сказать "Идём" - идёт следом.
+- "Подожди меня здесь", отойти: стоит на месте и не идёт следом (без загрузки сохранения).
+- Проводник с Оксаной рядом: сначала вопрос про неё, после "Конечно, пошли" - оба на Базе, окно разговора закрывается один раз и не возвращается. На Базе она остаётся на своём месте.
+- Подойти к проводнику с ней: одно сообщение в ПДА; реплика "Погоди, я с проводником поговорю" - её ответ видно, потом вариант пропадает.
+- Пройти путь: засады появляются не на глазах, кровососы - одна группа; после боя оставшиеся мутанты не пропадают.
+- Выйти с Базы на Кордон: она появляется за спиной и идёт до перехода.
+- Любые вылеты в разговорах с Оксаной и проводником.
+
+Консоль (в логе строки начинаются с `[oksana]`):
+
+```
+fl sivol_oksana.status()
+fl sivol_oksana.probe()
+fl sivol_oksana.ambush_status()
+fl sivol_oksana.ambush_marks(true)
+fl sivol_oksana.force_ambush()
+```
+
+`force_ambush(true)` вызывает группу кровососов. Со старым exe (до nlc-3.612.4) разговор с проводником может зациклиться после телепорта: в консоли `ui_fade_enabled off`.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/gameplay/dialogs_marsh.xml
+- M gamedata/config/gameplay/info_portions_nlc30.xml
+- M gamedata/config/gameplay/sak_dalogs_lim_atp.xml
+- M gamedata/config/scripts/marsh/marsh_oksana.ltx
+- M gamedata/config/text/eng/stable_dialogs_nlc30.xml
+- M gamedata/config/text/rus/script_strings.xml
+- M gamedata/config/text/rus/stable_dialogs_nlc30.xml
+- M gamedata/scripts/binders/bind_monster.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- M gamedata/scripts/olr/olr_monster_squads.script
+- M gamedata/scripts/olr/olr_population.script
+- A gamedata/scripts/sivol/sivol_oksana.script
+- M gamedata/scripts/xr/xr_companion.script
+- M gamedata/scripts/xr/xr_conditions.script
+- M gamedata/scripts/xr/xr_motivator.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/ui/UICarBodyWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UITalkDialogWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UITalkWnd.cpp
+
+<!-- nlc-changelog-commit: a4f5ad9866d9915789218f727f7d1e37424a5b99 -->
+## 04.12.26 11:56 МСК - Add scripted phantom scares for story pickups
+
+Commit: [a4f5ad9](https://github.com/jordan1227/improved_to_he/commit/a4f5ad9866d9915789218f727f7d1e37424a5b99)
+
+### Description
+
+Centralize the Volk PDA and Tuzla folder scares, add a cat phantom variant, and support pack counts with callbacks after the last phantom ends. Add the Tuzla one-shot info and English tip text.
+
+### Game files changed
+
+- M gamedata/config/creatures/m_cat.ltx
+- M gamedata/config/gameplay/info_sak_way.xml
+- M gamedata/config/text/eng/script_strings.xml
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/sivol/sivol_psy_phantoms.script
+- A gamedata/scripts/sivol/sivol_scares.script
+
+<!-- nlc-changelog-commit: 12cd0697d007d16cb2ea5b19d7fbc34212903c24 -->
+## 04.12.26 10:19 МСК - Expand Sidorovich's canned-food dialogue
+
+Commit: [12cd069](https://github.com/jordan1227/improved_to_he/commit/12cd0697d007d16cb2ea5b19d7fbc34212903c24)
+
+### Description
+
+Add the follow-up exchange about cans and ammunition in English and Russian, and award the sawed-off shotgun during the dialogue.
+
+### Game files changed
+
+- M gamedata/config/gameplay/sak_dalogs_esc_gar.xml
+- M gamedata/config/text/eng/sak_strings_six.xml
+- M gamedata/config/text/rus/sak_strings_six.xml
+
+<!-- nlc-changelog-commit: 4ccd9b5aab0a7fc6a21291fc9a3b84141e1ae8cb -->
+## 04.12.26 09:52 МСК - Filter generated news speakers
+
+Commit: [4ccd9b5](https://github.com/jordan1227/improved_to_he/commit/4ccd9b5aab0a7fc6a21291fc9a3b84141e1ae8cb)
+
+### Description
+
+Skip military spawn news in the Marsh and exclude quest or story characters when selecting the nearest stalker for generated news.
+
+### Game files changed
+
+- M gamedata/scripts/news/news_main.script
+
+<!-- nlc-changelog-commit: e83f49bf25a17c8aced711f2de9ef26b4489a0f7 -->
+## 04.12.26 06:49 МСК - манифест
+
+Commit: [e83f49b](https://github.com/jordan1227/improved_to_he/commit/e83f49bf25a17c8aced711f2de9ef26b4489a0f7)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 45fcbf7b2c343cc5e6854fda5883ba2a920ea8d5 -->
+## 04.12.26 06:48 МСК - OGSR 3.612
+
+Commit: [45fcbf7](https://github.com/jordan1227/improved_to_he/commit/45fcbf7b2c343cc5e6854fda5883ba2a920ea8d5)
+
+### Description
+
+## Движок OGSR 3.612: трава гнётся, тени от ламп, плавные окна, физ. объекты снова падают (движок nlc-3.612.1-3.612.3, шейдеры и меню, 04.12.26)
+
+Движок обновлён до свежей версии OGSR (3.612). Нужен новый exe nlc-3.612.3, обновлённые шейдеры (без них игра вылетает при запуске) и перезапуск игры; старые сохранения подходят. Механика сохранений НЛС не менялась.
+
+1. **Трава и кусты гнутся,** когда сквозь них идёт игрок, NPC или мутант. Ветер качает растения по высоте: верхушки сильнее, чем низ. Свой блеск сухой земли НЛС сохранён.
+2. **Тени от ламп и костров.**
+   - Раньше у каждого источника был размер тени в заданных пределах (`ssfx_shadows`). Теперь размер зависит от того, насколько источник большой на экране: дальние лампы получают маленькую тень, ближние - чёткую. Обычно это дешевле.
+   - Новые команды консоли: `r__smap_lights_min` (по умолчанию 256) и `r__smap_lights_max` (по умолчанию 1536). Старая строка `ssfx_shadows` в `user.ltx` больше ни на что не влияет и пропадёт сама.
+3. **Плавное появление окон.**
+   - Инвентарь, КПК, торговля и диалог плавно появляются и исчезают. Меню по Tab плавно появляется, а закрывается сразу (так надёжнее для окон из скриптов). Включено по умолчанию.
+   - Настройки -> Геймплей -> Интерфейс: "Плавное появление окон" и "Время появления окон" (0.1-1 с, по умолчанию 0.1). Консоль: `ui_fade_enabled`, `ui_fade_time`.
+   - Всплывающие подсказки предметов в инвентаре не затухают, так и задумано.
+4. **Ограничение кадров в главном меню:** добавлено 165 кадров (список 60 / 120 / 144 / 165 / 240, по умолчанию 60).
+5. **Физические объекты, созданные скриптом,** снова падают и катятся, а не висят в воздухе.
+6. **Мелкие исправления движка:** разделение стопки предметов в инвентаре (ячейка больше не теряет связь с предметом), очистка списка источников света, производительность (LOD, скиннинг, HOM).
+7. **Выключено в НЛС:** 3D-иконки предметов в инвентаре, 3D-слот костюма, центрирование карты КПК при каждом открытии. Без улучшенного КПК карта по-прежнему не показывает и не центрирует игрока.
+
+## Что проверять
+
+- Главное меню: версия `nlc-3.612.3`; в списке ограничения кадров есть "165 кадров".
+- Трава и кусты гнутся под игроком и NPC, нет мерцания и вылетов на разных локациях.
+- Ночью в помещении с костром или лампой тени чёткие вблизи, FPS не хуже прежнего.
+- Окна плавно открываются и закрываются, ничего не "застревает" на экране; при выключенной галке открываются сразу.
+- Разделить стопку патронов или аптечек в инвентаре, перетащить части в разные места, использовать - без ошибок.
+- Физический объект падает: `fl alife():create("sivol_phys_test", db.actor:position():add(vector():set(0,1.5,0)), db.actor:level_vertex_id(), db.actor:game_vertex_id())` - канистра появляется над игроком и падает на землю.
+- Сохранение, загрузка, быстрое сохранение работают как раньше.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/system.ltx
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/config/ui/ui_mm_opt.xml
+- M gamedata/scripts/ui/ui_cheat_inv_buttons.script
+- M gamedata/scripts/ui/ui_mm_opt_gameplay.script
+- M gamedata/scripts/ui/ui_mm_opt_main.script
+- A gamedata/shaders/common/smaa.h
+- A gamedata/shaders/r3/_bumped_grass/deffer_grass.vs
+- A gamedata/shaders/r3/_bumped_grass/details_blend.s
+- A gamedata/shaders/r3/benders_map.cs
+- A gamedata/shaders/r3/benders_map_debug.ps
+- A gamedata/shaders/r3/benders_map_debug.s
+- A gamedata/shaders/r3/combine_peak.ps
+- A gamedata/shaders/r3/common_iostructs.h
+- A gamedata/shaders/r3/deffer_base_bump.vs
+- M gamedata/shaders/r3/deffer_grass.vs
+- A gamedata/shaders/r3/deffer_impl_flat.ps
+- A gamedata/shaders/r3/deffer_model_bump.vs
+- A gamedata/shaders/r3/deffer_model_hud_bump.vs
+- A gamedata/shaders/r3/deffer_terrain_flat.vs
+- M gamedata/shaders/r3/deffer_terrain_high_flat.ps
+- M gamedata/shaders/r3/deffer_tree_branch_bump-hq.vs
+- A gamedata/shaders/r3/deffer_tree_branch_flat.vs
+- A gamedata/shaders/r3/deffer_tree_bump.vs
+- A gamedata/shaders/r3/deffer_tree_s_bump.vs
+- A gamedata/shaders/r3/details_blend.s
+- A gamedata/shaders/r3/effects_pp_antialiasing.s
+- A gamedata/shaders/r3/hud_ui3d.ps
+- A gamedata/shaders/r3/hud_ui3d.s
+- A gamedata/shaders/r3/lod.ps
+- A gamedata/shaders/r3/lod.vs
+- A gamedata/shaders/r3/models_xmonolith.s
+- A gamedata/shaders/r3/particle.ps
+- A gamedata/shaders/r3/particles_laser.ps
+- A gamedata/shaders/r3/screenspace_benders.h
+- A gamedata/shaders/r3/screenspace_benders_map.h
+- M gamedata/shaders/r3/screenspace_wind.h
+- A gamedata/shaders/r3/shadow_direct_tree.vs
+- M gamedata/shaders/r3/shared/common.h
+- A gamedata/shaders/r3/shared/wmark.h
+- A gamedata/shaders/r3/skin.h
+- A gamedata/shaders/r3/soft_particles.h
+- A gamedata/shaders/r3/ui3d_light.ps
+- A gamedata/shaders/r3/ui3d_light.s
+- A gamedata/shaders/r3/ui3d_resolve.ps
+- A gamedata/shaders/r3/ui3d_resolve.s
+- M gamedata/shaders/r3/water.vs
+
+### Other repository files changed
+
+- M engine/.github/README.md
+- M engine/.github/workflows/push.yml
+- M engine/3rd_party/Src/imgui/imgui.cpp
+- M engine/3rd_party/Src/imgui/imgui.vcxproj
+- A engine/3rd_party/Src/tracy/.gitignore
+- D engine/3rd_party/Src/tracy/LICENSE
+- D engine/3rd_party/Src/tracy/NEWS
+- D engine/3rd_party/Src/tracy/README.md
+- D engine/3rd_party/Src/tracy/public/TracyClient.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracyAlloc.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracyArmCpuTable.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyCallstack.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracyCallstack.h
+- D engine/3rd_party/Src/tracy/public/client/TracyCallstack.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyCpuid.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyDebug.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyDxt1.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracyDxt1.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyFastVector.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyKCore.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracyKCore.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyLock.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyOverride.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracyProfiler.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracyProfiler.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyRingBuffer.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyScoped.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyStringHelpers.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracySysPower.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracySysPower.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracySysTime.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracySysTime.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracySysTrace.cpp
+- D engine/3rd_party/Src/tracy/public/client/TracySysTrace.hpp
+- D engine/3rd_party/Src/tracy/public/client/TracyThread.hpp
+- D engine/3rd_party/Src/tracy/public/client/tracy_SPSCQueue.h
+- D engine/3rd_party/Src/tracy/public/client/tracy_concurrentqueue.h
+- D engine/3rd_party/Src/tracy/public/client/tracy_rpmalloc.cpp
+- D engine/3rd_party/Src/tracy/public/client/tracy_rpmalloc.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyAlign.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyAlloc.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyApi.h
+- D engine/3rd_party/Src/tracy/public/common/TracyColor.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyForceInline.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyMutex.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyProtocol.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyQueue.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracySocket.cpp
+- D engine/3rd_party/Src/tracy/public/common/TracySocket.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyStackFrames.cpp
+- D engine/3rd_party/Src/tracy/public/common/TracyStackFrames.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracySystem.cpp
+- D engine/3rd_party/Src/tracy/public/common/TracySystem.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyUwp.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyVersion.hpp
+- D engine/3rd_party/Src/tracy/public/common/TracyYield.hpp
+- D engine/3rd_party/Src/tracy/public/common/tracy_lz4.cpp
+- D engine/3rd_party/Src/tracy/public/common/tracy_lz4.hpp
+- D engine/3rd_party/Src/tracy/public/common/tracy_lz4hc.cpp
+- D engine/3rd_party/Src/tracy/public/common/tracy_lz4hc.hpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/LICENSE
+- D engine/3rd_party/Src/tracy/public/libbacktrace/alloc.cpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/backtrace.hpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/config.h
+- D engine/3rd_party/Src/tracy/public/libbacktrace/dwarf.cpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/elf.cpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/fileline.cpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/filenames.hpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/internal.hpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/macho.cpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/mmapio.cpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/posix.cpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/sort.cpp
+- D engine/3rd_party/Src/tracy/public/libbacktrace/state.cpp
+- D engine/3rd_party/Src/tracy/public/tracy/Tracy.hpp
+- D engine/3rd_party/Src/tracy/public/tracy/TracyC.h
+- D engine/3rd_party/Src/tracy/public/tracy/TracyD3D11.hpp
+- D engine/3rd_party/Src/tracy/public/tracy/TracyD3D12.hpp
+- D engine/3rd_party/Src/tracy/public/tracy/TracyLua.hpp
+- D engine/3rd_party/Src/tracy/public/tracy/TracyOpenCL.hpp
+- D engine/3rd_party/Src/tracy/public/tracy/TracyOpenGL.hpp
+- D engine/3rd_party/Src/tracy/public/tracy/TracyVulkan.hpp
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/external.ltx
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/rspec_default.ltx
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/rspec_extreme.ltx
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/rspec_high.ltx
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/rspec_low.ltx
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/rspec_minimum.ltx
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/text/eng/ui_st_mm.xml
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/text/rus/ui_st_mm.xml
+- M engine/Game/Resources_SoC_1.0006/gamedata/config/ui/ui_mm_opt.xml
+- M engine/Game/Resources_SoC_1.0006/gamedata/scripts/_g.script
+- M engine/Game/Resources_SoC_1.0006/gamedata/scripts/ui_mm_opt_gameplay.script
+- M engine/Game/Resources_SoC_1.0006/gamedata/scripts/ui_mm_opt_video.script
+- A engine/Game/Resources_SoC_1.0006/gamedata/scripts/xoshiro128.script
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/common/smaa.h
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/_bumped_grass/deffer_grass.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/_bumped_grass/details_blend.s
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/benders_map.cs
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/benders_map_debug.ps
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/benders_map_debug.s
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/combine_peak.ps
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/common_iostructs.h
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_base_bump.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_grass.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_impl_flat.ps
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_model_bump.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_model_hud_bump.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_terrain_flat.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_terrain_high_flat.ps
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_tree_branch_bump-hq.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_tree_branch_flat.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_tree_bump.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/deffer_tree_s_bump.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/details_blend.s
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/effects_pp_antialiasing.s
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/hud_ui3d.ps
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/hud_ui3d.s
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/lod.ps
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/lod.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/models_xmonolith.s
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/particle.ps
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/particles_laser.ps
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/screenspace_benders.h
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/screenspace_benders_map.h
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/screenspace_wind.h
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/shadow_direct_tree.vs
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/shared/common.h
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/shared/wmark.h
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/skin.h
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/soft_particles.h
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/ui3d_light.ps
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/ui3d_light.s
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/ui3d_resolve.ps
+- A engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/ui3d_resolve.s
+- M engine/Game/Resources_SoC_1.0006/gamedata/shaders/r3/water.vs
+- M engine/Game/ShadersSln/.gitignore
+- M engine/Game/ShadersSln/ShadersSln.vcxproj
+- M engine/Game/ShadersSln/ShadersSln.vcxproj.filters
+- M engine/OgsrBuildProps.props
+- M engine/Update_Components.cmd
+- M engine/nlc_tools/UPGRADE_CONFLICTS.md
+- M engine/nlc_tools/fetch_deps.ps1
+- M engine/ogsr_engine/COMMON_AI/script_engine_export.h
+- M engine/ogsr_engine/COMMON_AI/xrServer_Objects_ALife_Monsters.cpp
+- M engine/ogsr_engine/Engine_lib_properties.props
+- M engine/ogsr_engine/Engine_properties.props
+- M engine/ogsr_engine/Include/xrRender/Kinematics.h
+- M engine/ogsr_engine/Include/xrRender/ParticleCustom.h
+- M engine/ogsr_engine/Include/xrRender/UIRender.h
+- M engine/ogsr_engine/Layers/xrRender/Blender_Recorder_R2.cpp
+- M engine/ogsr_engine/Layers/xrRender/Blender_Recorder_StandartBinding.cpp
+- M engine/ogsr_engine/Layers/xrRender/Blender_Screen_SET.cpp
+- M engine/ogsr_engine/Layers/xrRender/Blender_Screen_SET.h
+- M engine/ogsr_engine/Layers/xrRender/Blender_tree.cpp
+- A engine/ogsr_engine/Layers/xrRender/Debug/dxGpuZones.cpp
+- A engine/ogsr_engine/Layers/xrRender/Debug/dxGpuZones.h
+- M engine/ogsr_engine/Layers/xrRender/Debug/dxPixEventWrapper.h
+- M engine/ogsr_engine/Layers/xrRender/DetailManager.cpp
+- M engine/ogsr_engine/Layers/xrRender/DetailManager_CACHE.cpp
+- M engine/ogsr_engine/Layers/xrRender/DetailModel.cpp
+- M engine/ogsr_engine/Layers/xrRender/DetailModel.h
+- M engine/ogsr_engine/Layers/xrRender/FTreeVisual.cpp
+- M engine/ogsr_engine/Layers/xrRender/HOM.cpp
+- M engine/ogsr_engine/Layers/xrRender/HOM.h
+- M engine/ogsr_engine/Layers/xrRender/HW.h
+- D engine/ogsr_engine/Layers/xrRender/HWCaps.cpp
+- D engine/ogsr_engine/Layers/xrRender/HWCaps.h
+- M engine/ogsr_engine/Layers/xrRender/ParticleEffect.cpp
+- M engine/ogsr_engine/Layers/xrRender/ParticleEffect.h
+- M engine/ogsr_engine/Layers/xrRender/ParticleGroup.cpp
+- M engine/ogsr_engine/Layers/xrRender/ParticleGroup.h
+- M engine/ogsr_engine/Layers/xrRender/R_Backend.cpp
+- M engine/ogsr_engine/Layers/xrRender/R_Backend.h
+- M engine/ogsr_engine/Layers/xrRender/R_Backend_Runtime.cpp
+- M engine/ogsr_engine/Layers/xrRender/RenderTargetPhaseAA.cpp
+- M engine/ogsr_engine/Layers/xrRender/RenderTargetRenderScreenQuad.cpp
+- M engine/ogsr_engine/Layers/xrRender/ResourceManager.h
+- M engine/ogsr_engine/Layers/xrRender/SH_RT.h
+- M engine/ogsr_engine/Layers/xrRender/SH_Texture.h
+- M engine/ogsr_engine/Layers/xrRender/SkeletonCustom.cpp
+- M engine/ogsr_engine/Layers/xrRender/SkeletonCustom.h
+- M engine/ogsr_engine/Layers/xrRender/SkeletonX.cpp
+- M engine/ogsr_engine/Layers/xrRender/SkeletonX.h
+- M engine/ogsr_engine/Layers/xrRender/blenders/Blender_Recorder.cpp
+- M engine/ogsr_engine/Layers/xrRender/blenders/Blender_Recorder.h
+- M engine/ogsr_engine/Layers/xrRender/dxLensFlareRender.cpp
+- M engine/ogsr_engine/Layers/xrRender/dxRainRender.cpp
+- M engine/ogsr_engine/Layers/xrRender/dxRenderDeviceRender.cpp
+- M engine/ogsr_engine/Layers/xrRender/dxThunderboltRender.cpp
+- M engine/ogsr_engine/Layers/xrRender/dxUIRender.cpp
+- M engine/ogsr_engine/Layers/xrRender/dxUIRender.h
+- M engine/ogsr_engine/Layers/xrRender/light.cpp
+- M engine/ogsr_engine/Layers/xrRender/light.h
+- M engine/ogsr_engine/Layers/xrRender/occRasterizer.cpp
+- M engine/ogsr_engine/Layers/xrRender/occRasterizer.h
+- M engine/ogsr_engine/Layers/xrRender/occRasterizer_core.cpp
+- M engine/ogsr_engine/Layers/xrRender/r__dsgraph_build.cpp
+- M engine/ogsr_engine/Layers/xrRender/r__dsgraph_render.cpp
+- M engine/ogsr_engine/Layers/xrRender/r__dsgraph_render_lods.cpp
+- M engine/ogsr_engine/Layers/xrRender/r__dsgraph_structure.h
+- M engine/ogsr_engine/Layers/xrRender/r__dsgraph_types.h
+- M engine/ogsr_engine/Layers/xrRender/r__occlusion.cpp
+- M engine/ogsr_engine/Layers/xrRender/r__occlusion.h
+- M engine/ogsr_engine/Layers/xrRender/tss_def.cpp
+- M engine/ogsr_engine/Layers/xrRender/tss_def.h
+- M engine/ogsr_engine/Layers/xrRender/xrRender_console.cpp
+- M engine/ogsr_engine/Layers/xrRender/xrRender_console.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/3DFluid/dx103DFluidManager.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/Blender_Recorder_R3.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10SamplerStateCache.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10SamplerStateCache.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10ShaderResourceStateCache.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10State.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10State.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10StateCache.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10StateCacheImpl.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10StateManager.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/StateManager/dx10StateManager.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10ConstantBuffer.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10ConstantBuffer.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10ConstantBuffer_impl.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10DetailManager_VS.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10HW.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10R_Backend_Runtime.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10ResourceManager_Resources.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10ResourceManager_Scripting.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10SH_RT.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10r_constants_cache.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10r_constants_cache.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/light_smapvis.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/light_smapvis.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/light_vis.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r2_R_lights.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r2_types.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_R_render.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget_draw_rain.cpp
+- A engine/ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget_phase_benders.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget_phase_combine.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget_phase_smap_S.cpp
+- A engine/ogsr_engine/Layers/xrRenderPC_R4/r4_ui_models.cpp
+- A engine/ogsr_engine/Layers/xrRenderPC_R4/r4_ui_models.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/render_phase_sun.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/xrRender_R4.vcxproj
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/xrRender_R4.vcxproj.filters
+- M engine/ogsr_engine/xrCDB/ISpatial.cpp
+- M engine/ogsr_engine/xrCore/LocatorAPI_defs.h
+- M engine/ogsr_engine/xrCore/_matrix.h
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrCore/xrCore.h
+- M engine/ogsr_engine/xrCore/xrCore.vcxproj
+- M engine/ogsr_engine/xrCore/xrCore.vcxproj.filters
+- M engine/ogsr_engine/xrGame/Actor.cpp
+- M engine/ogsr_engine/xrGame/ActorCameras.cpp
+- M engine/ogsr_engine/xrGame/ActorEffector.cpp
+- M engine/ogsr_engine/xrGame/Actor_Flags.h
+- M engine/ogsr_engine/xrGame/Car.cpp
+- M engine/ogsr_engine/xrGame/Car.h
+- M engine/ogsr_engine/xrGame/CustomZone.cpp
+- M engine/ogsr_engine/xrGame/CustomZone.h
+- M engine/ogsr_engine/xrGame/EffectorZoomInertion.cpp
+- M engine/ogsr_engine/xrGame/ExtendedGeom.h
+- M engine/ogsr_engine/xrGame/GamePersistent.cpp
+- M engine/ogsr_engine/xrGame/HangingLamp.cpp
+- M engine/ogsr_engine/xrGame/HudItem.cpp
+- M engine/ogsr_engine/xrGame/HudItem.h
+- M engine/ogsr_engine/xrGame/InventoryOwner.h
+- M engine/ogsr_engine/xrGame/Level.cpp
+- M engine/ogsr_engine/xrGame/Level.h
+- M engine/ogsr_engine/xrGame/Level_input.cpp
+- M engine/ogsr_engine/xrGame/MainMenu.cpp
+- M engine/ogsr_engine/xrGame/MainMenu.h
+- M engine/ogsr_engine/xrGame/PHElement.cpp
+- M engine/ogsr_engine/xrGame/PhysicObject.cpp
+- M engine/ogsr_engine/xrGame/ScriptXMLInit.cpp
+- M engine/ogsr_engine/xrGame/ScriptXMLInit.h
+- M engine/ogsr_engine/xrGame/SimpleDetector.cpp
+- M engine/ogsr_engine/xrGame/UIDialogHolder.cpp
+- M engine/ogsr_engine/xrGame/UIDialogHolder.h
+- M engine/ogsr_engine/xrGame/UIGameSP.cpp
+- M engine/ogsr_engine/xrGame/UIStaticItem.cpp
+- M engine/ogsr_engine/xrGame/UIStaticItem.h
+- M engine/ogsr_engine/xrGame/Weapon.cpp
+- M engine/ogsr_engine/xrGame/actor_communication.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/snork/snork.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/snork/snork.h
+- M engine/ogsr_engine/xrGame/alife_graph_registry.cpp
+- M engine/ogsr_engine/xrGame/alife_graph_registry.h
+- M engine/ogsr_engine/xrGame/alife_trader_abstract.cpp
+- M engine/ogsr_engine/xrGame/console_commands.cpp
+- M engine/ogsr_engine/xrGame/embedded_editor/embedded_editor_main.cpp
+- A engine/ogsr_engine/xrGame/embedded_editor/embedded_editor_ui3d.cpp
+- A engine/ogsr_engine/xrGame/embedded_editor/embedded_editor_ui3d.h
+- M engine/ogsr_engine/xrGame/encyclopedia_article.cpp
+- M engine/ogsr_engine/xrGame/encyclopedia_article.h
+- M engine/ogsr_engine/xrGame/inventory_item.cpp
+- M engine/ogsr_engine/xrGame/inventory_item.h
+- M engine/ogsr_engine/xrGame/key_binding_registrator_script.cpp
+- M engine/ogsr_engine/xrGame/level_script.cpp
+- M engine/ogsr_engine/xrGame/level_sounds.cpp
+- M engine/ogsr_engine/xrGame/level_sounds.h
+- M engine/ogsr_engine/xrGame/script_game_object.cpp
+- M engine/ogsr_engine/xrGame/script_game_object.h
+- M engine/ogsr_engine/xrGame/script_game_object_inventory_owner.cpp
+- M engine/ogsr_engine/xrGame/script_game_object_script3.cpp
+- M engine/ogsr_engine/xrGame/searchlight.cpp
+- M engine/ogsr_engine/xrGame/space_restriction_holder.cpp
+- M engine/ogsr_engine/xrGame/string_table.cpp
+- A engine/ogsr_engine/xrGame/ui/UI3dStatic.cpp
+- A engine/ogsr_engine/xrGame/ui/UI3dStatic.h
+- M engine/ogsr_engine/xrGame/ui/UI3tButton.cpp
+- M engine/ogsr_engine/xrGame/ui/UI3tButton.h
+- M engine/ogsr_engine/xrGame/ui/UIArtefactPanel.cpp
+- M engine/ogsr_engine/xrGame/ui/UIArtefactPanel.h
+- M engine/ogsr_engine/xrGame/ui/UIButton.cpp
+- M engine/ogsr_engine/xrGame/ui/UIButton.h
+- M engine/ogsr_engine/xrGame/ui/UICarBodyWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UICellCustomItems.cpp
+- M engine/ogsr_engine/xrGame/ui/UICellCustomItems.h
+- M engine/ogsr_engine/xrGame/ui/UICellItem.cpp
+- M engine/ogsr_engine/xrGame/ui/UICellItem.h
+- M engine/ogsr_engine/xrGame/ui/UICellItemFactory.cpp
+- M engine/ogsr_engine/xrGame/ui/UICellItemFactory.h
+- A engine/ogsr_engine/xrGame/ui/UICellItem_script.cpp
+- M engine/ogsr_engine/xrGame/ui/UIDragDropListEx.cpp
+- M engine/ogsr_engine/xrGame/ui/UIEncyclopediaArticleWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UIEventsWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UIEventsWnd.h
+- M engine/ogsr_engine/xrGame/ui/UIIconParams.cpp
+- M engine/ogsr_engine/xrGame/ui/UIIconParams.h
+- M engine/ogsr_engine/xrGame/ui/UIInventoryUtilities.cpp
+- M engine/ogsr_engine/xrGame/ui/UIInventoryUtilities.h
+- M engine/ogsr_engine/xrGame/ui/UIInventoryWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UIItemInfo.cpp
+- M engine/ogsr_engine/xrGame/ui/UIMMShniaga.cpp
+- M engine/ogsr_engine/xrGame/ui/UIMainIngameWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UIMainIngameWnd.h
+- M engine/ogsr_engine/xrGame/ui/UIMapWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UIMapWnd.h
+- M engine/ogsr_engine/xrGame/ui/UIMessageBox.cpp
+- M engine/ogsr_engine/xrGame/ui/UIMessageBox.h
+- M engine/ogsr_engine/xrGame/ui/UIMessageBoxEx.cpp
+- A engine/ogsr_engine/xrGame/ui/UIModel.cpp
+- A engine/ogsr_engine/xrGame/ui/UIModel.h
+- M engine/ogsr_engine/xrGame/ui/UIOutfitSlot.cpp
+- M engine/ogsr_engine/xrGame/ui/UIOutfitSlot.h
+- M engine/ogsr_engine/xrGame/ui/UIPdaWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UIPdaWnd.h
+- M engine/ogsr_engine/xrGame/ui/UIScrollView.cpp
+- M engine/ogsr_engine/xrGame/ui/UIStatic.cpp
+- M engine/ogsr_engine/xrGame/ui/UIStatic.h
+- M engine/ogsr_engine/xrGame/ui/UIStatic_script.cpp
+- M engine/ogsr_engine/xrGame/ui/UITalkDialogWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UITalkDialogWnd.h
+- M engine/ogsr_engine/xrGame/ui/UITalkWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UITalkWnd.h
+- M engine/ogsr_engine/xrGame/ui/UITradeWnd.cpp
+- M engine/ogsr_engine/xrGame/ui/UIWindow.cpp
+- M engine/ogsr_engine/xrGame/ui/UIWindow.h
+- M engine/ogsr_engine/xrGame/ui/UIWindow_script.cpp
+- M engine/ogsr_engine/xrGame/ui/UIXmlInit.cpp
+- M engine/ogsr_engine/xrGame/ui/uiinventorywnd2.cpp
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj.filters
+- M engine/ogsr_engine/xrGame/xr_level_controller.cpp
+- M engine/ogsr_engine/xrGame/xr_level_controller.h
+- M engine/ogsr_engine/xr_3da/CameraManager.cpp
+- M engine/ogsr_engine/xr_3da/Device_Initialize.cpp
+- M engine/ogsr_engine/xr_3da/Device_create.cpp
+- M engine/ogsr_engine/xr_3da/Device_wndproc.cpp
+- M engine/ogsr_engine/xr_3da/EngineAPI.cpp
+- M engine/ogsr_engine/xr_3da/Environment.cpp
+- M engine/ogsr_engine/xr_3da/Environment.h
+- M engine/ogsr_engine/xr_3da/GameFont.cpp
+- M engine/ogsr_engine/xr_3da/GameFont.h
+- M engine/ogsr_engine/xr_3da/IGame_Persistent.cpp
+- M engine/ogsr_engine/xr_3da/IGame_Persistent.h
+- M engine/ogsr_engine/xr_3da/IRenderable.cpp
+- M engine/ogsr_engine/xr_3da/IRenderable.h
+- M engine/ogsr_engine/xr_3da/PS_instance.cpp
+- M engine/ogsr_engine/xr_3da/Render.cpp
+- M engine/ogsr_engine/xr_3da/Render.h
+- M engine/ogsr_engine/xr_3da/SkeletonMotions.cpp
+- M engine/ogsr_engine/xr_3da/XR_IOConsole.cpp
+- M engine/ogsr_engine/xr_3da/defines.cpp
+- M engine/ogsr_engine/xr_3da/defines.h
+- M engine/ogsr_engine/xr_3da/device.cpp
+- M engine/ogsr_engine/xr_3da/device.h
+- M engine/ogsr_engine/xr_3da/x_ray.cpp
+- M engine/ogsr_engine/xr_3da/xrSheduler.cpp
+- M engine/ogsr_engine/xr_3da/xr_ioc_cmd.cpp
+
+<!-- nlc-changelog-commit: 2b7ac8f31e52f0276ca7a7409e36959cf185f05f -->
+## 04.12.26 06:04 МСК - Protect quest items from offline NPC loss
+
+Commit: [2b7ac8f](https://github.com/jordan1227/improved_to_he/commit/2b7ac8f31e52f0276ca7a7409e36959cf185f05f)
+
+### Description
+
+Centralize quest-item detection across bad_item and keep_items, then prevent NPC theft, selling, looting, and cleanup from losing protected items. Preserve the intentional GPS-marker transfer.
+
+### Game files changed
+
+- M gamedata/scripts/amk/amk_offline_alife.script
+- M gamedata/scripts/nlc_corpse_guard.script
+- M gamedata/scripts/olr/olr_reactive.script
+- M gamedata/scripts/olr/olr_robbery.script
+- M gamedata/scripts/olr/olr_stash.script
+- M gamedata/scripts/olr/olr_toll.script
+- M gamedata/scripts/olr/olr_trader_runs.script
+- M gamedata/scripts/watcher_act.script
+
+<!-- nlc-changelog-commit: 92888f8ce9a29cffaa634878dbeebf39fa6475b8 -->
+## 04.12.26 03:48 МСК - манифест
+
+Commit: [92888f8](https://github.com/jordan1227/improved_to_he/commit/92888f8ce9a29cffaa634878dbeebf39fa6475b8)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 1af534b84ac1da9848c0d8d402edb4b5980ff87b -->
+## 04.12.26 03:47 МСК - Ramp overload penalties and fix carried weight
+
+Commit: [1af534b](https://github.com/jordan1227/improved_to_he/commit/1af534b84ac1da9848c0d8d402edb4b5980ff87b)
+
+### Description
+
+Build nlc-3.589.267 with gradual stamina and thirst penalties, accurate weight recalculation for carried bags, an 18.5 kg player carry limit, and updated PDA training articles.
+
+## Перевес без обрыва: стамина, прыжки, жажда, вес и статьи Обучения (движок nlc-3.589.267, скрипты и конфиги, 03-04.12.26)
+
+Раньше уже 100 г перевеса включали почти все штрафы сразу. Теперь они нарастают плавно, а снаряжение, которое игра не показывает в инвентаре, ничего не весит. Нужен новый exe nlc-3.589.267 и перезапуск игры; старые сохранения подходят.
+
+1. **Прыжки и подъём в гору.**
+   - Раньше при любом перевесе они стоили в 8-10 раз дороже. Теперь цена растёт плавно и достигает прежней на 5 кг перевеса.
+   - Пример из теста (перевес 0.17 кг): прыжок 3.5% полоски выносливости было, 0.5% стало; 10 м подъёма - около 13% было, около 2% стало.
+2. **Медленный шаг (клавиша медленного шага + вперёд, а также ходьба с прицелом).**
+   - Раньше при любом перевесе выносливость на нём не восстанавливалась. Теперь восстановление плавно слабеет: полоска ещё растёт примерно до 4.8 кг перевеса, дальше убывает, как раньше.
+   - Обычный W в игре - это бег. Расход бега и спринта от веса не менялся (подъём в гору - по пункту 1).
+3. **От 5 кг перевеса расход выносливости такой же, как раньше.** Тяжёлые ходки не стали легче.
+4. **Жажда при движении с перевесом.**
+   - Раньше любой перевес сразу ускорял её вдвое. Теперь множитель растёт постепенно.
+   - Вдвое - при перевесе около 15% от суммы "80 кг + лимит веса": +15 кг при лимите 20, около +20 кг при лимите 55, +25 кг при лимите 90.
+5. **Максимальная выносливость** при лёгком перевесе проседает меньше, потому что она зависит от расхода.
+6. **Невидимое снаряжение ничего не весит:** разгрузка, новая разгрузка (было 1 кг), подсумок (0.1), поясная сумка (0.2) и служебная пустышка "Дозиметр", которую игра сама кладёт на место детектора (0.35).
+   - Всего до 1.65 кг. То, что лежит в разгрузке, подсумке, сумке и рюкзаке, весит как раньше. Настоящие детекторы тоже.
+
+7. **Вес считается верно.** Раньше после загрузки и после закрытия инвентаря игра могла считать вес чуть меньше, чем показывает окно инвентаря (на один спрятанный в рюкзак предмет, в тесте 0.4 кг). Теперь числа совпадают, поэтому кто был "на грани", может оказаться в лёгком перегрузе.
+8. **Базовый переносимый вес игрока: 18.5 кг вместо 20.** Тренировка, жажда, костюм и артефакты прибавляют как раньше. NPC это не касается.
+9. **КПК, Обучение.** Статья "Усталость" стала статьёй "Выносливость": на что уходят силы, почему полоса не наполняется до конца, как восстановить предел. Статья "Перегрузка" переписана под новые правила. Всплывающие подсказки остались короткими.
+
+## Что проверять
+
+- Сразу после загрузки и после закрытия инвентаря вес для стамины тот же, что в окне инвентаря.
+- Лимит веса меньше прежнего на 1.5 кг, в том числе на старом сохранении; на новой игре стартовое снаряжение не даёт перегруза.
+- КПК -> Обучение: статьи "Выносливость" и "Перегрузка" читаются целиком, текст не обрезан.
+- Перевес 0.1-1 кг: медленным шагом выносливость растёт; прыжок отнимает немного.
+- Перевес 2-3 кг: прыжки и горки заметно дороже, чем без перевеса, но дешевле, чем раньше.
+- Перевес 5 кг и больше: расход как раньше.
+- Жажда: при перевесе 1-2 кг растёт почти как без него, при большом - до двух раз быстрее.
+- Старое сохранение: вес стал меньше на вес своего снаряжения; разгрузка, подсумок и поясная сумка открываются и перекладывают предметы; детектор в разгрузке ставится и убирается как раньше.
+- Эти предметы не появились в сетке инвентаря и в окне торговли; новых ошибок в логе нет.
+- Если лёгкий перевес по ощущениям стал "бесплатным" - напишите.
+- Консоль (для сравнения, значения не сохраняются):
+  - fl get_actor_obj().condition.walk_regen_fade_kg=0 - старое восстановление на медленном шаге (новое: =5);
+  - fl get_actor_obj().condition.overweight_jump_ramp_kg=0 - старая цена прыжков и горок (новое: =5).
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/creatures/actor.ltx
+- M gamedata/config/gameplay/encyclopedia_tutorial.xml
+- M gamedata/config/misc/items.ltx
+- M gamedata/config/misc/vergas_items.ltx
+- M gamedata/config/text/rus/string_table_tutorial.xml
+- M gamedata/scripts/params/params.script
+- M gamedata/scripts/thirst.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/ActorCondition.cpp
+- M engine/ogsr_engine/xrGame/ActorCondition.h
+- M engine/ogsr_engine/xrGame/InventoryContainer.cpp
+- M engine/ogsr_engine/xrGame/InventoryContainer.h
+- M engine/ogsr_engine/xrGame/script_actor.cpp
+
+<!-- nlc-changelog-commit: b8e5585cc79f5056591f4b10c90e0c1cfa60f84e -->
+## 03.12.26 23:51 МСК - Watch and hand HUD fixes
+
+Commit: [b8e5585](https://github.com/jordan1227/improved_to_he/commit/b8e5585cc79f5056591f4b10c90e0c1cfa60f84e)
+
+### Description
+
+Add a three-way status display setting for hand pods and classic icons. Replace time-sensitive shader noise with a stable integer hash and coordinate interference bursts across watch components.
+
+Fixed sprinting with empty hands blocking the watch key and the belt gesture.
+Fixed the bleed pod on the hand staying visible after bleeding stopped.
+Replaced the "Display status icons" checkbox with a "Status display" button: hand pods (default), old icons + pods, or old icons only.
+
+Watch interference
+
+Fixed the watch display going heavily dim under EMP interference after several hours of play (the shader's random function lost precision over time). The same fix applies to the PDA screen glitches.
+Interference now comes in short bursts, with the watch readable between them. Stronger sources mean more frequent and heavier scrambling.
+Tear bands now line up across the whole watch face.
+Weak sources such as the upgraded Sparkler artifact are noticeable without darkening the display much; black frames only appear during strong surges.
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/config/ui/ui_mm_opt.xml
+- M gamedata/scripts/kotovod/game_options.script
+- M gamedata/scripts/sivol/sivol_watch_tip.script
+- M gamedata/scripts/ui/ui_mm_opt_gameplay.script
+- M gamedata/scripts/ui/ui_mm_opt_main.script
+- A gamedata/shaders/r3/he_hash.h
+- M gamedata/shaders/r3/he_watch_common.h
+- M gamedata/shaders/r3/model_blood_icon.ps
+- M gamedata/shaders/r3/model_compass_icon.ps
+- M gamedata/shaders/r3/model_health_icon.ps
+- M gamedata/shaders/r3/model_healthbar.ps
+- M gamedata/shaders/r3/model_power_icon.ps
+- M gamedata/shaders/r3/model_powerbar.ps
+- M gamedata/shaders/r3/model_satiety_icon.ps
+- M gamedata/shaders/r3/model_thirst_icon.ps
+- M gamedata/shaders/r3/model_watch_ui_backlight.ps
+- M gamedata/shaders/r3/model_watch_ui_backlight_emissive.ps
+- M gamedata/shaders/r3/models_pda_screen.ps
+- M gamedata/shaders/r3/models_watch_ui.ps
+
+<!-- nlc-changelog-commit: df86dd601b546da1a93bbc4b0270e65fb1e67297 -->
+## 03.12.26 23:00 МСК - Fix hand HUD gestures and status pods
+
+Commit: [df86dd6](https://github.com/jordan1227/improved_to_he/commit/df86dd601b546da1a93bbc4b0270e65fb1e67297)
+
+### Description
+
+Allow watch and belt gestures during cosmetic empty-hand sprint motion, reset cleared dose status to fine, and honor the HandStatusPods option when showing status pods.
+
+### Game files changed
+
+- M gamedata/scripts/allcore_hide.script
+- M gamedata/scripts/sivol/sivol_belt_gesture.script
+- M gamedata/scripts/sivol/sivol_hand_status.script
+
+<!-- nlc-changelog-commit: a899d6415535cb114537240f70053c1ae2cfb631 -->
+## 03.12.26 19:48 МСК - Fix artefact transfers and black-tip handling
+
+Commit: [a899d64](https://github.com/jordan1227/improved_to_he/commit/a899d6415535cb114537240f70053c1ae2cfb631)
+
+### Description
+
+Prevent items from disappearing when container storage or spawning fails. Track black tips across all affected containers and return or remove them on inventory close or container drop. Also keep artefact buttons and in-flight animations consistent when inventory entries change.
+
+### Game files changed
+
+- M gamedata/scripts/kotovod/dsh_drag_drop.script
+- M gamedata/scripts/kotovod/ui_arc_container_menu.script
+
+<!-- nlc-changelog-commit: 813a2ae9d0c09028e1c3cd0d2a27cc80e8b08a53 -->
+## 03.12.26 12:00 МСК - манифест
+
+Commit: [813a2ae](https://github.com/jordan1227/improved_to_he/commit/813a2ae9d0c09028e1c3cd0d2a27cc80e8b08a53)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 26569aa26786532beb76d8c075b80ac35ad225e9 -->
+## 03.12.26 11:58 МСК - Adjust item notification colors
+
+Commit: [26569aa](https://github.com/jordan1227/improved_to_he/commit/26569aa26786532beb76d8c075b80ac35ad225e9)
+
+### Description
+
+Use softer pink and orange colors for item gained and lost messages.
+
+### Game files changed
+
+- M gamedata/scripts/news/news_manager.script
+
+<!-- nlc-changelog-commit: 0183b42eb5b77959a45d6790cdab06770d7cd23a -->
+## 03.12.26 11:35 МСК - манифест
+
+Commit: [0183b42](https://github.com/jordan1227/improved_to_he/commit/0183b42eb5b77959a45d6790cdab06770d7cd23a)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 0d7e8fb4e2f7cfcaffe15c62bc3f69ff5e945482 -->
+## 03.12.26 11:30 МСК - Add Oksana's return-to-marsh route
+
+Commit: [0d7e8fb](https://github.com/jordan1227/improved_to_he/commit/0d7e8fb4e2f7cfcaffe15c62bc3f69ff5e945482)
+
+### Description
+
+Add companion and meeting states for Oksana's return to the Marsh, increase the departure distance for both routes, and use her current all.spawn object name in respawn and teleport logic.
+
+### Game files changed
+
+- M gamedata/config/scripts/marsh/marsh_oksana.ltx
+- M gamedata/scripts/kotovod.script
+
+<!-- nlc-changelog-commit: c69153fc1cf902176157ef4a3af61f169f67793a -->
+## 03.12.26 11:04 МСК - Манифест
+
+Commit: [c69153f](https://github.com/jordan1227/improved_to_he/commit/c69153fc1cf902176157ef4a3af61f169f67793a)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 9572164886664164e87e794300d3ee53bd10ef02 -->
+## 03.12.26 11:03 МСК - Add live HUD watch fitting and pod linking
+
+Commit: [9572164](https://github.com/jordan1227/improved_to_he/commit/9572164886664164e87e794300d3ee53bd10ef02)
+
+### Description
+
+Add engine support and a tuning script for fitting watch meshes to HUD hand models, with optional linked movement for forearm status pods. Update watch-fit defaults and record the engine build.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/misc/hand_status.ltx
+- A gamedata/config/misc/watch_fit.ltx
+- M gamedata/scripts/sivol/sivol_hand_status.script
+- A gamedata/scripts/sivol/sivol_watch_fit.script
+- M gamedata/scripts/watch_gate.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/Include/xrRender/Kinematics.h
+- M engine/ogsr_engine/Layers/xrRender/SkeletonCustom.cpp
+- M engine/ogsr_engine/Layers/xrRender/SkeletonCustom.h
+- M engine/ogsr_engine/Layers/xrRender/SkeletonX.cpp
+- M engine/ogsr_engine/Layers/xrRender/SkeletonX.h
+- M engine/ogsr_engine/xrGame/level_script.cpp
+
+<!-- nlc-changelog-commit: 258e313d08c968ecf3ad6d01081f258642236c28 -->
+## 03.12.26 10:44 МСК - Track corpse lifetimes and automate cleanup
+
+Commit: [258e313](https://github.com/jordan1227/improved_to_he/commit/258e313d08c968ecf3ad6d01081f258642236c28)
+
+### Description
+
+Add a persisted death-time ledger used by corpse decay, cleanup, and harvested-part aging. Adjust rot and skeleton timing, preserve carrion-held bodies, and add corpse census diagnostics and delayed base collection for found bodies.
+
+### Game files changed
+
+- M gamedata/scripts/amk/amk_offline_alife.script
+- M gamedata/scripts/kotovod/monster_parts.script
+- A gamedata/scripts/nlc_corpse_census.script
+- A gamedata/scripts/nlc_corpse_clock.script
+- M gamedata/scripts/nlc_corpse_decay.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- M gamedata/scripts/sak/sak_off_corpses.script
+- M gamedata/scripts/sivol/sivol_stealth_alert.script
+
+<!-- nlc-changelog-commit: e24546564638f919684fbf4800f74516220aeb9c -->
+## 03.12.26 10:21 МСК - Update sivol_fps_probe.script
+
+Commit: [e245465](https://github.com/jordan1227/improved_to_he/commit/e24546564638f919684fbf4800f74516220aeb9c)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/scripts/sivol/sivol_fps_probe.script
+
+<!-- nlc-changelog-commit: d93f466f3d98275a99775a0a20fe299683980ad8 -->
+## 03.12.26 09:45 МСК - Reduce food decay rates by 4%
+
+Commit: [d93f466](https://github.com/jordan1227/improved_to_he/commit/d93f466f3d98275a99775a0a20fe299683980ad8)
+
+### Description
+
+Apply a 0.96 multiplier to bread and sausage decay rates while leaving mutant-part rates unchanged.
+
+### Game files changed
+
+- M gamedata/scripts/kotovod/parts_decay.script
+
+<!-- nlc-changelog-commit: 54af066ffa83f0bdc2a453472e77b4a332f4d444 -->
+## 03.12.26 09:40 МСК - манифест
+
+Commit: [54af066](https://github.com/jordan1227/improved_to_he/commit/54af066ffa83f0bdc2a453472e77b4a332f4d444)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 9de6124e20c51b30235a060113d82d8bceccbfbb -->
+## 03.12.26 09:39 МСК - Disable passive empty-watch status
+
+Commit: [9de6124](https://github.com/jordan1227/improved_to_he/commit/9de6124e20c51b30235a060113d82d8bceccbfbb)
+
+### Description
+
+Set `passive_max_band` to 0 so an empty watch status appears only while the hand is raised.
+
+### Game files changed
+
+- M gamedata/config/misc/hand_status.ltx
+
+<!-- nlc-changelog-commit: 3bdbc07af343c2ac29ea0d1001cb651efd5dedbc -->
+## 03.12.26 09:38 МСК - Fix frame-rate-dependent gameplay timing
+
+Commit: [3bdbc07](https://github.com/jordan1227/improved_to_he/commit/3bdbc07af343c2ac29ea0d1001cb651efd5dedbc)
+
+### Description
+
+Correct belt-effect timing, pain updates, and game-time rebasing in the engine, then rebalance related configs and scripts. Also improve corpse-skeleton cleanup, preserve decay timing, and add an FPS/regen diagnostic probe.
+
+## Артефакты и FPS: пояс, цифры в подсказках, боль, порча частей, прицел (движок nlc-3.589.264, 03.12.26)
+
+В движке нашлась старая ошибка: артефакты на поясе и восстановление от костюмов срабатывали не полностью, и сколько именно доходило, зависело от FPS. Ошибка исправлена, а значения артефактов пересчитаны, чтобы при обычных 60-120 FPS баланс остался прежним. Заодно убраны ещё несколько мест, где игра зависела от FPS или теряла время. Нужен новый exe (nlc-3.589.264) и перезапуск игры; старые сохранения подходят.
+
+1. **Пояс больше не зависит от FPS.**
+   - Раньше до игрока доходила только часть эффекта: при FPS ниже 50 и во сне - половина, при 60 FPS - две трети, при 144 FPS - три четверти.
+   - Теперь эффект доходит полностью при любом FPS, во сне тоже.
+2. **Цифры артефактов стали меньше - это не ослабление.**
+   - Подсказки раньше обещали больше, чем давал пояс. Значения уменьшены на треть и округлены в пользу игрока: например, "Кусок мяса" +175% → +120%.
+   - При 60 FPS артефакты действуют так же, как раньше. При низком FPS и во сне - сильнее, при 144 FPS - примерно на 10% слабее.
+   - Затронуты восстановление здоровья, выносливости, пси-здоровья, сытости, вывод и излучение радиации, остановка крови - у всех артефактов (около 150 видов, включая динамические) и у "Уникального чёрного плаща" (кровь). Защиты, иммунитеты и вес не менялись.
+   - Неизвестные артефакты и радиоактивные артефакты со Свалки пересчитываются сами, в том числе уже лежащие в сохранениях, ровно один раз.
+   - Контейнеры держат те же артефакты, что и раньше: порог защиты пересчитан вместе с ними.
+3. **Боль от ран и переломов не зависит от FPS.**
+   - Боль от ран и переломов растёт по игровому времени, а боль от ходьбы со сломанной ногой - по пройденным метрам.
+   - Сон и перемотка времени больше не накручивают боль.
+4. **Порча частей мутантов и еды.**
+   - Раньше при каждой проверке терялся остаток часа, поэтому всё портилось примерно на 4% медленнее, чем задумано. Исправлено.
+   - В компенсацию части мутантов теперь портятся на 10% медленнее прежнего (с учётом исправления - примерно на 6% медленнее, чем было в игре). Скорость порчи еды не менялась, поэтому еда портится примерно на 4% быстрее, чем раньше.
+5. **Разряд артефактов при открытом меню.** Пока были открыты инвентарь, КПК или торговля, время разряда терялось, и артефакты садились меньше. Теперь это время засчитывается после закрытия окна.
+6. **Покачивание прицела** успокаивается одинаково при любом FPS. При высоком FPS прицел качается немного сильнее, чем раньше.
+7. **Мелочи.**
+   - Перемотка времени консольными командами больше не откатывает часы назад.
+   - В спавнере в разделе "Девайс" появились аккумуляторы для пояса (обычный и большой).
+
+## Что проверять
+
+- Артефакт с восстановлением выносливости, радиации или пси на поясе: команда ниже при ограничении 30 FPS и при 144 FPS даёт одинаковую скорость, и она совпадает с цифрой из конфига.
+- Подсказки артефактов, костюмов, неизвестных артефактов: цифры читаются, знаки и цвета верные.
+- Старое сохранение с неизвестными артефактами: после сохранения и загрузки цифры те же (не уменьшились второй раз).
+- Контейнеры: артефакты, которые раньше держались, держатся и сейчас, без радиации снаружи.
+- Сломанная нога: боль растёт при ходьбе одинаково при разном FPS; после сна боль не скачет вверх.
+- Части мутантов после перемотки времени: убыль кратна скорости из лога.
+- Инвентарь открыт пару минут: разряд артефактов после закрытия не скачет и не пропадает.
+- Покачивание прицела в прицеливании при 30 и 144 FPS: ощущается одинаково.
+- Консоль:
+  - fl sivol_fps_probe.run(20) - 20 секунд замера: скорость каждой характеристики за игровую секунду рядом с суммой из конфига, средний FPS. Сравнить с пустым поясом, чтобы вычесть естественное восстановление. Со здоровьем по частям тела лечение уходит во временное здоровье, поэтому смотреть выносливость, радиацию или пси;
+  - fl sivol_fps_probe.check() - отчёт: контейнеры, неизвестные и свалочные артефакты при себе, боль и переломы, части мутантов. Повторный вызов показывает изменения с прошлого;
+  - fl sivol_actor_crit.debug_injury("leg", 2) - тяжёлая травма ноги с переломом (без бега); fl sivol_actor_crit.debug_injury("leg", 0) - убрать;
+  - fl kotovod.ct(180) - перемотать 3 игровых часа.
+
+Со старым движком (до nlc-3.589.264) эти конфиги не запускать: пояс будет давать меньше половины цифры из подсказки.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/creatures/actor.ltx
+- M gamedata/config/creatures/monsters.ltx
+- M gamedata/config/misc/all_outfits_nlc.ltx
+- M gamedata/config/misc/artefacts.ltx
+- M gamedata/config/misc/artefacts_amk_mod.ltx
+- M gamedata/config/misc/artefacts_dynamic.ltx
+- M gamedata/config/misc/artefacts_mayatnik.ltx
+- M gamedata/config/misc/artefacts_unique.ltx
+- M gamedata/scripts/kotovod/arc_radiation.script
+- M gamedata/scripts/kotovod/art_collections.script
+- M gamedata/scripts/kotovod/dsh_drag_drop.script
+- M gamedata/scripts/kotovod/garbage_arts.script
+- M gamedata/scripts/kotovod/parts_decay.script
+- M gamedata/scripts/kotovod/spawner.script
+- M gamedata/scripts/kotovod/trade_arts_news.script
+- M gamedata/scripts/kotovod/ui_arc_container_menu.script
+- M gamedata/scripts/nlc_corpse_decay.script
+- M gamedata/scripts/params/wpn_params.script
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/sak/sak_off_corpses.script
+- M gamedata/scripts/sivol/sivol_bleed_fx.script
+- A gamedata/scripts/sivol/sivol_fps_probe.script
+- M gamedata/scripts/sivol/sivol_psy_vision.script
+- M gamedata/scripts/sivol/sivol_spirit_regen.script
+- M gamedata/scripts/sivol/sivol_unknown_arts.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrGame/Actor.cpp
+- M engine/ogsr_engine/xrGame/Actor.h
+- M engine/ogsr_engine/xrGame/Actor_Network.cpp
+- M engine/ogsr_engine/xrGame/EntityCondition.cpp
+- M engine/ogsr_engine/xrGame/PHSkeleton.cpp
+- M engine/ogsr_engine/xrGame/alife_time_manager_inline.h
+- M engine/ogsr_engine/xrGame/nlc_body_health.cpp
+- M engine/ogsr_engine/xrGame/nlc_body_health.h
+
+<!-- nlc-changelog-commit: a158c8f9f0974429489fe9bf38a2640b6d75b42b -->
+## 03.12.26 04:29 МСК - Add animation view lock and harvest tuning
+
+Commit: [a158c8f](https://github.com/jordan1227/improved_to_he/commit/a158c8f9f0974429489fe9bf38a2640b6d75b42b)
+
+### Description
+
+Add profile-based camera and HUD anchoring for harvesting and match animations, with transient HUD FOV and focus DOF controls. Tune harvest timing, aim, and sound; safely handle corpse visuals missing humanoid bones. Update the engine to nlc-3.589.263.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- A gamedata/config/misc/view_lock.ltx
+- M gamedata/config/prefetch/prefetch_globals.ltx
+- M gamedata/config/system.ltx
+- M gamedata/scripts/hud_animation_owner.script
+- M gamedata/scripts/kotovod/monster_parts.script
+- M gamedata/scripts/sivol/sivol_loot_anim.script
+- M gamedata/scripts/sivol/sivol_match_ignition.script
+- M gamedata/scripts/sivol/sivol_visible_body.script
+- M gamedata/scripts/watcher_act.script
+- M gamedata/scripts/xr/xr_kamp.script
+- A gamedata/shaders/r3/ogsr_dof.ps
+- M gamedata/shaders/r3/ogsr_dof.s
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/Layers/xrRender/rendertarget_phase_dof.cpp
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/ActorCameras.cpp
+- M engine/ogsr_engine/xrGame/ActorEffector.cpp
+- M engine/ogsr_engine/xrGame/ActorInput.cpp
+- M engine/ogsr_engine/xrGame/Actor_Network.cpp
+- M engine/ogsr_engine/xrGame/Level_input.cpp
+- M engine/ogsr_engine/xrGame/level_script.cpp
+- A engine/ogsr_engine/xrGame/nlc_view_lock.cpp
+- A engine/ogsr_engine/xrGame/nlc_view_lock.h
+- M engine/ogsr_engine/xrGame/script_game_object.cpp
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj.filters
+
+<!-- nlc-changelog-commit: 2061eff7b1e4125cc23b0d52c5c076a0bbfde496 -->
+## 03.12.26 02:30 МСК - Refine body-health healing and settings UI
+
+Commit: [2061eff](https://github.com/jordan1227/improved_to_he/commit/2061eff7b1e4125cc23b0d52c5c076a0bbfde496)
+
+### Description
+
+Prevent healing from increasing player bleeding, let bandages share unused strength across other body parts, and clarify bleeding effects in item descriptions. Align PDA tutorials and settings with enabled health systems, and update related defaults and localized text.
+
+## Кровотечение и бинты: подсказки в цифрах часов, настройки ранений, статьи Обучения (движок - следующая сборка после nlc-3.589.262, 03.12.26)
+
+Подсказки о кровотечении переведены в те же цифры, что на часах, бинт и аптечки получили два новых правила, настройки ранений собраны в один раздел, а статьи Обучения и подсказка у скелета показывают только то, что относится к включённым настройкам. Нужен новый exe и перезапуск игры; старые сохранения подходят.
+
+1. **Лечение не усиливает кровь.** Полоса кровотечения - это среднее по ранам, поэтому она могла вырасти после бинта: мелкие раны закрылись, крупные остались. Теперь бинт, аптечка и артефакт поднять её не могут. Новые попадания усиливают кровь, как и раньше; медленное естественное затягивание ран это правило не затрагивает.
+2. **Излишек бинта (включено "Здоровье по частям тела").**
+   - Перевязанная часть тела закрывается полностью, как раньше.
+   - Если силы бинта осталось, половина излишка уходит на другие кровоточащие части, начиная с самой тяжёлой.
+   - Излишек передаётся, только если перевязанная часть сама кровоточила.
+3. **Бинт без здоровья по частям тела.** Кровь унимает так же, как раньше, и снова даёт немного здоровья (2%).
+4. **Подсказки предметов в цифрах часов** (сколько процентов здоровья уходит в минуту):
+   - бинт без частей тела: "Кровотечение: до -10.5" и строка здоровья +2%;
+   - бинт с частями тела: "Кровотечение: часть тела" и "Излишек бинта: другим 50%";
+   - аптечки: до -1.5 (обычная), до -3 (армейская), до -4.5 (научная);
+   - артефакты и костюмы: вместо процентов "-N/мин" (кровь слабеет) или "+N/мин" (усиливается). У артефактов есть пояснение, у костюмов - сравнение с надетым.
+5. **Описания бинта и аптечек** переписаны под обе настройки. Про травмы и шины аптечки говорят теперь только строками подсказки, по вашим настройкам.
+6. **Значок раны на экране** краснеет раньше: полностью красный примерно при 15 на часах.
+7. **Настройки: новый раздел "Ранения и здоровье".**
+   - "Здоровье по частям тела" (было "Скелет и части тела").
+   - "Травмы от попаданий" (было "Дополнительные эффекты попаданий").
+   - Эффект адреналина стоит под ними с отступом и неактивен, если травмы выключены.
+   - Любая из двух систем добавляет скелет в инвентарь.
+   - Вкладка "Игра" переупорядочена: "Ранения и здоровье", затем "Правила игры" (штрафы при стрельбе, расширенный A-Life, короткий сюжет, пропажа артефактов), "Управление", "Камера и эффекты".
+   - "Иконка ГГ по костюму" переехала в панель "Интерфейс".
+   - "Штрафы при стрельбе" теперь по умолчанию выключены. Это касается новых установок: у кого уже есть game.options, настройка остаётся прежней.
+8. **КПК, Обучение.** Статьи о ранах, травмах, временном здоровье, боли и адреналине подстраиваются под настройки, а статьи о выключенном пропадают. После смены настройки изменившаяся статья снова отмечается новой.
+   - Статья о ранах написана заново.
+   - Исправлено: временное здоровье само не закрепляется. Это делают аптечка, сон или артефакт с восстановлением здоровья, когда всё тело уже заполнено.
+9. **Подсказка на фигуре рядом со скелетом** тоже показывает только правила включённых настроек.
+10. **Исправлено: предметы действовали дважды** из полного рюкзака и при еде с надетым противогазом.
+   - Двоились лечение, сытость, вывод радиации и алкоголь. Теперь эффект один, как при обычном использовании, и приходит по ходу анимации.
+   - Ошибка была с июля, поэтому лекарства из полного рюкзака и еда в противогазе станут заметно слабее прежнего.
+
+## Что проверять
+
+- Обе настройки включены, кровоточат несколько частей: перевязать слабо кровоточащую - она закрывается, другие слабеют, цифра на часах не растёт.
+- Обе настройки выключены, одна большая рана и несколько мелких: бинт и аптечка не поднимают кровотечение, бинт добавляет 2% здоровья.
+- Артефакт на поясе с эффектом на кровотечение: цифра на часах не скачет вверх без новых ран.
+- Подсказки бинта, трёх аптечек, артефакта и костюма в обоих режимах: цифры читаются и помещаются в окно.
+- Раздел настроек: выключить травмы - строка адреналина сереет, включить - возвращается.
+- Вкладка "Игра" и панель "Интерфейс": все настройки на месте, значения сохраняются после "Применить" и повторного входа, "По умолчанию" работает, подсказки при наведении верные, список "Раскачка оружия" раскрывается целиком.
+- Обучение в КПК во всех четырёх сочетаниях двух настроек: нет двойных статей, нет лишних, нет вылетов.
+- Подсказка на фигуре у скелета в каждом сочетании.
+- Использование бинтов и аптечек из инвентаря и быстрыми клавишами: без вылетов.
+- Бинт и аптечка из полного рюкзака, еда и водка с надетым противогазом: эффект один, приходит во время анимации, предмет расходуется.
+- Быстрое сохранение посреди такой анимации и загрузка: эффект не пропадает и не двоится.
+
+- Консоль: fl sak.create_items("bandage", 5) - бинты; то же с "medkit", "medkit_army", "medkit_scientic", "bread";
+- fl sivol_actor_crit.debug_injury("arm", 2) - тяжёлая травма руки;
+- fl kotovod.give_info("encyclopedy_tutorial_wound") - статья о ранах;
+- fl sivol_body_text.unlock_article("injury") - статья о травмах; то же с "temp_health", "pain", "adrenaline".
+
+На старом exe игра не падает, но кровь лечится по-старому (без обоих новых правил), хотя подсказки уже обещают новое.
+
+### Game files changed
+
+- M gamedata/config/gameplay/encyclopedia_tutorial.xml
+- M gamedata/config/gameplay/info_known_objects.xml
+- M gamedata/config/misc/items.ltx
+- M gamedata/config/text/eng/st_body_health.xml
+- M gamedata/config/text/eng/string_table_enc_equipment.xml
+- M gamedata/config/text/eng/string_table_tutorial.xml
+- M gamedata/config/text/eng/ui_st_inventory.xml
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/rus/st_body_health.xml
+- M gamedata/config/text/rus/string_table_enc_equipment.xml
+- M gamedata/config/text/rus/string_table_tutorial.xml
+- M gamedata/config/text/rus/ui_st_inventory.xml
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/config/ui/ui_mm_opt.xml
+- M gamedata/scripts/allcore_hide.script
+- M gamedata/scripts/dsh_hud_icons.script
+- M gamedata/scripts/he_body_health.script
+- M gamedata/scripts/kotovod/game_options.script
+- M gamedata/scripts/sivol/sivol_bleed_fx.script
+- M gamedata/scripts/sivol/sivol_body_text.script
+- M gamedata/scripts/ui/ui_inv_descr.script
+- M gamedata/scripts/ui/ui_mm_opt_gameplay.script
+- M gamedata/scripts/ui/ui_mm_opt_main.script
+
+### Other repository files changed
+
+- M engine/ogsr_engine/xrGame/ActorCondition.h
+- M engine/ogsr_engine/xrGame/EntityCondition.cpp
+- M engine/ogsr_engine/xrGame/EntityCondition.h
+- M engine/ogsr_engine/xrGame/nlc_body_health.cpp
+- M engine/ogsr_engine/xrGame/nlc_body_health.h
+
+<!-- nlc-changelog-commit: df357480bd2296818635b8d875aa1586016abe4b -->
+## 02.12.26 22:26 МСК - манифест
+
+Commit: [df35748](https://github.com/jordan1227/improved_to_he/commit/df357480bd2296818635b8d875aa1586016abe4b)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 1927ed99a761c8e647dc84eb3250fb2175710706 -->
+## 02.12.26 22:24 МСК - Expand Bes's Garbage raid quest
+
+Commit: [1927ed9](https://github.com/jordan1227/improved_to_he/commit/1927ed99a761c8e647dc84eb3250fb2175710706)
+
+### Description
+
+Add a seeded raid schedule, bandit note and forewarning dialogue, and Filka Lapot as a temporary ally. Rework raid spawns, combat, victory checks, and scene-specific rout behavior.
+
+## Свалка: налёт бандитов на Беса - время налёта, записка, Филька Лапоть, бой и победа (скрипты и конфиги, 01-02.12.26)
+
+Переработан квест Беса на кладбище техники: бандиты теперь действительно идут в атаку, победа засчитывается честно, у налёта появилось своё время, записка с часом налёта, подсказка в ПДА и необязательный помощник - Филька Лапоть. Движок не менялся, новый exe не нужен. Скрипты и конфиги, старые сохранения подходят (на загрузке группы один раз перераспределяют работы).
+
+1. **Бандиты идут в атаку.** Раньше у 13 бандитов было 8 мест в налёте: пятеро стояли без дела у лагеря, а остальные могли застрять у края кладбища. Теперь у каждого налётчика есть место: обе группы идут к кладбищу, а в бою прочёсывают его по кругу и выходят на Беса.
+2. **Охрана лагеря.** Пятеро бандитов (gar_bandit_agr_1-5) остаются сторожить свой лагерь на западе и в налёт не идут. В счёт победы они не входят.
+3. **Честная победа.** Бес говорит "мы их сделали", когда на ногах осталось трое налётчиков или меньше (тяжелораненые не считаются, охрана лагеря тоже). Раньше победа приходила, пока большая часть банды была жива, а иногда не приходила вовсе: например, если главаря убили до начала налёта. Уцелевшие налётчики после поражения уходят к себе в лагерь, их можно догнать.
+4. **Бой начинается от любого выстрела.** Ранили или убили налётчика вы, Бес или кто угодно - вся банда вступает в бой. Раньше считались только ваши выстрелы, и банда шла дальше, пока сталкеры по ней стреляли.
+5. **Паника.** Бандит, у которого сдали нервы, кричит, отбегает на 20-30 м, пару секунд держит оборону и возвращается в бой. Одновременно бегут не больше двоих. Паническим криком теперь кричат все отступающие NPC, не только в этом налёте.
+6. **Время налёта.** Налёт начинается в случайное время: 21:10-21:30 или 22:10-22:30 (своё для каждого прохождения, перезагрузка его не меняет).
+   - За час до налёта Бес начинает вечерний разговор: просит помочь лично, здесь же можно поторговаться.
+   - За 30 минут Бес пишет в ПДА, что скоро начнётся (нужен свой рабочий ПДА в слоте).
+   - За 8 минут появляются бандиты, люди Беса занимают позиции.
+7. **Записка бандита.** При первом визите на Свалку в ящике бандитского лагеря лежит записка (с ошибками - писал бандит) с часом налёта: "К девяти" или "к десяти". Её можно отдать Бесу: он заранее занимает позиции и в налёте получает меньше урона. Записка отдаётся до начала налёта, в разговоре, пока она у вас в рюкзаке. После этого Бес в вечернем разговоре сам называет час из записки.
+8. **Бес крепче.** Раньше Бес был почти неуязвим. Теперь в налёте он получает заметный урон от бандитов (меньше, если отдали записку), но обычный налёт переживает.
+9. **Награда не пропадает.** Раньше, если не поговорить с Бесом минуты четыре после победы, награда (артефакт и армейские аптечки) терялась. Теперь она ждёт разговора.
+10. **Зоны начала боя.** Если в момент начала налёта стоять у бандитского лагеря или на пути банды, бой больше не начинается мгновенно: зоны срабатывают через 90 секунд. Вход в лагерь после отказа Бесу больше не засчитывает вам помощь.
+11. **Дизель и торг.** Если вы торговались с Бесом за награду, Дизель в Баре скажет, что слышал, что вы помогали Бесу за хабар, и подарка не даст. Раньше его благодарность за Беса показывалась примерно в половине разговоров случайно - исправлено.
+12. **Филька Лапоть.** Вылеченного Лаптя можно попросить помочь Бесу - на Свалке (после расспросов про ружьё Ореха) или в Тёмной долине. Он соглашается, потому что обязан вам жизнью.
+    - Через 2 игровые минуты после разговора (в последний час перед налётом - сразу) он идёт к Бесу и садится у костра. Может не дойти: дорога опасная.
+    - Пока он помогает Бесу, урон от NPC по нему снижен (ваш - полный).
+    - Бес знает о нём, если вы ему сказали. После налёта (или гибели Беса) Лапоть возвращается в Тёмную долину.
+13. **Новые реплики.**
+    - Лапоть у костра до налёта: делится слухами о прошлом Беса.
+    - Лапоть после победы на Свалке, и позже в Тёмной долине, если не говорили на Свалке.
+    - Лапоть, если Бес погиб.
+    - Бес, если Лапоть погиб: в бою или не дожив до драки.
+
+## Что проверять
+
+- Обычный налёт с вашей помощью: бандиты заходят на кладбище, победа приходит только когда налётчиков почти не осталось; охрана лагеря на западе может остаться живой.
+- Убить главаря до начала налёта: победа всё равно приходит.
+- Время: вечерний разговор с Бесом за час до налёта, сообщение в ПДА за полчаса, час в записке совпадает с налётом.
+- Отдать записку Бесу, потом поговорить с ним вечером: он называет тот же час.
+- Не говорить с Бесом после победы несколько минут, потом поговорить: награда на месте.
+- Лапоть: согласие на Свалке и в Тёмной долине, приход к костру, реплики до и после налёта, его гибель (реплика Беса после боя).
+- Торг с Бесом, потом Дизель в Баре.
+- Любые вылеты в разговорах с Бесом и Лаптем.
+
+- Консоль: fl sivol_gar_hellcar.dump() - состояние квеста, обеих групп и Лаптя в лог;
+- fl sivol_gar_hellcar.skip_to(65) - перемотать время за 65 минут до налёта (подходит любое число минут);
+- fl sivol_gar_hellcar.tip_now() - сразу прислать сообщение Беса в ПДА;
+- fl sivol_gar_hellcar.raid_now() - начать налёт сейчас (нужно взятое задание Беса);
+- fl misc.spawn_to("device_pda", db.actor) - свой ПДА, если нет (положить в слот).
+
+Строки в логе с [hellcar] - это нормально, по ним видно ход налёта.
+
+### Game files changed
+
+- M gamedata/config/gameplay/character_desc_nlc30_spawn.xml
+- M gamedata/config/gameplay/info_sak_way.xml
+- M gamedata/config/gameplay/sak_dalogs_agr_dv.xml
+- M gamedata/config/gameplay/sak_dalogs_bar_yan.xml
+- M gamedata/config/gameplay/sak_dalogs_esc_gar.xml
+- M gamedata/config/misc/gulag_garbage.ltx
+- A gamedata/config/misc/he_rout_scenes.ltx
+- M gamedata/config/misc/sak_quest_items.ltx
+- M gamedata/config/scripts/gar/gar_actor_scenu_sorval.ltx
+- M gamedata/config/scripts/gar/gar_bandits_fire.ltx
+- M gamedata/config/scripts/gar/gar_bandits_fire_2.ltx
+- M gamedata/config/scripts/gar/gar_hellcar_zone.ltx
+- M gamedata/config/scripts/gar/gar_sak_ataka_bandit.ltx
+- M gamedata/config/text/eng/sak_strings_six.xml
+- M gamedata/config/text/rus/sak_strings_six.xml
+- M gamedata/config/waypoints.ltx
+- M gamedata/scripts/gulag/gulag_garbage.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- M gamedata/scripts/olr/olr_smart_tuning.script
+- M gamedata/scripts/sak/sak.script
+- A gamedata/scripts/sivol/sivol_gar_hellcar.script
+- M gamedata/scripts/sivol/sivol_rout.script
+- M gamedata/scripts/xr/xr_conditions.script
+
+<!-- nlc-changelog-commit: a780b1d35d3b55ae9ff02c65443b043e6a2f86f6 -->
+## 02.12.26 11:36 МСК - Separate item respawn timing from NPCs
+
+Commit: [a780b1d](https://github.com/jordan1227/improved_to_he/commit/a780b1d35d3b55ae9ff02c65443b043e6a2f86f6)
+
+### Description
+
+Add difficulty-specific item respawn intervals and apply them to item respawners independently of human respawn settings. Add a report of item respawner limits and time until the next attempt.
+
+### Game files changed
+
+- M gamedata/config/misc/olr_alife.ltx
+- M gamedata/scripts/se/se_respawn.script
+
+<!-- nlc-changelog-commit: 445c3a698b7f9a52ebeab65e1f66893a25f1e97e -->
+## 02.12.26 10:16 МСК - манифест
+
+Commit: [445c3a6](https://github.com/jordan1227/improved_to_he/commit/445c3a698b7f9a52ebeab65e1f66893a25f1e97e)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 67763b8de4a8bb90684f89dbc4a4c7e537a873ee -->
+## 02.12.26 09:14 МСК - Add wrist status HUD and empty-hand checks
+
+Commit: [67763b8](https://github.com/jordan1227/improved_to_he/commit/67763b8de4a8bb90684f89dbc4a4c7e537a873ee)
+
+### Description
+
+Add engine HUD anchors and configurable hand-status pods, integrate status readings and power states with the watch display, and support raising the bare hand to check status. Extend empty-hand HUD animations and inertia; update the engine build to nlc-3.589.260.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- A gamedata/anims/sivol_hud/hand_below_x.anm
+- A gamedata/anims/sivol_hud/hand_below_y.anm
+- A gamedata/anims/sivol_hud/hand_below_z.anm
+- M gamedata/config/gameplay/info_portions_nlc30.xml
+- A gamedata/config/misc/hand_status.ltx
+- M gamedata/config/misc/he_watch_hud.ltx
+- M gamedata/config/system.ltx
+- M gamedata/config/text/eng/he_watch.xml
+- M gamedata/config/text/rus/he_watch.xml
+- A gamedata/config/ui/ui_hand_status.xml
+- M gamedata/scripts/allcore_hide.script
+- M gamedata/scripts/binders/bind_stalker.script
+- M gamedata/scripts/he_watch_display.script
+- M gamedata/scripts/he_watch_status.script
+- M gamedata/scripts/he_watch_ui.script
+- M gamedata/scripts/ogsr_shaders_control.script
+- M gamedata/scripts/sivol/sivol_belt_gesture.script
+- M gamedata/scripts/sivol/sivol_bleed_fx.script
+- A gamedata/scripts/sivol/sivol_hand_status.script
+- A gamedata/scripts/sivol/sivol_watch_tip.script
+- M gamedata/scripts/ui/ui_mm_opt_main.script
+- M gamedata/shaders/r3/he_watch_common.h
+- A gamedata/shaders/r3/hud_hand_status.ps
+- A gamedata/shaders/r3/hud_hand_status.s
+- A gamedata/shaders/r3/hud_hand_status.vs
+- A gamedata/shaders/r3/hud_hand_status_nz.s
+- M gamedata/shaders/r3/model_blood_icon.ps
+- M gamedata/shaders/r3/model_health_icon.ps
+- M gamedata/shaders/r3/model_satiety_icon.ps
+- M gamedata/shaders/r3/model_thirst_icon.ps
+- M gamedata/shaders/r3/models_watch_ui.ps
+- A gamedata/textures/ui/ui_hand_status.dds
+
+### Other repository files changed
+
+- M .gitignore
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/HudItem.cpp
+- M engine/ogsr_engine/xrGame/HudItem.h
+- M engine/ogsr_engine/xrGame/level_script.cpp
+- M engine/ogsr_engine/xrGame/nlc_gunplay.cpp
+- M engine/ogsr_engine/xrGame/nlc_gunplay.h
+- A engine/ogsr_engine/xrGame/nlc_hud_anchors.cpp
+- A engine/ogsr_engine/xrGame/nlc_hud_anchors.h
+- M engine/ogsr_engine/xrGame/player_hud.cpp
+- M engine/ogsr_engine/xrGame/player_hud.h
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj.filters
+- M engine/ogsr_engine/xr_3da/CustomHUD.cpp
+
+<!-- nlc-changelog-commit: 34eda3a67040a6da48cc346126e3f8425c9404cc -->
+## 01.12.26 22:43 МСК - Adjust creature inventory drop chances
+
+Commit: [34eda3a](https://github.com/jordan1227/improved_to_he/commit/34eda3a67040a6da48cc346126e3f8425c9404cc)
+
+### Description
+
+Set normal snork and tushkano drop chances to 0.24, raise strong variants to 0.30, and remove the duplicate pseudodog strong roll.
+
+### Game files changed
+
+- M gamedata/config/creatures/m_pseudodog.ltx
+- M gamedata/config/creatures/m_snork.ltx
+- M gamedata/config/creatures/m_tushkano.ltx
+
+<!-- nlc-changelog-commit: 1af3a736225db9fa7d559695ca9db571c95a60b2 -->
+## 01.12.26 19:02 МСК - Track found stashes in PDA notes
+
+Commit: [1af3a73](https://github.com/jordan1227/improved_to_he/commit/1af3a736225db9fa7d559695ca9db571c95a60b2)
+
+### Description
+
+Mark logged stashes as found when the first item is taken, show found stashes after unfound ones, and add localized found labels. Backfill existing logs with found status where the treasure manager reports the stash inactive.
+
+### Game files changed
+
+- M gamedata/config/text/eng/st_pda_he.xml
+- M gamedata/config/text/rus/st_pda_he.xml
+- M gamedata/scripts/he_pda_stash_log.script
+- M gamedata/scripts/treasure_manager.script
+
+<!-- nlc-changelog-commit: e3dd3405f47afc1890e161ac0cf2893093349729 -->
+## 01.12.26 18:39 МСК - манифест
+
+Commit: [e3dd340](https://github.com/jordan1227/improved_to_he/commit/e3dd3405f47afc1890e161ac0cf2893093349729)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 1d4f19e454b6ae60bd52fc98c613c3365e6aa685 -->
+## 01.12.26 18:38 МСК - манифест
+
+Commit: [1d4f19e](https://github.com/jordan1227/improved_to_he/commit/1d4f19e454b6ae60bd52fc98c613c3365e6aa685)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: ba676c9caea1d77a1bef0f2e0896fa69795163fb -->
+## 01.12.26 18:37 МСК - Add trader schedules to the journal
+
+Commit: [ba676c9](https://github.com/jordan1227/improved_to_he/commit/ba676c9caea1d77a1bef0f2e0896fa69795163fb)
+
+### Description
+
+Add schedule articles for six traders, unlocked through existing barter flags and synchronized on load for older saves. Include English and Russian schedule text.
+
+### Game files changed
+
+- M gamedata/config/gameplay/dialogs_agroprom.xml
+- M gamedata/config/gameplay/dialogs_bar.xml
+- M gamedata/config/gameplay/dialogs_escape.xml
+- M gamedata/config/gameplay/dialogs_trading.xml
+- A gamedata/config/gameplay/encyclopedia_schedule.xml
+- M gamedata/config/gameplay/info_portions_nlc30.xml
+- M gamedata/config/gameplay/sak_dalogs_bar_yan.xml
+- M gamedata/config/gameplay/sak_dalogs_lim_atp.xml
+- M gamedata/config/gameplay/storyline_info_to_diary.xml
+- M gamedata/config/text/eng/sak_strings_trade.xml
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/sak_strings_trade.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+- M gamedata/scripts/gulag/gulag_bar.script
+- M gamedata/scripts/gulag/gulag_escape.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/sak/sak_dialog.script
+- A gamedata/scripts/sivol/sivol_trader_schedule.script
+- M gamedata/scripts/xr/xr_conditions.script
+
+<!-- nlc-changelog-commit: 15e6cdabfc551da0fc42907f913c7e8245d1c258 -->
+## 01.12.26 18:13 МСК - Block wheel switching during HUD gestures
+
+Commit: [15e6cda](https://github.com/jordan1227/improved_to_he/commit/15e6cdabfc551da0fc42907f913c7e8245d1c258)
+
+### Description
+
+Prevent slot and fire-mode wheel actions while movement-only HUD input is blocked or the watch key is held. Bump engine metadata and binary to nlc-3.589.257.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/ActorInput.cpp
+
+<!-- nlc-changelog-commit: 930c865bedb3ba032811d58ee6373ee3854cc442 -->
+## 01.12.26 18:10 МСК - Validate creature types for saved IDs
+
+Commit: [930c865](https://github.com/jordan1227/improved_to_he/commit/930c865bedb3ba032811d58ee6373ee3854cc442)
+
+### Description
+
+Prevent reused object IDs from being treated as monsters or stalkers when reporting alpha marks and processing departed or pending stalkers.
+
+### Game files changed
+
+- M gamedata/scripts/olr/olr_alpha.script
+- M gamedata/scripts/olr/olr_online_depart.script
+
+<!-- nlc-changelog-commit: 09663fa2b017f7e6237c17ecfbe38e4ec8cacb9b -->
+## 01.12.26 18:04 МСК - Rebalance cat bleeding and torso damage
+
+Commit: [09663fa](https://github.com/jordan1227/improved_to_he/commit/09663fa2b017f7e6237c17ecfbe38e4ec8cacb9b)
+
+### Description
+
+Increase torso hit and wound scales, preserve pellet-sized wounds, and tune bleeding by rank. Give weak cats a slightly lower bullet immunity while normal and strong cats bleed progressively less.
+
+### Game files changed
+
+- M gamedata/config/creatures/m_cat.ltx
+
+<!-- nlc-changelog-commit: 678d64e4b282bcd57cf8555e2405c10aaa8ce268 -->
+## 01.12.26 18:04 МСК - Expand stealth hearing and shot reactions
+
+Commit: [678d64e](https://github.com/jordan1227/improved_to_he/commit/678d64e4b282bcd57cf8555e2405c10aaa8ce268)
+
+### Description
+
+Add configurable footstep and weapon-noise hearing, distant-shot and near-miss reactions, and combat toward guessed shooter positions. Fix AI sound positioning and impulse handling, tune creature hearing, and update the engine to nlc-3.589.256.
+
+## Стелс: слух - шаги по походке, перезарядка, слух мутантов, дальние выстрелы, грунт, реакция на выстрелы (движок nlc-3.589.256, 01.12.26)
+
+NPC и мутанты теперь слышат игрока по-разному в зависимости от походки, громкость перезарядки выровнена, у части мутантов стал острее слух, а громкий выстрел слышен далеко - но выдаёт район, а не точное место. Нужен новый exe (nlc-3.589.256) и перезапуск игры.
+
+1. **Шаги по походке**
+   - Раньше бег и спринт были слышны одинаково (около 14 м), а тихие шаги обрезались движком на 2-5 м для всех, даже для снорков.
+   - Теперь (открытая местность, обычный грунт): гусиный шаг - сталкер слышит около 2 м, медленный шаг - около 7 м, бег - около 18 м, спринт - около 27 м, приземление после прыжка - около 20 м.
+   - Шаги по-прежнему только настораживают сталкеров (проверить, посмотреть), но см. пункт 2.
+   - Перегруз делает шаги громче: с 60 % веса и до x1.25 при полном весе (тело на руках тоже считается).
+2. **Долгий шум рядом - драка**
+   - Сталкер копит услышанный шум шагов. Несколько секунд бега или спринта рядом (до 15 м) - и он начинает бой. Спринт в 8 м - примерно 1.5 с, спринт в 15 м - около 3.5 с, бег в 5 м - около 3 с. Шаг и гусиный шаг боя не вызывают.
+   - Уже насторожившемуся сталкеру или лагерю на тревоге хватает меньше.
+3. **Слух мутантов**
+   - Мутанты с хорошим слухом теперь реально слышат тихие шаги дальше: снорк слышит гусиный шаг примерно с 8 м, слепая собака с 7 м, обычный мутант с 4 м, псевдогигант не слышит вовсе.
+   - Острее слух у слепых собак, кабанов, крыс и тушканов. Тушкан слышит шаг примерно с 10 м, бег с 19 м, выстрел до 30 м (раньше только до 20 м).
+4. **Перезарядка и звуки оружия**
+   - Раньше дальность "для ИИ" у звуков оружия была случайной: перезарядка МР-133 слышалась на 20 м (каждый патрон), у других стволов на 2 м.
+   - Теперь по классу: достать/убрать оружие 2 м, щелчок пустого магазина 3 м, магазин пистолета 4 м, магазин автомата 6 м, пулемёт 8 м, патрон в дробовик 4 м, цевьё/затвор дробовика 8 м.
+   - Громкие выстрелы тоже выровнены по классу: пистолеты 40 м, 5.45/5.56 55 м, 7.62x39 и дробовики 60 м, винтовочный патрон 70 м. Бой начинается примерно на 2/3 этого расстояния (АК - около 35 м).
+5. **Дальние выстрелы**
+   - Громкий выстрел (без глушителя) слышат враги дальше: пистолет до 80 м, 5.45 до 110 м, 7.62x39 и дробовик до 120 м, винтовка до 150 м.
+   - Они не знают точного места: ближние идут проверить район (до 60 м в вашу сторону), дальние сначала смотрят, со второй очереди идут проверять. Третья очередь - лагерь на тревоге.
+   - Длинная стрельба рядом (5 выстрелов за 10 с в пределах 60 м) выдаёт вас - бой.
+   - Мутанты в этом кольце (в пределах своего слуха) идут к примерному месту выстрела.
+   - В подземельях и через этажи (разница высоты больше 6 м) кольцо не работает.
+6. **Квестовые NPC**
+   - Именные квестовые NPC на реакции стелса только смотрят и пригибаются, не уходят с места. Обычные солдаты баз (например, НИИ Агропрома) по-прежнему идут проверять звуки, но не дальше 40 м.
+7. **Грунт под ногами**
+   - Дальность шагов зависит от поверхности: трава и кусты x0.75 (бег около 13 м), земля, грязь, песок x0.8, асфальт, бетон, кирпич x1, плитка x1.05, дерево x1.1, гравий x1.2, металл, стекло x1.3, вода x1.25 (бег около 23 м).
+   - Так же меняется дальность падения брошенного болта.
+8. **Исправления**
+   - Попадание пули в землю или стену больше не слышно ИИ как выстрел. Раньше часть звуков попаданий (по траве, земле и т.п.) считалась выстрелом: NPC рядом с местом попадания сразу "знал", откуда стреляли.
+   - Бросок болта или гранаты больше не считается выстрелом (слышен на 6-8 м, разрыв гранаты - как раньше).
+   - Свободная камера (demo_record): звуки игрока больше не слышны ИИ в точке камеры.
+   - Видимое тело (ноги) больше не издаёт своих шагов для ИИ.
+   - Звуки ножа, бинокля, детектора, КПК, фонарика: от 2 до 4 м.
+
+9. **Реакция на выстрелы**
+   - Первое, что делает сталкер на любой выстрел (дальний, близкий, пролетевшую пулю, рикошет), - берёт оружие наизготовку. Расхлябанные (новички-бандиты, ленивые) - позже и с опущенным стволом.
+   - Близкий выстрел (не видел стрелка): пригнуться, обернуться или уйти в укрытие (по характеру), позвать своих, весь лагерь на тревоге. Потом проверка района с оружием наготове, дольше обычного, и минута настороже на месте.
+   - Пуля пролетела рядом (до 3 м) или рикошет до 8 м: бой сразу, но в сторону, откуда он думает, что стреляли (с ошибкой). Пока не увидит вас - воюет с этой точкой.
+   - Рикошет в 8-20 м или промах издалека (снайпер дальше 60 м): как близкий выстрел; второй такой в течение 10 с - бой.
+   - С глушителем: первая пуля мимо или рикошет рядом - только тревога и поиск (откуда стреляли, понятно хуже), вторая в течение 30 с - бой.
+   - Квестовые NPC: без долгого поиска и минуты настороже, эпизод не дольше 45 с. NPC в сценке (реплики, анимации) и с логикой "не реагировать" на стелс вообще не реагируют, NPC на посту (кемпер, сюжетные) - по обычным правилам игры.
+   - Эхо выстрела больше не "стреляет" повторно: раньше NPC, зашедший в радиус слышимости через 2-3 секунды после выстрела, сразу знал, где вы.
+
+10. **Старый скрипт "выстрел = мутант нападает"** отключён: раньше любой мутант в 20-30 м от громкого выстрела сразу нападал (через "фальшивое попадание"). Теперь слух мутантов работает через движок: вблизи - нападает, дальше - идёт проверить.
+
+## Что проверять
+
+- Бег и спринт мимо сталкера в 10-25 м: на спринте слышит дальше; спринт рядом пару секунд - бой.
+- Гусиный шаг мимо снорка или слепой собаки в 5-8 м: должны повернуться и подойти.
+- Перезарядка МР-133 в 10 м от сталкера или мутанта: больше не слышно.
+- Одиночный выстрел из АК в 60-100 м от лагеря: ищут, но не стреляют сразу. Длинная очередь в 50 м - бой.
+- Квестовые NPC (Бар, Агропром, Янтарь) не уходят со своих мест.
+- Бег по траве и по асфальту мимо сталкера: по траве слышно заметно ближе.
+- Один выстрел из ПМ в 30-40 м от сталкера, который вас не видит: оружие наизготовку, укрытие или пригнуться, лагерь на тревоге, проверка района. Боя нет, пока не увидит.
+- Пуля мимо сталкера (до 3 м): бой, но он ищет вас там, куда указывает его догадка.
+
+Лог реакций в консоли:
+
+g_loadstring sivol_stealth_cfg.set("log_events", 1)
+
+Строки в логе: "aisnd <файл> type=... rel=... heard=..." (каждый ваш звук, слышимый ИИ), "step_exp obs=...", "susp ... far shot class=...", "far fire: ... reveal call=sent", "far point pulled to ...", "steps: attack (exposure ...)". Старый скрипт выстрелов вернуть: g_loadstring sivol_stealth_cfg.monster_gunshot_script = true. Со старым движком (до nlc-3.589.256) шаги и дальние выстрелы работают по-старому, остальное (перезарядка, слух мутантов) работает.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/creatures/m_boar.ltx
+- M gamedata/config/creatures/m_dog.ltx
+- M gamedata/config/creatures/m_rat.ltx
+- M gamedata/config/creatures/m_stalker.ltx
+- M gamedata/config/creatures/m_tushkano.ltx
+- M gamedata/config/misc/gulag_agroprom.ltx
+- M gamedata/config/ogg_comments_overrides.ltx
+- M gamedata/config/scripts/agr/agr_tower1_soldier.ltx
+- M gamedata/config/scripts/agr/agr_tower2_soldier.ltx
+- M gamedata/config/scripts/agr/agr_tower3_soldier.ltx
+- M gamedata/scripts/dsh_monster_attack.script
+- M gamedata/scripts/olr/olr_protected.script
+- M gamedata/scripts/sivol/sivol_stealth_alert.script
+- M gamedata/scripts/sivol/sivol_stealth_cfg.script
+- M gamedata/scripts/sivol/sivol_stealth_suspicion.script
+- M gamedata/scripts/xr/xr_effects.script
+- M gamedata/scripts/xrs/xrs_battle_ai.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/CustomMonster.cpp
+- M engine/ogsr_engine/xrGame/CustomMonster.h
+- M engine/ogsr_engine/xrGame/Level_bullet_manager_firetrace.cpp
+- M engine/ogsr_engine/xrGame/Missile.cpp
+- M engine/ogsr_engine/xrGame/agent_member_manager.cpp
+- M engine/ogsr_engine/xrGame/derived_client_classes.cpp
+- M engine/ogsr_engine/xrGame/memory_manager.cpp
+- M engine/ogsr_engine/xrGame/nlc_stealth.cpp
+- M engine/ogsr_engine/xrGame/nlc_stealth.h
+- M engine/ogsr_engine/xrGame/script_game_object4.cpp
+- M engine/ogsr_engine/xrGame/sound_memory_manager.cpp
+- M engine/ogsr_engine/xrGame/step_manager.cpp
+- M engine/ogsr_engine/xrSound/Sound.h
+- M engine/ogsr_engine/xrSound/SoundRender_Core.cpp
+- M engine/ogsr_engine/xrSound/SoundRender_Emitter.cpp
+- M engine/ogsr_engine/xrSound/SoundRender_Emitter.h
+- M engine/ogsr_engine/xrSound/SoundRender_Emitter_StartStop.cpp
+- M engine/ogsr_engine/xr_3da/IGame_Level.h
+- M engine/ogsr_engine/xr_3da/xr_area.cpp
+
+<!-- nlc-changelog-commit: 257ce71f108fe17be6b87154e3a9daffaea6a941 -->
+## 01.12.26 17:48 МСК - Avoid shadowing server-object health method
+
+Commit: [257ce71](https://github.com/jordan1227/improved_to_he/commit/257ce71f108fe17be6b87154e3a9daffaea6a941)
+
+### Description
+
+Remove redundant `sobj.health` assignments from both medkit paths; the netpacket already sets health, and assigning the field can hide the server object's `health()` method.
+
+### Game files changed
+
+- M gamedata/scripts/sak/sak_dialog.script
+
+<!-- nlc-changelog-commit: 3c67176682a2fe13a8b7f3aa9e5e8c05c40e7134 -->
+## 01.12.26 03:50 МСК - Very slightly increase dog tail drop rates
+
+Commit: [3c67176](https://github.com/jordan1227/improved_to_he/commit/3c67176682a2fe13a8b7f3aa9e5e8c05c40e7134)
+
+### Description
+
+Raise tail drop probabilities across several dog configurations.
+
+### Game files changed
+
+- M gamedata/config/creatures/m_dog.ltx
+
+<!-- nlc-changelog-commit: d28d9dcf818e1fafd3ea859293a2532bf9fbf228 -->
+## 01.12.26 03:49 МСК - Retune tushkano damage and bleeding
+
+Commit: [d28d9dc](https://github.com/jordan1227/improved_to_he/commit/d28d9dcf818e1fafd3ea859293a2532bf9fbf228)
+
+### Description
+
+Use summed-wound bleeding for tushkanos, adjust bleed rates for stronger variants, and increase strike and headshot damage.
+
+### Game files changed
+
+- M gamedata/config/creatures/m_tushkano.ltx
+
+<!-- nlc-changelog-commit: bcf752336c039d303c8d7f532e77a310c2d74c57 -->
+## 01.12.26 02:28 МСК - манифест
+
+Commit: [bcf7523](https://github.com/jordan1227/improved_to_he/commit/bcf752336c039d303c8d7f532e77a310c2d74c57)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M CHANGELOG.md
+- M manifest.txt
 
 <!-- nlc-changelog-commit: 2fdfe2239ffc952bb2e2329aaae435759247a27a -->
 ## 01.12.26 02:27 МСК - Expand monster siege AI and psy effects
