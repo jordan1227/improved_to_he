@@ -1810,6 +1810,7 @@ void CCC_RegisterCommands()
     CMD3(CCC_Mask, "g_inv_manual_carbody", &psInvLayoutFlags, ILF_MANUAL_CARBODY); // NLC
     CMD3(CCC_Mask, "g_inv_manual_box", &psInvLayoutFlags, ILF_MANUAL_BOX); // NLC
     CMD3(CCC_Mask, "g_inv_rotate", &psInvLayoutFlags, ILF_ROTATE); // NLC
+    CMD3(CCC_Mask, "g_art_tier_icons", &psInvLayoutFlags, ILF_ART_TIER_ICONS); // NLC: per-tier artifact icons (icon_section_alt)
     CMD4(CCC_Float, "g_exo_snd_vol", &m_exo_snd_vol, 0.f, 2.f);
 
     CMD1(CCC_TimeFactor, "time_factor")

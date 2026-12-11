@@ -587,20 +587,20 @@ bool CInventoryItem::CanTrade(bool check_listed) const
     return (res && m_flags.test(FCanTrade) && !IsQuestItem());
 }
 
-int CInventoryItem::GetGridWidth() const { return (int)m_icon_params.grid_width; }
+int CInventoryItem::GetGridWidth() const { return (int)IconParams().grid_width; }
 
-int CInventoryItem::GetGridHeight() const { return (int)m_icon_params.grid_height; }
+int CInventoryItem::GetGridHeight() const { return (int)IconParams().grid_height; }
 
-int CInventoryItem::GetIconIndex() const { return m_icon_params.icon_group; }
+int CInventoryItem::GetIconIndex() const { return IconParams().icon_group; }
 
-int CInventoryItem::GetXPos() const { return (int)m_icon_params.grid_x; }
-int CInventoryItem::GetYPos() const { return (int)m_icon_params.grid_y; }
+int CInventoryItem::GetXPos() const { return (int)IconParams().grid_x; }
+int CInventoryItem::GetYPos() const { return (int)IconParams().grid_y; }
 
 bool CInventoryItem::IsNecessaryItem(CInventoryItem* item) { return IsNecessaryItem(item->object().cNameSect()); };
 
 BOOL CInventoryItem::IsInvalid() const { return object().getDestroy() || GetDropManual(); }
 
-bool CInventoryItem::GetInvShowCondition() const { return m_icon_params.show_condition; }
+bool CInventoryItem::GetInvShowCondition() const { return IconParams().show_condition; }
 
 void CInventoryItem::SetLoadedBeltIndex(u8 pos)
 {

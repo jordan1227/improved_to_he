@@ -727,7 +727,7 @@ void CUIMainIngameWnd::UpdatePickUpItem()
         return;
 
     // the static takes the icon's inventory size, smaller to fit in its XML size, centred in it
-    const Frect rect = m_pPickUpItem->m_icon_params.original_rect();
+    const Frect rect = m_pPickUpItem->IconParams().original_rect();
     const float w = rect.width() * UI()->get_current_kx(), h = rect.height();
     const float scale = std::min({1.f, m_iPickUpItemIconWidth / std::max(w, 1.f), m_iPickUpItemIconHeight / std::max(h, 1.f)});
 

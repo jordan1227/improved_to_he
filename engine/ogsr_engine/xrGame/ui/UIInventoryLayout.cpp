@@ -18,7 +18,7 @@ constexpr LPCSTR LAYOUT_VAR = "inventory_layout";
 constexpr LPCSTR LAYOUT_BOX_VAR_PREFIX = "inventory_layout_";
 constexpr LPCSTR LAYOUT_SECT = "inventory_layout";
 
-Flags32 psInvLayoutFlags{ILF_MANUAL_INVENTORY | ILF_MANUAL_TRADE | ILF_MANUAL_CARBODY | ILF_ROTATE | ILF_MANUAL_BOX};
+Flags32 psInvLayoutFlags{ILF_MANUAL_INVENTORY | ILF_MANUAL_TRADE | ILF_MANUAL_CARBODY | ILF_ROTATE | ILF_MANUAL_BOX | ILF_ART_TIER_ICONS};
 
 void InitSortButtonIcon(CUIXml& xml, LPCSTR button_path, CUIWindow* button)
 {

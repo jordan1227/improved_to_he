@@ -229,7 +229,7 @@ void CUIItemInfo::InitItem(CInventoryItem* pInvItem)
     {
         // the item's icon is its cell in icon mode (the 3D model or the 2D icon with a weapon's addons, as in the inventory lists): the
         // static takes the icon's inventory size (from its top left corner, as the 2D icon was drawn), smaller to fit in its XML size
-        const Frect rect = pInvItem->m_icon_params.original_rect();
+        const Frect rect = pInvItem->IconParams().original_rect();
         const float w = rect.width() * UI()->get_current_kx(), h = rect.height();
         const float scale = std::min({1.f, UIItemImageSize.x / std::max(w, 1.f), UIItemImageSize.y / std::max(h, 1.f)});
         UIItemImage->TextureOff();

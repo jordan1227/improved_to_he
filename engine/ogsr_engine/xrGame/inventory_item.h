@@ -69,7 +69,17 @@ public:
         FIHiddenForInventory = (1 << 14),
     };
     Flags16 m_flags;
-    CIconParams m_icon_params;
+
+private:
+    // NLC: read through IconParams(), which reloads it after the g_art_tier_icons switch changed (icon_section_alt)
+    mutable CIconParams m_icon_params;
+
+public:
+    const CIconParams& IconParams() const
+    {
+        m_icon_params.Refresh();
+        return m_icon_params;
+    }
 
 public:
     CInventoryItem();

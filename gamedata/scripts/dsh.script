@@ -170,7 +170,20 @@ function cached_ini_file( fname )
   return ini_file_cache[ fname ]
 end
 
+-- NLC (sivol, docs/ART_TIER_ICONS_DESIGN.md): the section an item's icon is read from, as the engine picks it (CIconParams::Load):
+-- icon_section_alt with g_art_tier_icons on (Interface options: per-tier artifact icons), else icon_section, else the item itself
+function icon_section( sect )
+  local ini = system_ini()
+  if not sect or not ini:section_exist( sect ) then return sect end
+  if ini:line_exist( sect, "icon_section_alt" ) and get_console():get_bool( "g_art_tier_icons" ) then
+    return ini:r_string( sect, "icon_section_alt" )
+  end
+  if ini:line_exist( sect, "icon_section" ) then return ini:r_string( sect, "icon_section" ) end
+  return sect
+end
+
 function get_item_icon(s)
+  s = icon_section(s) -- NLC
   return Frect():set(
     get_u32(s, "inv_grid_x")*50,
     get_u32(s, "inv_grid_y")*50,
@@ -179,6 +192,7 @@ function get_item_icon(s)
 end
 
 function get_ui_icon_equipment_name( sect )
+  sect = icon_section( sect ) -- NLC
   local icon_group = get_u32( sect, "icon_group", 0 )
   if icon_group > 0 then
     return string.format( "ui\\ui_icon_equipment_%d", icon_group )

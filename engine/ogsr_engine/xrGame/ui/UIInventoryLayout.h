@@ -19,6 +19,7 @@ enum
     ILF_MANUAL_CARBODY = (1 << 2),
     ILF_ROTATE = (1 << 3),
     ILF_MANUAL_BOX = (1 << 4),
+    ILF_ART_TIER_ICONS = (1 << 5), // NLC: icon_section_alt of an item replaces its icon (docs/ART_TIER_ICONS_DESIGN.md)
 };
 extern Flags32 psInvLayoutFlags;
 

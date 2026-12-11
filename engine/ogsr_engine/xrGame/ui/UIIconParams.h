@@ -8,6 +8,9 @@ class CIconParams
 {
     bool loaded{};
     bool has_position{}; // inv_grid_x and inv_grid_y are in the config
+    bool has_alt{}; // NLC: the item section has icon_section_alt
+    bool alt_on{}; // NLC: g_art_tier_icons when loaded
+    shared_str item{}; // NLC: the item section Load was given, for Refresh
 
 public:
     int icon_group{};
@@ -19,6 +22,8 @@ public:
     CIconParams(const shared_str& section) { Load(section); }
 
     void Load(const shared_str& item_section);
+    // NLC: reload when the g_art_tier_icons switch changed since Load and the item has icon_section_alt
+    void Refresh();
     // there is a 2D icon: a place in the atlas or a texture of its own
     bool has_icon() const { return has_position || name.size(); }
     ui_shader& get_shader() const;

@@ -5,6 +5,14 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.40 (2026-12-11)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `9C82D0119E37375477EE21675C284482481E54E2EAE3702196C00C9A422E8D14` (archived with its PDB in `nlc_tools/builds/20261211_053129_9c82d011`).
+- **Status:** experimental, runtime pending. Artifact tier icons (`docs/ART_TIER_ICONS_DESIGN.md`).
+- New option `g_art_tier_icons` (bit `ILF_ART_TIER_ICONS` of `psInvLayoutFlags`, default on): an item section's `icon_section_alt` names the section its icon is read from (`CIconParams::Load`). `CIconParams::Refresh` reloads an item's params once the switch changed; `CInventoryItem::m_icon_params` is read through `IconParams()`, which refreshes it.
+- Required game data: `gamedata/config/misc/artefacts_tier_icons.ltx`, `artefacts.ltx`, `artefacts_dynamic.ltx`, `gamedata/textures/ui/ui_icon_equipment_17.dds`; the Interface option row (`ui_mm_opt.xml`, `ui_mm_opt_gameplay.script`, `ui_mm_opt_main.script`, `ui_st_mm.xml`) and the script icon readers (`dsh`, `windows`, `sak`, `kotovod`, `spawner`, `ui_barter`).
+
 ## nlc-3.612.39 (2026-12-09)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

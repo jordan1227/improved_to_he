@@ -39,7 +39,7 @@ CUIInventoryCellItem::CUIInventoryCellItem(CInventoryItem* itm, const bool bind)
         g_icon_cells.insert(this);
 
     m_section = itm->object().cNameSect();
-    m_icon_params = itm->m_icon_params;
+    m_icon_params = itm->IconParams();
     m_icon_params.set_shader(this);
 
     m_grid_size.set(itm->GetGridWidth(), itm->GetGridHeight());
