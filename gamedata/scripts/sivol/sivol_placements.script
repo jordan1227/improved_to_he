@@ -1,0 +1,373 @@
+-- sivol: authored world placements (docs/PLACEMENT_TOOL_DESIGN.md 3.3).
+-- Data: config\misc\sivol_placements.ltx, one section per entry, captured in game with sivol_placer
+-- (Esc -> F5). Applied on the first update of every new game and every load, so existing saves get them too.
+--   op = spawn  (default) create once. A picked-up or destroyed object is never respawned (one-time loot).
+--                         A higher rev moves the already spawned copy instead of making a second one.
+--   op = move   the all.spawn object named by target (se:name()) goes to pos/angle, once per rev.
+--   op = remove release target once.
+--   retire = true (spawn entries) the entry is never spawned again, and a copy still lying where it was placed is
+--                 released once. Deleting a section only stops future spawns; copies already in saves stay.
+-- fixed = true keeps the object frozen (no gravity) at its pose whenever it is online, until someone picks it up;
+-- fixed = false leaves its physics as it was (a new item is live and settles).
+-- Poses are applied while the object is online (game_object:nlc_set_pose); the server object gets the same
+-- position and angle, because a shell with a fixed root restores from it on load (CPHSkeleton::RestoreNetState
+-- skips the saved bones then). angle is o_Angle (XYZ radians, = pitch, yaw, roll).
+-- Placed objects are exempt from the ground-item cleaner (sak_off_corpses, placed_ids), and NPCs do not take them:
+-- online NPCs skip items without flUsefulForAI / Fuseful_for_NPC (CItemManager::useful), offline a-life skips
+-- is_placed ids (amk_offline_alife.pick_item). npc_take = true on an entry lets NPCs have it.
+-- Engine: nlc_set_pose (nlc-3.612.41).
+
+diagnostics = false
+
+local FILE = "misc\\sivol_placements.ltx"
+local KEY = "sivol_placements.v1"
+local TICK_MS = 500
+local NO_PARENT = 65535
+local MAX_FAILS = 5
+local SAME_DIST = 3     -- an id whose object is further than this from the last known pose is a reused id
+local DRIFT_DIST = 0.05 -- a fixed entry further than this from its pose is put back
+
+local entries = nil -- name -> entry, parsed once per session
+local placed_index = nil -- id -> ledger record, rebuilt after every ledger change
+local ledger = nil  -- name -> { rev, id, sec, p = {x,y,z} last pose, pending, carried, fails }, saved in pstor
+local next_tick = 0
+
+local function warn(fmt, ...)
+	log2("[sivol_placements] " .. fmt, ...)
+end
+
+local function diag(fmt, ...)
+	if diagnostics then warn(fmt, ...) end
+end
+
+local function vec(s)
+	if not s then return nil end
+	local x, y, z = string.match(s, "^%s*([%-%d%.eE]+)%s*,%s*([%-%d%.eE]+)%s*,%s*([%-%d%.eE]+)")
+	x, y, z = tonumber(x), tonumber(y), tonumber(z)
+	if not (x and y and z) then return nil end
+	return vector():set(x, y, z)
+end
+
+local function parse_entry(ini, name)
+	local function s(k)
+		if ini:line_exist(name, k) then return ini:r_string(name, k) end
+		return nil
+	end
+	local e = {
+		name = name, op = s("op") or "spawn", level = s("level"), section = s("section"), visual = s("visual"),
+		target = s("target"), pos = vec(s("pos")), angle = vec(s("angle")) or vector():set(0, 0, 0),
+		lv = tonumber(s("lv")), gv = tonumber(s("gv")), fixed = s("fixed") == "true",
+		rev = tonumber(s("rev")) or 1, mass = tonumber(s("mass")), condition = tonumber(s("condition")),
+		retire = s("retire") == "true", npc_take = s("npc_take") == "true"
+	}
+	if e.op == "spawn" then
+		if not (e.section and sys_ini:section_exist(e.section) and e.pos and e.lv and e.gv) then
+			warn("entry [%s] skipped: spawn needs a valid section, pos, lv, gv", name)
+			return nil
+		end
+	elseif e.op == "move" then
+		if not (e.target and e.pos) then
+			warn("entry [%s] skipped: move needs target and pos", name)
+			return nil
+		end
+	elseif e.op == "remove" then
+		if not e.target then
+			warn("entry [%s] skipped: remove needs target", name)
+			return nil
+		end
+	else
+		warn("entry [%s] skipped: unknown op '%s'", name, tostring(e.op))
+		return nil
+	end
+	return e
+end
+
+local function load_entries()
+	if entries then return entries end
+	entries = {}
+	if not getFS():exist("$game_config$", FILE) then
+		warn("%s not found", FILE)
+		return entries
+	end
+	local ini = ini_file(FILE)
+	local n = 0
+	ini:iterate_sections(function(name)
+		local e = parse_entry(ini, name)
+		if e then
+			entries[name] = e
+			n = n + 1
+		end
+	end)
+	diag("%d entries", n)
+	return entries
+end
+
+local function get_ledger()
+	if not ledger then ledger = get_value(KEY, {}) end
+	return ledger
+end
+
+local function save_ledger()
+	placed_index = nil
+	set_value(KEY, ledger)
+end
+
+local function ptab(v)
+	return { v.x, v.y, v.z }
+end
+
+-- the server object still is the one this ledger record made or moved (ids are reused after a release)
+local function same_object(l, se)
+	if not se or (l.sec and se:section_name() ~= l.sec) then return false end
+	if l.p and se.position:distance_to(vector():set(l.p[1], l.p[2], l.p[3])) > SAME_DIST then return false end
+	return true
+end
+
+-- server object follows the pose (see the header); vertices only when the entry has them
+local function sync_server(se, pos, angle, lv, gv)
+	se:set_position(pos)
+	se.angle = vector():set(angle.x, angle.y, angle.z)
+	if lv and gv then
+		se.m_level_vertex_id = lv
+		se.m_game_vertex_id = gv
+	end
+end
+
+-- amk_offline_alife.pick_item: no NPC takes a placed object (called often: indexed)
+function is_placed(id)
+	if not ledger then return false end
+	if not placed_index then
+		placed_index = {}
+		for _, l in pairs(ledger) do
+			if l.id and not l.carried and not l.retired then placed_index[l.id] = l end
+		end
+	end
+	local l = placed_index[id]
+	return l ~= nil and same_object(l, alife():object(id))
+end
+
+-- online NPCs leave the item alone: the server flag survives saves and is read on spawn, the online item's own flag
+-- covers the current session
+local function protect(se)
+	local pk = get_netpk(se, 1)
+	local d = pk:get()
+	if d.object_flags then
+		d.object_flags = bit_and(d.object_flags, bit_not(32)) -- CSE_ALifeObject::flUsefulForAI
+		pk:set(d)
+	end
+	local obj = level.object_by_id(se.id)
+	if obj and obj:get_inventory_item() then
+		local f = obj:get_inventory_item_flags()
+		f:set(global_flags.Fuseful_for_NPC, false)
+		obj:set_inventory_item_flags(f)
+	end
+end
+
+-- sak_off_corpses: ids of placed objects, which are not ground trash. Read from the save each call: the cleaner
+-- can run before this module's on_first_update has dropped the previous session's ledger.
+function placed_ids()
+	local ids = {}
+	for _, l in pairs(get_value(KEY, {})) do
+		if l.id and not l.carried and same_object(l, alife():object(l.id)) then ids[l.id] = true end
+	end
+	return ids
+end
+
+-- the ledger name of the object with this id, for sivol_placer (re-tuning an earlier spawn entry)
+function entry_by_id(id)
+	local lg = get_ledger()
+	for name, l in pairs(lg) do
+		if l.id == id and not l.carried and same_object(l, alife():object(id)) then
+			local e = load_entries()[name]
+			if e and e.op == "spawn" then return name, e, l end
+		end
+	end
+	return nil
+end
+
+-- the move entry for an all.spawn object name, for sivol_placer (moving the same object again bumps its rev)
+function entry_for_target(target)
+	for name, e in pairs(load_entries()) do
+		if e.op == "move" and e.target == target then return name, e end
+	end
+	return nil
+end
+
+-- sivol_placer, after a capture: the captured object is this entry's in the current save, so pasting the entry
+-- into the ltx does not spawn a second copy or move it again
+function adopt(name, rev, obj, angle, lv, gv)
+	local lg = get_ledger()
+	local se = alife():object(obj:id())
+	if not se then return end
+	local pos = obj:position()
+	lg[name] = { rev = rev, id = se.id, sec = se:section_name(), p = ptab(pos), prot = true }
+	sync_server(se, pos, angle, lv, gv)
+	protect(se)
+	save_ledger()
+end
+
+local function create(e)
+	local se = alife():create(e.section, e.pos, e.lv, e.gv)
+	if not se then
+		warn("entry [%s]: create %s failed", e.name, e.section)
+		return nil
+	end
+	if e.visual then
+		local pk = get_netpk(se, 1)
+		local d = pk:get()
+		d.visual_name = e.visual
+		d.physic_type = 3
+		d.mass = e.mass or 10
+		pk:set(d)
+	end
+	se.angle = vector():set(e.angle.x, e.angle.y, e.angle.z)
+	if e.condition then params.upd_condition(se, e.condition) end
+	return se
+end
+
+local function apply_all()
+	local dirty = false
+	for name, e in pairs(load_entries()) do
+		local l = ledger[name]
+		if e.op == "spawn" and e.retire then
+			-- retired: never spawned again; a copy still lying where it was placed is released once
+			if not l then
+				ledger[name] = { rev = e.rev, retired = true }
+				dirty = true
+			elseif not l.retired then
+				local se = l.id and alife():object(l.id)
+				if se and not l.carried and se.parent_id == NO_PARENT and same_object(l, se) then
+					alife():release(se, true)
+					diag("retired [%s] id=%d released", name, l.id)
+				end
+				l.retired, l.id, l.pending = true, nil, nil
+				dirty = true
+			end
+		elseif e.op == "spawn" then
+			if not l then
+				local se = create(e)
+				if se then
+					ledger[name] = { rev = e.rev, id = se.id, sec = e.section, p = ptab(e.pos), pending = true }
+					dirty = true
+					diag("spawned [%s] %s id=%d", name, e.section, se.id)
+				end
+			elseif (l.rev or 0) < e.rev then
+				l.rev, l.fails = e.rev, nil
+				local se = l.id and alife():object(l.id)
+				if se and not l.carried and se.parent_id == NO_PARENT and same_object(l, se) then
+					l.pending = true
+					diag("re-tune [%s] id=%d rev=%d", name, l.id, e.rev)
+				else
+					l.pending = nil
+					diag("re-tune [%s] skipped: object gone or carried", name)
+				end
+				dirty = true
+			end
+		elseif e.op == "move" then
+			if not l or (l.rev or 0) < e.rev then
+				local se = alife():object(e.target)
+				if se and se.parent_id == NO_PARENT then
+					ledger[name] = { rev = e.rev, id = se.id, sec = se:section_name(), p = ptab(se.position), pending = true }
+				else
+					ledger[name] = { rev = e.rev }
+					warn("move [%s]: target %s is gone or carried", name, e.target)
+				end
+				dirty = true
+			end
+		elseif e.op == "remove" then
+			if not l then
+				local se = alife():object(e.target)
+				if se and se.parent_id == NO_PARENT then
+					alife():release(se, true)
+					diag("removed [%s] %s", name, e.target)
+				else
+					warn("remove [%s]: target %s is gone or carried", name, e.target)
+				end
+				ledger[name] = { rev = e.rev }
+				dirty = true
+			end
+		end
+	end
+	for name, l in pairs(ledger) do
+		local e = entries[name]
+		if l.id and not l.prot and not l.carried and not l.retired and not (e and e.npc_take) then
+			local se = alife():object(l.id)
+			if same_object(l, se) and se.parent_id == NO_PARENT then
+				protect(se)
+				l.prot = true
+				dirty = true
+			end
+		end
+	end
+	if dirty then save_ledger() end
+end
+
+local function is_frozen(obj)
+	local shell = obj:get_physics_shell()
+	if not shell then return true end
+	local el = shell:get_element_by_order(0)
+	return el == nil or el:is_fixed()
+end
+
+local function tick()
+	local dirty = false
+	local list = load_entries()
+	for name, l in pairs(ledger) do
+		local e = list[name]
+		if e and l.id and not l.carried and (l.pending or e.fixed) then
+			local obj = level.object_by_id(l.id)
+			if obj then
+				local se = alife():object(l.id)
+				if not same_object(l, se) then
+					warn("[%s]: object %d is no longer this entry's", name, l.id)
+					l.id, l.pending = nil, nil
+					dirty = true
+				elseif obj:parent() then
+					l.carried, l.pending = true, nil
+					dirty = true
+				elseif l.pending or not is_frozen(obj) or obj:position():distance_to(e.pos) > DRIFT_DIST then
+					if obj:nlc_set_pose(e.pos, e.angle, e.fixed and 1 or 0) then
+						sync_server(se, e.pos, e.angle, e.lv, e.gv)
+						l.p, l.pending, l.fails = ptab(e.pos), nil, nil
+						diag("pose applied [%s] id=%d fixed=%s", name, l.id, tostring(e.fixed))
+					else
+						l.fails = (l.fails or 0) + 1
+						if l.fails >= MAX_FAILS then
+							warn("[%s]: nlc_set_pose failed %d times on id %d, given up (see the engine log)", name, l.fails, l.id)
+							l.pending, l.carried = nil, true
+						end
+					end
+					dirty = true
+				end
+			end
+		end
+	end
+	if dirty then save_ledger() end
+end
+
+local function on_first_update()
+	entries, ledger, placed_index = nil, nil, nil
+	get_ledger()
+	next_tick = 0
+	apply_all()
+end
+
+local function on_update()
+	if not ledger then return end
+	local now = time_global()
+	if now < next_tick then return end
+	next_tick = now + TICK_MS
+	tick()
+end
+
+-- re-read the ltx (after editing it in the install): fl sivol_placements.reload()
+function reload()
+	entries = nil
+	load_entries()
+	if ledger then apply_all() end
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_update", fun = on_update })
+end

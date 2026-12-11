@@ -1,0 +1,844 @@
+-- sivol: placement tool (docs/PLACEMENT_TOOL_DESIGN.md). Dev only: debug_mode = true in external.ltx.
+--
+-- Esc -> F5 in the main menu: edit the object under the crosshair (<= 15 m), or, with nothing aimed at, open
+-- the F1 spawner in place mode (its Create spawns the chosen item at the crosshair). Props by visual from the
+-- console: fl sivol_placer.new("physic_object|dynamics\box\box_wood_01").
+-- While editing, the object is frozen in place. Window keys:
+--   W/S A/D R/F  move forward/back, left/right, up/down     Q/E yaw   Z/X pitch   C/V roll
+--   Shift x5, Ctrl x0.1      [ ] step size      T move space: view (camera, snapped to the nearest world
+--   axis) / world / local      Space drop onto the surface below      N align up to the surface below
+--   G grab: the object follows the crosshair (window closes; Insert brings it back)
+--   Tab hide the window to walk and look (Insert brings it back)
+--   L result: live physics (default) / frozen      Backspace revert      Esc cancel (a new object is deleted)
+--   Enter asks for the entry name (new entries; a-z 0-9, '-' = '_'), then captures: frozen = the pose as it is;
+--   live = physics released, captured once the object settles.
+-- Captures are appended to $logs$\sivol_placer.ltx (and logged with [placer]); paste them into
+-- config\misc\sivol_placements.ltx, which sivol_placements applies to new games and existing saves.
+-- Console: fl sivol_placer.open()  (same as F5), fl sivol_placer.new("bandage").
+-- Engine: game_object:nlc_set_pose / nlc_visual_bbox, level.nlc_ray_static_normal (nlc-3.612.41).
+
+local PICK_RANGE = 15
+local GRAB_RANGE = 40
+local REOPEN_KEY = DIK_keys.DIK_INSERT
+local STEPS = { { 0.001, 0.1 }, { 0.005, 0.5 }, { 0.01, 1 }, { 0.05, 5 }, { 0.25, 15 }, { 1, 45 } }
+local SPACES = { "view", "world", "local" }
+local HUD_ID = "sivol_placer_hud"
+local GIZMO = { box = 47100, ax_i = 47101, ax_j = 47102, ax_k = 47103 }
+local OUT_FILE = "sivol_placer.ltx"
+local SETTLE_STILL_MS, SETTLE_MAX_MS = 500, 5000
+local REPEAT_DELAY, REPEAT_EVERY = 350, 50
+
+local S = nil          -- the edit session
+local pending_open = false
+local wnd = nil        -- the open window
+
+local function rad(d) return d * math.pi / 180 end
+local function deg(r) return r * 180 / math.pi end
+
+local function wrap(a)
+	while a > math.pi do a = a - 2 * math.pi end
+	while a <= -math.pi do a = a + 2 * math.pi end
+	return a
+end
+
+local function log_placer(fmt, ...)
+	log2("[placer] " .. fmt, ...)
+end
+
+local function say(text)
+	if S then
+		S.msg, S.msg_until = text, time_global() + 4000
+	end
+	log_placer("%s", text)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- pose math. angle = o_Angle: (pitch, yaw, roll) = XFORM().setXYZ(angle) = setHPB(yaw, pitch, roll)
+
+-- Fmatrix::getHPB (xrCore/_matrix.h), exact inverse of setHPB
+local function hpb_of(m)
+	local i, j, k = m.i, m.j, m.k
+	local cy = math.sqrt(j.y * j.y + i.y * i.y)
+	if cy > 1e-6 then
+		return -math.atan2(k.x, k.z), -math.atan2(-k.y, cy), -math.atan2(i.y, j.y)
+	end
+	return -math.atan2(-i.z, i.x), -math.atan2(-k.y, cy), 0
+end
+
+local function pose_angle()
+	return vector():set(S.p, S.h, S.b)
+end
+
+local function pose_matrix()
+	local m = matrix():setHPB(S.h, S.p, S.b)
+	m.c = vector():set(S.pos)
+	return m
+end
+
+-- lowest and highest corner of the visual box, as offsets along world y from the object origin
+local function box_y_range()
+	local bb, m = S.bbox, matrix():setHPB(S.h, S.p, S.b)
+	local lo, hi = math.huge, -math.huge
+	for _, x in ipairs({ bb.min.x, bb.max.x }) do
+		for _, y in ipairs({ bb.min.y, bb.max.y }) do
+			for _, z in ipairs({ bb.min.z, bb.max.z }) do
+				local wy = m.i.y * x + m.j.y * y + m.k.y * z
+				if wy < lo then lo = wy end
+				if wy > hi then hi = wy end
+			end
+		end
+	end
+	return lo, hi
+end
+
+-- cheap = true (HUD): no nearest_vertex_id, which scans the whole level graph (47 ms per call on k01_darkscape)
+local function vertices_for(pos, cheap)
+	local lv = level.vertex_id(pos)
+	if not level.valid_vertex_id(lv) then
+		if cheap then return -1, -1, false end
+		lv = level.nearest_vertex_id(pos)
+	end
+	if not level.valid_vertex_id(lv) then
+		return db.actor:level_vertex_id(), db.actor:game_vertex_id(), false
+	end
+	local gv = cross_table():vertex(lv):game_vertex_id()
+	local on_grid = level.vertex_position(lv):distance_to(pos) <= 0.7
+	return lv, gv, on_grid
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- physics state
+
+local function get_obj()
+	return S and S.id and level.object_by_id(S.id)
+end
+
+local function fixed_flags(obj)
+	local flags = {}
+	local shell = obj:get_physics_shell()
+	if shell then
+		for i = 0, shell:get_elements_number() - 1 do
+			local el = shell:get_element_by_order(i)
+			flags[i] = el ~= nil and el:is_fixed()
+		end
+	end
+	return flags
+end
+
+local function restore_flags(obj, flags)
+	local shell = obj:get_physics_shell()
+	if not shell then return end
+	for i = 0, shell:get_elements_number() - 1 do
+		local el = shell:get_element_by_order(i)
+		if el then
+			if flags[i] then el:fix() else el:release_fixed() end
+		end
+	end
+end
+
+-- frozen at the session pose
+local function apply_pose(obj)
+	obj = obj or get_obj()
+	if not obj then return false end
+	return obj:nlc_set_pose(S.pos, pose_angle(), 1)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- gizmo (debug_render) and HUD
+
+local function gizmo_clear()
+	for _, id in pairs(GIZMO) do debug_render.remove_object(id) end
+end
+
+-- the debug objects are made once per session (S.gz) and updated every frame
+local function gizmo_objects()
+	if not S.gz then
+		S.gz = {
+			box = debug_render.add_object(GIZMO.box, DBG_ScriptObject.box):cast_dbg_box(),
+			ax_i = debug_render.add_object(GIZMO.ax_i, DBG_ScriptObject.line):cast_dbg_line(),
+			ax_j = debug_render.add_object(GIZMO.ax_j, DBG_ScriptObject.line):cast_dbg_line(),
+			ax_k = debug_render.add_object(GIZMO.ax_k, DBG_ScriptObject.line):cast_dbg_line(),
+		}
+	end
+	return S.gz
+end
+
+local function gizmo_line(l, from, dir, len, color)
+	l.point_a = vector():set(from)
+	l.point_b = vector():set(from):mad(dir, len)
+	l.color = color
+	l.visible = true
+end
+
+local function gizmo_draw()
+	local bb = S.bbox
+	local m = pose_matrix()
+	local cx, cy, cz = (bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, (bb.min.z + bb.max.z) / 2
+	local center = vector():set(S.pos):mad(m.i, cx):mad(m.j, cy):mad(m.k, cz)
+	local gz = gizmo_objects()
+	local box = gz.box
+	local bm = matrix():set(m)
+	bm.c = center
+	box.matrix = bm
+	box.size = vector():set(math.max((bb.max.x - bb.min.x) / 2, 0.01), math.max((bb.max.y - bb.min.y) / 2, 0.01),
+		math.max((bb.max.z - bb.min.z) / 2, 0.01))
+	box.color = S.frozen and fcolor():set(0.3, 0.7, 1, 1) or fcolor():set(0.2, 1, 0.2, 1)
+	box.visible = true
+	local len = math.max(0.25, math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) * 0.75)
+	gizmo_line(gz.ax_i, S.pos, m.i, len, fcolor():set(1, 0.2, 0.2, 1))
+	gizmo_line(gz.ax_j, S.pos, m.j, len, fcolor():set(0.2, 1, 0.2, 1))
+	gizmo_line(gz.ax_k, S.pos, m.k, len, fcolor():set(0.3, 0.5, 1, 1))
+end
+
+local function step_text()
+	local st = STEPS[S.step]
+	local lin = st[1] < 0.01 and string.format("%g mm", st[1] * 1000) or (st[1] < 1 and string.format("%g cm", st[1] * 100) or string.format("%g m", st[1]))
+	return string.format("%s / %g deg", lin, st[2])
+end
+
+-- vertices of the session pose, looked up again only after a move (nearest_vertex_id searches)
+local function session_vertices()
+	local vc = S.vcache
+	if not vc or vc.pos:distance_to(S.pos) > 0.02 then
+		local lv, gv, on_grid = vertices_for(S.pos, true)
+		vc = { pos = vector():set(S.pos), lv = lv, gv = gv, on_grid = on_grid }
+		S.vcache = vc
+	end
+	return vc.lv, vc.gv, vc.on_grid
+end
+
+local function status_text()
+	if not S then return "" end
+	if S.pending_spawn then return "PLACER: spawning " .. S.pending_spawn.section .. "..." end
+	local lv, gv, on_grid = session_vertices()
+	local t = {
+		string.format("PLACER  %s%s", S.new and "new " or "", S.label or "?"),
+		string.format("pos   %.3f   %.3f   %.3f", S.pos.x, S.pos.y, S.pos.z),
+		string.format("yaw %.1f   pitch %.1f   roll %.1f", deg(S.h), deg(S.p), deg(S.b)),
+		string.format("step %s    move: %s", step_text(), SPACES[S.space]),
+		string.format("result: %s    lv %d  gv %d%s", S.frozen and "FROZEN" or "live physics", lv, gv, on_grid and "" or "  (off the AI grid)"),
+	}
+	if S.grab then t[#t + 1] = "GRAB: aim to move, Insert to stop" end
+	if S.settle then t[#t + 1] = "settling..." end
+	if S.msg and time_global() < S.msg_until then t[#t + 1] = S.msg end
+	return table.concat(t, "\\n")
+end
+
+local function hud_set(text)
+	local hud = get_hud()
+	if not hud then return end
+	local cs = hud:GetCustomStatic(HUD_ID)
+	if not text then
+		if cs then hud:RemoveCustomStatic(HUD_ID) end
+		return
+	end
+	if not cs then
+		hud:AddCustomStatic(HUD_ID, true)
+		cs = hud:GetCustomStatic(HUD_ID)
+	end
+	if cs then cs:wnd():SetText(text) end
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- session
+
+local function close_window()
+	if wnd then
+		local w = wnd
+		wnd = nil
+		w:Close()
+	end
+end
+
+local function end_session()
+	close_window()
+	gizmo_clear()
+	hud_set(nil)
+	S = nil
+end
+
+local function begin(obj, spawned)
+	local m = obj:get_xform()
+	local h, p, b = hpb_of(m)
+	local se = alife():object(obj:id())
+	S = {
+		id = obj:id(), new = spawned ~= nil, spawned = spawned,
+		pos = vector():set(m.c), h = h, p = p, b = b,
+		flags = fixed_flags(obj), frozen = false, step = 3, space = 1,
+		bbox = obj:nlc_visual_bbox(), label = se and se:name() or obj:section(),
+	}
+	S.start = { pos = vector():set(S.pos), h = h, p = p, b = b }
+	local name, e = sivol_placements.entry_by_id(obj:id())
+	if name then
+		S.entry = { name = name, rev = e.rev, section = e.section, visual = e.visual, mass = e.mass, condition = e.condition }
+		S.frozen = e.fixed
+		S.label = name
+	end
+	if not apply_pose(obj) then
+		log_placer("cannot edit %s (see the '! [nlc_set_pose]' line above)", obj:name())
+		S = nil
+		return false
+	end
+	return true
+end
+
+local function crosshair_hit(ignore)
+	local cam, dir = device().cam_pos, device().cam_dir
+	local rq = level.ray_query(cam, dir, GRAB_RANGE, rq_target.rqtBoth, ignore)
+	if rq.result and rq.range > 0.3 then
+		return vector():set(cam):mad(dir, rq.range)
+	end
+	return nil
+end
+
+local function target_under_crosshair()
+	local obj = level.get_target_obj()
+	if obj and obj:id() ~= db.actor:id() and level.get_target_dist() <= PICK_RANGE then return obj end
+	return nil
+end
+
+-- sits the box bottom on a surface point
+local function rest_on(point)
+	local lo = box_y_range()
+	S.pos = vector():set(point.x, point.y - lo + 0.001, point.z)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- capture
+
+local function write_entry(lines)
+	local path = getFS():update_path("$logs$", OUT_FILE)
+	local f = io.open(path, "a")
+	if f then
+		f:write(table.concat(lines, "\n") .. "\n\n")
+		f:close()
+	else
+		log_placer("cannot open %s for writing", tostring(path))
+	end
+	for _, l in ipairs(lines) do log_placer("%s", l) end
+end
+
+-- the entry name a capture would use; S.ask_name: whether the user may rename it (new entries only)
+local function default_name(obj)
+	local lvl = level.name()
+	if S.entry then return S.entry.name, false end
+	if S.new then return string.format("%s_%s_%s", lvl, S.spawned.section, os.date("%m%d%H%M%S")), true end
+	local se = alife():object(obj:id())
+	local target = se and se:name() or obj:name()
+	local old_name = sivol_placements.entry_for_target(target)
+	if old_name then return old_name, false end
+	return string.format("%s_move_%s", lvl, target), true
+end
+
+local function capture(obj)
+	local m = obj:get_xform()
+	local h, p, b = hpb_of(m)
+	local pos = vector():set(m.c)
+	local lv, gv, on_grid = vertices_for(pos)
+	local se = alife():object(obj:id())
+	local lines, name = {}, nil
+	local lvl = level.name()
+	if S.entry then
+		name = S.entry.name
+		lines = { "[" .. name .. "]", "op = spawn", "level = " .. lvl, "section = " .. S.entry.section }
+		if S.entry.visual then lines[#lines + 1] = "visual = " .. S.entry.visual end
+		if S.entry.mass then lines[#lines + 1] = "mass = " .. S.entry.mass end
+		if S.entry.condition then lines[#lines + 1] = "condition = " .. S.entry.condition end
+		S.rev = S.entry.rev + 1
+	elseif S.new then
+		name = S.name or default_name(obj)
+		lines = { "[" .. name .. "]", "op = spawn", "level = " .. lvl, "section = " .. S.spawned.section }
+		if S.spawned.visual then
+			lines[#lines + 1] = "visual = " .. S.spawned.visual
+			lines[#lines + 1] = "mass = 10"
+		end
+		S.rev = 1
+	else
+		local target = se and se:name() or obj:name()
+		local old_name, old = sivol_placements.entry_for_target(target)
+		name = old_name or S.name or default_name(obj)
+		lines = { "[" .. name .. "]", "op = move", "level = " .. lvl, "target = " .. target }
+		if se and target == se:section_name() .. se.id then
+			lines[#lines + 1] = "; WARNING: runtime object (generated name): other saves will not have it"
+		end
+		S.rev = old and old.rev + 1 or 1
+	end
+	lines[#lines + 1] = string.format("pos = %.4f, %.4f, %.4f", pos.x, pos.y, pos.z)
+	lines[#lines + 1] = string.format("angle = %.5f, %.5f, %.5f ; pitch %.2f, yaw %.2f, roll %.2f deg", p, h, b, deg(p), deg(h), deg(b))
+	lines[#lines + 1] = string.format("lv = %d", lv)
+	lines[#lines + 1] = string.format("gv = %d", gv)
+	if not on_grid then lines[#lines + 1] = "; lv is the nearest AI vertex (the point is off the grid)" end
+	lines[#lines + 1] = "fixed = " .. tostring(S.frozen)
+	lines[#lines + 1] = "rev = " .. S.rev
+	write_entry(lines)
+	-- this save already has the entry's object where it should be: pasting the entry adds no second copy
+	sivol_placements.adopt(name, S.rev, obj, vector():set(p, h, b), lv, gv)
+	db.actor:give_game_news("%c[255,160,160,160]PLACER" .. string.char(92) .. "n%c[default]captured " .. name,
+		"ui" .. string.char(92) .. "ui_iconsTotal", Frect():set(0, 706, 83, 47), 0, 5000)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- actions
+
+local function nudge_axes()
+	if S.space == 3 then
+		local m = matrix():setHPB(S.h, S.p, S.b)
+		return vector():set(m.k), vector():set(m.i), vector():set(m.j)
+	end
+	local f
+	if S.space == 1 then
+		local d = device().cam_dir
+		if math.abs(d.x) > math.abs(d.z) then
+			f = vector():set(d.x > 0 and 1 or -1, 0, 0)
+		else
+			f = vector():set(0, 0, d.z > 0 and 1 or -1)
+		end
+	else
+		f = vector():set(0, 0, 1)
+	end
+	return f, vector():set(f.z, 0, -f.x), vector():set(0, 1, 0)
+end
+
+local MOVE_KEYS = {
+	[DIK_keys.DIK_W] = { "f", 1 }, [DIK_keys.DIK_S] = { "f", -1 },
+	[DIK_keys.DIK_D] = { "r", 1 }, [DIK_keys.DIK_A] = { "r", -1 },
+	[DIK_keys.DIK_R] = { "u", 1 }, [DIK_keys.DIK_F] = { "u", -1 },
+}
+local TURN_KEYS = {
+	[DIK_keys.DIK_Q] = { "h", 1 }, [DIK_keys.DIK_E] = { "h", -1 },
+	[DIK_keys.DIK_Z] = { "p", 1 }, [DIK_keys.DIK_X] = { "p", -1 },
+	[DIK_keys.DIK_C] = { "b", 1 }, [DIK_keys.DIK_V] = { "b", -1 },
+}
+
+function is_repeat_key(dik)
+	return MOVE_KEYS[dik] ~= nil or TURN_KEYS[dik] ~= nil
+end
+
+local function nudge(dik, k)
+	local mv, tn = MOVE_KEYS[dik], TURN_KEYS[dik]
+	if mv then
+		local f, r, u = nudge_axes()
+		local axis = mv[1] == "f" and f or (mv[1] == "r" and r or u)
+		S.pos:mad(axis, STEPS[S.step][1] * k * mv[2])
+	elseif tn then
+		S[tn[1]] = wrap(S[tn[1]] + rad(STEPS[S.step][2]) * k * tn[2])
+	else
+		return false
+	end
+	apply_pose()
+	return true
+end
+
+local function drop_down()
+	local obj = get_obj()
+	local lo, hi = box_y_range()
+	local start = vector():set(S.pos.x, S.pos.y + hi + 0.05, S.pos.z)
+	local rq = level.ray_query(start, vector():set(0, -1, 0), 50, rq_target.rqtBoth, obj)
+	if not rq.result then
+		say("drop: no surface below")
+		return
+	end
+	rest_on(vector():set(start.x, start.y - rq.range, start.z))
+	apply_pose(obj)
+end
+
+local function align_to_surface()
+	local n = level.nlc_ray_static_normal(vector():set(S.pos.x, S.pos.y + 0.3, S.pos.z), vector():set(0, -1, 0), 5)
+	if n:magnitude() < 0.5 then
+		say("align: no level geometry below (props do not count)")
+		return
+	end
+	local f0 = vector():set(-math.sin(S.h), 0, math.cos(S.h))
+	local k = vector():set(f0):mad(n, -f0:dotproduct(n)):normalize()
+	local i = vector():crossproduct(n, k)
+	S.h, S.p, S.b = hpb_of({ i = i, j = n, k = k })
+	apply_pose()
+end
+
+local function revert()
+	S.pos, S.h, S.p, S.b = vector():set(S.start.pos), S.start.h, S.start.p, S.start.b
+	apply_pose()
+	say("reverted")
+end
+
+-- a cancelled new object: sunk out of sight first, released once the HUD stopped targeting it. A release of the
+-- targeted item left CUIMainIngameWnd::m_pPickUpItem dangling (11.12.26 crash; engine fix after nlc-3.612.41)
+local doomed = {}
+
+local function cancel()
+	local obj = get_obj()
+	if S.new then
+		if obj then
+			obj:nlc_set_pose(vector():set(S.pos.x, S.pos.y - 10, S.pos.z), pose_angle(), 1)
+			doomed[#doomed + 1] = { id = S.id, at = time_global() + 500 }
+		else
+			local se = alife():object(S.id)
+			if se then alife():release(se, true) end
+		end
+	elseif obj then
+		S.pos, S.h, S.p, S.b = S.start.pos, S.start.h, S.start.p, S.start.b
+		restore_flags(obj, S.flags)
+		obj:nlc_set_pose(S.pos, pose_angle(), 0)
+	end
+	log_placer("cancelled")
+	end_session()
+end
+
+local function commit()
+	local obj = get_obj()
+	if not obj then return end
+	if S.frozen then
+		capture(obj)
+		end_session()
+		return
+	end
+	restore_flags(obj, S.flags)
+	obj:nlc_set_pose(S.pos, pose_angle(), 0)
+	local now = time_global()
+	S.settle = { t0 = now, still_since = now, last = vector():set(obj:position()) }
+	close_window()
+end
+
+-- key handler of the edit window; returns false when the key is not the tool's
+function on_window_key(dik, k)
+	if not S or S.pending_spawn or S.settle then return false end
+	local D = DIK_keys
+	if nudge(dik, k) then
+	elseif dik == D.DIK_LBRACKET then
+		S.step = math.max(1, S.step - 1)
+	elseif dik == D.DIK_RBRACKET then
+		S.step = math.min(#STEPS, S.step + 1)
+	elseif dik == D.DIK_T then
+		S.space = S.space % #SPACES + 1
+	elseif dik == D.DIK_L then
+		S.frozen = not S.frozen
+	elseif dik == D.DIK_SPACE then
+		drop_down()
+	elseif dik == D.DIK_N then
+		align_to_surface()
+	elseif dik == D.DIK_G then
+		S.grab = true
+		close_window()
+	elseif dik == D.DIK_TAB then
+		close_window()
+	elseif dik == D.DIK_BACK then
+		revert()
+	elseif dik == D.DIK_RETURN or dik == D.DIK_NUMPADENTER then
+		local obj = get_obj()
+		local name, ask = default_name(obj)
+		if ask and wnd then
+			wnd:AskName(name)
+		else
+			commit()
+		end
+	elseif dik == D.DIK_ESCAPE then
+		cancel()
+	else
+		return false
+	end
+	return true
+end
+
+local function spawn(text)
+	local sec, visual = string.match(text or "", "^%s*([^|%s]+)%s*|?%s*(.-)%s*$")
+	if visual == "" then visual = nil end
+	if not sec or not sys_ini:section_exist(sec) then
+		log_placer("spawn: unknown section '%s'", tostring(sec))
+		return false
+	end
+	local hit = crosshair_hit(db.actor) or vector():set(device().cam_pos):mad(device().cam_dir, 2)
+	local lv, gv = vertices_for(hit)
+	local se = alife():create(sec, hit, lv, gv)
+	if not se then
+		log_placer("spawn: create %s failed", sec)
+		return false
+	end
+	if visual then
+		local pk = get_netpk(se, 1)
+		local d = pk:get()
+		d.visual_name = visual
+		d.physic_type = 3
+		d.mass = 10
+		pk:set(d)
+	end
+	S = { pending_spawn = { id = se.id, t0 = time_global(), hit = hit, section = sec, visual = visual } }
+	return true
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- window
+
+local HELP_EDIT = "W/S A/D R/F move   Q/E yaw   Z/X pitch   C/V roll\\nShift x5   Ctrl x0.1   [ ] step   T move space\\nSpace drop   N align to surface   G grab\\nL live/frozen   Tab look around (Insert returns)\\nBackspace revert   Esc cancel   Enter name + capture"
+
+class "CUIPlacer"(CUIScriptWnd)
+
+function CUIPlacer:__init(mode) super()
+	self.mode = mode
+	self.down = {}
+	self.next_text = 0
+	self:Init(0, 0, 1024, 768)
+	local xml = CScriptXmlInit()
+	xml:ParseFile("ui_sivol_placer.xml")
+	xml:InitFrame("panel", self)
+	self.info = xml:InitStatic("info", self)
+	local help = xml:InitStatic("help", self)
+	self.help = help
+	help:SetText(HELP_EDIT)
+end
+
+function CUIPlacer:__finalize() end
+
+function CUIPlacer:Close()
+	if wnd == self then wnd = nil end
+	if self.closed then return end
+	self.closed = true
+	local holder = self:GetHolder()
+	if holder then holder:start_stop_menu(self, true) end
+	self:ClearCallbacks()
+end
+
+-- name prompt before a capture: a-z, 0-9, '-' types '_', Backspace deletes, Enter captures, Esc goes back
+local NAME_KEYS = {}
+for c in string.gmatch("abcdefghijklmnopqrstuvwxyz0123456789", ".") do
+	local dik = DIK_keys["DIK_" .. string.upper(c)]
+	if dik then NAME_KEYS[dik] = c end
+end
+if DIK_keys.DIK_MINUS then NAME_KEYS[DIK_keys.DIK_MINUS] = "_" end
+
+function CUIPlacer:AskName(default)
+	self.mode = "name"
+	self.name_text = default
+	self.down = {}
+	self.help:SetText("Name of the entry (letters, digits, '-' for '_'):\\nBackspace deletes, Enter captures, Esc goes back")
+	self:ShowName()
+end
+
+function CUIPlacer:ShowName()
+	self.info:SetText("NAME:  " .. self.name_text .. "_")
+end
+
+function CUIPlacer:NameKey(dik)
+	if dik == DIK_keys.DIK_ESCAPE then
+		self.mode = "edit"
+		self.help:SetText(HELP_EDIT)
+	elseif dik == DIK_keys.DIK_BACK then
+		self.name_text = string.sub(self.name_text, 1, -2)
+		self:ShowName()
+	elseif dik == DIK_keys.DIK_RETURN or dik == DIK_keys.DIK_NUMPADENTER then
+		if self.name_text ~= "" and S then
+			S.name = self.name_text
+			self.mode = "edit"
+			commit()
+		end
+	elseif NAME_KEYS[dik] and string.len(self.name_text) < 64 then
+		self.name_text = self.name_text .. NAME_KEYS[dik]
+		self:ShowName()
+	end
+end
+
+function CUIPlacer:Factor()
+	local k = 1
+	if self.down[DIK_keys.DIK_LSHIFT] or self.down[DIK_keys.DIK_RSHIFT] then k = k * 5 end
+	if self.down[DIK_keys.DIK_LCONTROL] or self.down[DIK_keys.DIK_RCONTROL] then k = k * 0.1 end
+	return k
+end
+
+function CUIPlacer:Update()
+	CUIScriptWnd.Update(self)
+	local now = time_global()
+	if self.mode == "edit" then
+		for dik, st in pairs(self.down) do
+			if st.rep and now >= st.next then
+				st.next = now + REPEAT_EVERY
+				if S and not S.settle then nudge(dik, self:Factor()) end
+			end
+		end
+		if now >= self.next_text then
+			self.next_text = now + 100
+			self.info:SetText(status_text())
+		end
+	end
+end
+
+function CUIPlacer:OnKeyboard(dik, keyboard_action)
+	CUIScriptWnd.OnKeyboard(self, dik, keyboard_action)
+	if keyboard_action == ui_events.WINDOW_KEY_RELEASED then
+		self.down[dik] = nil
+		return true
+	end
+	if keyboard_action ~= ui_events.WINDOW_KEY_PRESSED then return true end
+	if self.mode == "name" then
+		self:NameKey(dik)
+		return true
+	end
+	self.down[dik] = { rep = is_repeat_key(dik), next = time_global() + REPEAT_DELAY }
+	on_window_key(dik, self:Factor())
+	return true
+end
+
+local function open_window(mode)
+	if wnd then return end
+	if level.main_input_receiver() then
+		level.start_stop_menu(level.main_input_receiver(), true)
+	end
+	hud_set(nil)
+	wnd = CUIPlacer(mode)
+	level.start_stop_menu(wnd, true)
+end
+
+------------------------------------------------------------------------------------------------------------------
+-- entry points
+
+local function enabled()
+	return is_debug_mode and level.present() and db.actor ~= nil and db.actor:alive()
+end
+
+function open()
+	if not enabled() then return end
+	if S then
+		if S.pending_spawn or S.settle then return end
+		S.grab = false
+		open_window("edit")
+		return
+	end
+	local obj = target_under_crosshair()
+	if obj then
+		if begin(obj, nil) then open_window("edit") end
+	else
+		-- nothing aimed at: the F1 spawner, whose Create spawns the item here (spawner.PlaceSelected -> new)
+		if level.main_input_receiver() then
+			level.start_stop_menu(level.main_input_receiver(), true)
+		end
+		local dlg = spawner.spawn_items_dialog()
+		dlg.place_mode = true
+		level.start_stop_menu(dlg, true)
+	end
+end
+
+-- ui_main_menu, F5: the window opens once the menu is closed
+function request_open()
+	if enabled() then pending_open = true end
+end
+
+function new(text)
+	if not enabled() or S then return end
+	spawn(text)
+end
+
+local function update_pending_spawn(now)
+	local ps = S.pending_spawn
+	local obj = level.object_by_id(ps.id)
+	if obj then
+		S = nil
+		if not begin(obj, { section = ps.section, visual = ps.visual }) then return end
+		local d = device().cam_dir
+		S.h = math.atan2(d.x, -d.z) -- facing the camera
+		S.p, S.b = 0, 0
+		rest_on(ps.hit)
+		apply_pose(obj)
+		S.start = { pos = vector():set(S.pos), h = S.h, p = 0, b = 0 }
+		open_window("edit")
+	elseif now - ps.t0 > 5000 then
+		log_placer("spawn: %s id %d did not come online", ps.section, ps.id)
+		S = nil
+	end
+end
+
+local function update_settle(now, obj)
+	local st = S.settle
+	local p = obj:position()
+	if p:distance_to(st.last) > 0.001 then
+		st.last = vector():set(p)
+		st.still_since = now
+	end
+	local timed_out = now - st.t0 > SETTLE_MAX_MS
+	if (now - st.still_since >= SETTLE_STILL_MS and now - st.t0 > 300) or timed_out then
+		if timed_out then log_placer("settle: still moving after %d ms, captured anyway", SETTLE_MAX_MS) end
+		capture(obj)
+		end_session()
+	end
+end
+
+local function release_doomed()
+	local now = time_global()
+	for i = #doomed, 1, -1 do
+		local d = doomed[i]
+		if now >= d.at then
+			local se = alife():object(d.id)
+			local obj = level.object_by_id(d.id)
+			if se and obj and not obj:parent() then alife():release(se, true) end
+			table.remove(doomed, i)
+		end
+	end
+end
+
+local function on_update()
+	if #doomed > 0 then release_doomed() end
+	if pending_open then
+		if level.main_input_receiver() then return end
+		pending_open = false
+		open()
+	end
+	if not S then return end
+	local now = time_global()
+	if S.pending_spawn then
+		update_pending_spawn(now)
+		return
+	end
+	local obj = get_obj()
+	if not obj or obj:parent() then
+		log_placer("object left the level or was picked up: session ended")
+		end_session()
+		return
+	end
+	if S.settle then
+		update_settle(now, obj)
+		return
+	end
+	if S.grab and not wnd then
+		local hit = crosshair_hit(obj)
+		if hit then
+			rest_on(hit)
+			apply_pose(obj)
+		end
+	end
+	gizmo_draw()
+	if not wnd and now >= (S.next_hud or 0) then
+		S.next_hud = now + 100
+		hud_set(status_text())
+	end
+end
+
+local function on_key(key, bind)
+	if S and key == REOPEN_KEY and not wnd and not level.main_input_receiver() then
+		open()
+	end
+end
+
+local function on_before_save()
+	if S then
+		log_placer("saving during an edit: session ended, the object keeps its current pose")
+		if S.pending_spawn or S.settle then
+			end_session()
+			return
+		end
+		local obj = get_obj()
+		if obj then
+			restore_flags(obj, S.flags)
+			obj:nlc_set_pose(S.pos, pose_angle(), 0)
+		end
+		end_session()
+	end
+end
+
+local function on_first_update()
+	S, wnd, pending_open, doomed = nil, nil, false, {}
+	gizmo_clear()
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_key", fun = on_key })
+	sm:subscribe({ signal = "on_before_save_game", fun = on_before_save })
+end

@@ -168,6 +168,7 @@ protected:
 
 public:
     void SetPickUpItem(CInventoryItem* PickUpItem);
+    void ForgetPickUpItem(const CInventoryItem* item) { if (m_pPickUpItem == item) SetPickUpItem(nullptr); } // NLC: CInventoryItem::net_Destroy
 
     DECLARE_SCRIPT_REGISTER_FUNCTION
 };

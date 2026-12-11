@@ -5,6 +5,15 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.41 (2026-12-11)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `7433C7DF402A4DEE5D4895D6A661DB7818F6FC14A4879CBF5B7DC539BE07155E` (archived with its PDB in `nlc_tools/builds/20261211_064402_7433c7df`).
+- **Status:** experimental, runtime pending. Placement tool (`docs/PLACEMENT_TOOL_DESIGN.md`).
+- `game_object:nlc_set_pose(pos, angle, fix_mode)`: puts an unparented, non-living object at a pose (angle in the `o_Angle` XYZ convention) through `CPhysicsShell::SetGlTransformDynamic`, zeroes its velocities, fixes (1), releases (2) or keeps (0) every element, wakes the shell; objects without a shell get XFORM + spatial only. Refusals are logged as `! [nlc_set_pose]`.
+- `game_object:nlc_visual_bbox()`: local-space `Fbox` of the visual. `level.nlc_ray_static_normal(start, dir, range)`: unit normal of the static triangle a ray hits, facing the ray origin.
+- Required game data: `sivol_placer.script`, `sivol_placements.script`, `ogse_signals_addons_list.script`, `ui_main_menu.script` (F5), `sak_off_corpses.script`, `config/ui/ui_sivol_placer.xml`, `ui_custom_msgs.xml`, `ui_custom_msgs_16.xml`, `config/misc/sivol_placements.ltx`.
+
 ## nlc-3.612.40 (2026-12-11)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

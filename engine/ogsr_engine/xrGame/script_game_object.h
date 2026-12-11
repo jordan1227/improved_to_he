@@ -244,6 +244,8 @@ public:
     // NLC: puppet pose in one call (position + heading, no AI turn lag), impulse-free push, cycle playback speed
     void nlc_set_npc_transform(Fvector pos, Fvector dir);
     bool nlc_push(Fvector dir, float speed, float up);
+    bool nlc_set_pose(Fvector pos, Fvector angle, int fix_mode); // NLC: placement tool (sivol_placer)
+    Fbox nlc_visual_bbox(); // NLC: placement tool, local-space box of the visual
     void nlc_set_cycle_speed(float scale);
 
     // CAI_Stalker

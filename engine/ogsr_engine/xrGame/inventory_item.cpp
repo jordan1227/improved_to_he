@@ -31,6 +31,9 @@
 #endif
 
 #include "ui/UICellCustomItems.h"
+#include "HUDManager.h" // NLC: net_Destroy forgets the HUD pick-up item
+#include "UI.h"
+#include "ui/UIMainIngameWnd.h"
 
 CInventoryItem::CInventoryItem()
 {
@@ -376,6 +379,14 @@ void CInventoryItem::net_Destroy()
 {
     // the icons of this item outside the lists keep its section, not the object going away
     CUIInventoryCellItem::ForgetItem(this);
+
+    // NLC: the HUD pick-up icon and the actor's crosshair target keep raw pointers to the targeted item; an item
+    // released while targeted left them dangling (11.12.26: placement-tool cancel, crash in
+    // CUIMainIngameWnd::UpdatePickUpItem -> create_item_cell on the freed item)
+    if (g_actor && g_actor->inventory().m_pTarget == this)
+        g_actor->inventory().m_pTarget = nullptr;
+    if (g_hud && HUD().GetUI() && HUD().GetUI()->UIMainIngameWnd)
+        HUD().GetUI()->UIMainIngameWnd->ForgetPickUpItem(this);
 
     //инвентарь которому мы принадлежали
     //.	m_pCurrentInventory = NULL;

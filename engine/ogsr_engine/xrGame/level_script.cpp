@@ -459,6 +459,37 @@ script_rq_result PerformRayQuery(Fvector start, Fvector dir, float range, collid
     return res;
 }
 
+// NLC: placement tool (sivol_placer). Unit normal of the static triangle a ray (start, dir, range) hits, turned to
+// face the ray origin; (0,0,0) when the ray hits no static geometry.
+Fvector nlc_ray_static_normal(Fvector start, Fvector dir, float range)
+{
+    Fvector n{0.f, 0.f, 0.f};
+    if (!_valid(start) || !_valid(dir) || dir.magnitude() < EPS_L || range <= 0.f)
+        return n;
+    dir.normalize();
+    collide::rq_result RQ;
+    if (!Level().ObjectSpace.RayPick(start, dir, range, collide::rqtStatic, RQ, nullptr))
+        return n;
+    CDB::MODEL* model = Level().ObjectSpace.GetStaticModel();
+    if (RQ.O || RQ.element < 0 || size_t(RQ.element) >= model->get_tris_count())
+        return n;
+    const CDB::TRI& T = Level().ObjectSpace.GetStaticTris()[RQ.element];
+    const Fvector* V = Level().ObjectSpace.GetStaticVerts();
+    Fvector a, b;
+    a.sub(V[T.verts[1]], V[T.verts[0]]);
+    b.sub(V[T.verts[2]], V[T.verts[1]]);
+    n.crossproduct(a, b);
+    if (n.magnitude() < EPS_S)
+    {
+        n.set(0.f, 0.f, 0.f);
+        return n;
+    }
+    n.normalize();
+    if (n.dotproduct(dir) > 0.f)
+        n.invert();
+    return n;
+}
+
 /*void DisableActorCallbacks(u32 _fl)
 {
     psCallbackFlags.set(_fl, true);
@@ -1335,6 +1366,7 @@ void CLevel::script_register(lua_State* L)
             def("get_change_level_wnd", &GetUIChangeLevelWnd), def("update_belt_slots_count", update_belt_slots_count),
 
             def("ray_query", &PerformRayQuery),
+            def("nlc_ray_static_normal", &nlc_ray_static_normal), // NLC: placement tool
 
             // Real Wolf 07.07.2014
             def("vertex_id", ((u32(*)(const Fvector&)) & vertex_id)), def("vertex_id", ((u32(*)(u32, const Fvector&)) & vertex_id)), def("nearest_vertex_id", &nearest_vertex_id),

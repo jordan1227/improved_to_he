@@ -846,6 +846,7 @@ table_medkits = {
 	"medkit_scientic",
 	"antirad",
 	"bandage",	
+	"improvised_splint", -- sivol: splint for broken bones
 	-- Old HE: "dimedrol" (merged into sleeping_pill)
 	"sleeping_pill",
 	"flask_army",
@@ -925,6 +926,7 @@ table_mutant_parts = {
 table_devices = {
 	"wpn_binoc",
 	"device_torch",
+	"accum_exo", -- sivol: exoskeleton accumulator
 	"device_pda_npc",
 	"detector_art",
 	"detector_simple",
@@ -1270,6 +1272,7 @@ function spawn_items_dialog:FillList_Stalkers() self:OnTableNameFillList( table_
 -- flush !collect_info_portions.main(true)
 
 function spawn_items_dialog:FillList_Infoportions()
+	if self.place_mode then return end -- sivol: no main menu behind the placement tool's spawner
 	if self.owner.info_menu == nil then
 		self.owner.info_menu = ui_info_menu.CUIInfoMenu()
 		self.owner.info_menu.owner = self.owner
@@ -1334,6 +1337,10 @@ function spawn_items_dialog:OnButton_create_clicked()
 	if not item then return end
 	self.selected_index = item_index
 
+	if self.place_mode then
+		self:PlaceSelected( item )
+		return
+	end
 	if self.spawn_type == "teleport" then
 		if not teleport_level_lookup[item] then return end
 		local console = get_console()
@@ -1477,7 +1484,26 @@ function spawn_items_dialog:KillSelected( item, actor )
 	return true
 end
 
+-- sivol: opened by the placement tool (sivol_placer, Esc -> F5 with nothing aimed at): the chosen item is spawned
+-- at the crosshair and edited there instead of going to the inventory. Item tabs only.
+function spawn_items_dialog:PlaceSelected( item )
+	if not item or string.find( item, "^>" ) then return end
+	local section = item
+	if self.spawn_type == "dynamic" then
+		section = item .. "_dyn" .. ( self.current_dyn or 3 ) .. "d"
+	elseif self.spawn_type ~= "actor" then
+		return
+	end
+	if not system_ini():section_exist( section ) then return end
+	self:OnButton_close_clicked()
+	sivol_placer.new( section )
+end
+
 function spawn_items_dialog:OnButton_close_clicked()
+	if self.place_mode then
+		self:GetHolder():start_stop_menu( self, true )
+		return
+	end
 	self:GetHolder():start_stop_menu( self, true )
 	self.owner:Show( true )
 	if level.present() and db.actor and db.actor:alive() then

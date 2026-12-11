@@ -47,6 +47,10 @@
 #include "PHCharacter.h" // NLC: nlc_set_npc_transform (before PHCollideValidator.h: its inline checks need CPHObject)
 #include "PHCollideValidator.h"
 #include "nlc_stealth.h"
+#include "PhysicsShellHolder.h" // NLC: nlc_set_pose
+#include "PhysicsShell.h"
+#include "entity_alive.h"
+#include "../Include/xrRender/RenderVisual.h" // NLC: nlc_visual_bbox
 
 void CScriptGameObject::explode(u32 level_time)
 {
@@ -497,6 +501,82 @@ bool CScriptGameObject::nlc_push(Fvector dir, float speed, float up)
     cps->movement()->EnableCharacter(); // a body at rest sleeps: a velocity set on it never moves it
     cps->movement()->SetVelocity(velocity);
     return true;
+}
+
+// NLC: placement tool (sivol_placer). Puts an unparented object at pos with angle in the o_Angle convention
+// (XYZ radians, as net_Spawn applies it: XFORM().setXYZ). fix_mode: 0 keeps each element's fixed state, 1 fixes
+// every element (frozen: no gravity, no integration), 2 releases every element (live physics). Velocities are
+// zeroed and the shell is woken, so a released object falls from the new pose. Objects without a physics shell
+// (inventory boxes, static visuals) get only XFORM + spatial. Returns false, with a script-log error, when it did
+// nothing (parented, alive, invalid input, inactive shell). Msg, not script_log: script_log is empty in release.
+bool CScriptGameObject::nlc_set_pose(Fvector pos, Fvector angle, int fix_mode)
+{
+    CGameObject& obj = object();
+    if (obj.H_Parent())
+    {
+        Msg("! [nlc_set_pose] object [%s] has a parent", obj.cName().c_str());
+        return false;
+    }
+    CEntityAlive* alive = smart_cast<CEntityAlive*>(&obj);
+    if (alive && alive->g_Alive())
+    {
+        Msg("! [nlc_set_pose] object [%s] is a living character", obj.cName().c_str());
+        return false;
+    }
+    if (!_valid(pos) || !_valid(angle) || fix_mode < 0 || fix_mode > 2)
+    {
+        Msg("! [nlc_set_pose] invalid pose or fix_mode %d for [%s]", fix_mode, obj.cName().c_str());
+        return false;
+    }
+
+    Fmatrix F;
+    F.setXYZ(angle);
+    F.c.set(pos);
+
+    CPhysicsShellHolder* holder = smart_cast<CPhysicsShellHolder*>(&obj);
+    CPhysicsShell* shell = holder ? holder->PPhysicsShell() : nullptr;
+    if (shell)
+    {
+        if (!shell->isActive())
+        {
+            Msg("! [nlc_set_pose] physics shell of [%s] is not active", obj.cName().c_str());
+            return false;
+        }
+        // relative move of every element (SetGlTransformDynamic), so jointed shells keep their bone layout
+        shell->SetGlTransformDynamic(F);
+        const Fvector zero{0.f, 0.f, 0.f};
+        shell->set_LinearVel(zero);
+        shell->set_AngularVel(zero);
+        if (fix_mode != 0)
+        {
+            const u16 n = shell->get_ElementsNumber();
+            for (u16 i = 0; i < n; ++i)
+            {
+                CPhysicsElement* e = shell->get_ElementByStoreOrder(i);
+                if (!e)
+                    continue;
+                if (fix_mode == 1)
+                    e->Fix();
+                else
+                    e->ReleaseFixed();
+            }
+        }
+        shell->Enable();
+    }
+    obj.XFORM().set(F);
+    obj.spatial_move();
+    return true;
+}
+
+// NLC: placement tool. Local-space bounding box of the object's visual (zero box when it has none).
+Fbox CScriptGameObject::nlc_visual_bbox()
+{
+    Fbox b;
+    if (object().Visual())
+        b.set(object().Visual()->getVisData().box);
+    else
+        b.set(0.f, 0.f, 0.f, 0.f, 0.f, 0.f);
+    return b;
 }
 
 // NLC: playback speed of the running cycles as a multiple of their authored speed (1 = as authored).
