@@ -1,6 +1,131 @@
-<!-- nlc-changelog-head: 4e5f8ee536c9ff8301fe1a42e64060799463dddf -->
+<!-- nlc-changelog-head: b300bfef31b4a5a603f25d05363f73932e75b957 -->
 
 # NLC Improved changelog
+
+<!-- nlc-changelog-commit: b300bfef31b4a5a603f25d05363f73932e75b957 -->
+## 11.12.26 10:18 МСК - Add in-game world placement tool
+
+Commit: [b300bfe](https://github.com/jordan1227/improved_to_he/commit/b300bfef31b4a5a603f25d05363f73932e75b957)
+
+### Description
+
+Add a debug placement editor and persistent authored placements for new and existing saves, with engine support for object poses and surface normals. Also prevent stale HUD pointers when targeted items are destroyed.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- A gamedata/config/misc/sivol_placements.ltx
+- M gamedata/config/ui/ui_custom_msgs.xml
+- M gamedata/config/ui/ui_custom_msgs_16.xml
+- A gamedata/config/ui/ui_sivol_placer.xml
+- M gamedata/scripts/amk/amk_offline_alife.script
+- M gamedata/scripts/kotovod/spawner.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- M gamedata/scripts/sak/sak_off_corpses.script
+- A gamedata/scripts/sivol/sivol_placements.script
+- A gamedata/scripts/sivol/sivol_placer.script
+- M gamedata/scripts/sivol/sivol_worldspawns.script
+- M gamedata/scripts/ui/ui_main_menu.script
+
+### Other repository files changed
+
+- M .gitignore
+- M engine/CHANGELOG_NLC.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/inventory_item.cpp
+- M engine/ogsr_engine/xrGame/level_script.cpp
+- M engine/ogsr_engine/xrGame/script_game_object.h
+- M engine/ogsr_engine/xrGame/script_game_object2.cpp
+- M engine/ogsr_engine/xrGame/script_game_object_script2.cpp
+- M engine/ogsr_engine/xrGame/ui/UIMainIngameWnd.h
+
+<!-- nlc-changelog-commit: 48f7e04fceabfb22ae609e80ad9a1a2b536a9ac6 -->
+## 11.12.26 08:09 МСК - Update Agroprom secret outfit
+
+Commit: [48f7e04](https://github.com/jordan1227/improved_to_he/commit/48f7e04fceabfb22ae609e80ad9a1a2b536a9ac6)
+
+### Description
+
+Replace the Monolith scientific outfit with the upgraded Monolith gas outfit in treasure 0008.
+
+### Game files changed
+
+- M gamedata/config/misc/treasure_manager.ltx
+
+<!-- nlc-changelog-commit: 09b716305c882a0e9741830285c2fc42c7328e6f -->
+## 11.12.26 07:50 МСК - Show barter item quantities in list
+
+Commit: [09b7163](https://github.com/jordan1227/improved_to_he/commit/09b716305c882a0e9741830285c2fc42c7328e6f)
+
+### Description
+
+Display an `xN` suffix for barter items with quantities greater than one.
+
+### Game files changed
+
+- M gamedata/scripts/ui/ui_barter.script
+
+<!-- nlc-changelog-commit: b4a5572bac23f4ef9445c6a19e6c3aee3e5278bb -->
+## 11.12.26 07:44 МСК - Add optional tier-specific artifact icons
+
+Commit: [b4a5572](https://github.com/jordan1227/improved_to_he/commit/b4a5572bac23f4ef9445c6a19e6c3aee3e5278bb)
+
+### Description
+
+Add the `g_art_tier_icons` option and icon atlas entries for dynamic artifact variants. Update engine and script icon readers to honor alternate icon sections, with the option enabled by default.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/misc/artefacts.ltx
+- M gamedata/config/misc/artefacts_dynamic.ltx
+- A gamedata/config/misc/artefacts_tier_icons.ltx
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/config/ui/ui_mm_opt.xml
+- M gamedata/scripts/dsh.script
+- M gamedata/scripts/kotovod.script
+- M gamedata/scripts/kotovod/spawner.script
+- M gamedata/scripts/sak/sak.script
+- M gamedata/scripts/ui/ui_barter.script
+- M gamedata/scripts/ui/ui_mm_opt_gameplay.script
+- M gamedata/scripts/ui/ui_mm_opt_main.script
+- M gamedata/scripts/ui/windows.script
+- A gamedata/textures/ui/ui_icon_equipment_17.dds
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/console_commands.cpp
+- M engine/ogsr_engine/xrGame/inventory_item.cpp
+- M engine/ogsr_engine/xrGame/inventory_item.h
+- M engine/ogsr_engine/xrGame/ui/UICellCustomItems.cpp
+- M engine/ogsr_engine/xrGame/ui/UIIconParams.cpp
+- M engine/ogsr_engine/xrGame/ui/UIIconParams.h
+- M engine/ogsr_engine/xrGame/ui/UIInventoryLayout.cpp
+- M engine/ogsr_engine/xrGame/ui/UIInventoryLayout.h
+- M engine/ogsr_engine/xrGame/ui/UIItemInfo.cpp
+- M engine/ogsr_engine/xrGame/ui/UIMainIngameWnd.cpp
+
+<!-- nlc-changelog-commit: 7f5addd6cbbf15246f482747c378fdc28d0a057d -->
+## 10.12.26 19:15 МСК - манифест
+
+Commit: [7f5addd](https://github.com/jordan1227/improved_to_he/commit/7f5addd6cbbf15246f482747c378fdc28d0a057d)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M CHANGELOG.md
+- M manifest.txt
 
 <!-- nlc-changelog-commit: 4e5f8ee536c9ff8301fe1a42e64060799463dddf -->
 ## 10.12.26 19:11 МСК - Merge branch 'main' of https://github.com/jordan1227/improved_to_he
