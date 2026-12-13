@@ -659,7 +659,7 @@ local CULL_DONE  = "esc_wolf_eliminate_mutants_done"
 local CULL_FAIL  = "esc_wolf_task_failed"
 local CULL_INFOS = { "esc_wolf_1_mutants", "esc_wolf_2_mutants" }
 local CULL_TIMER = "esc_wolf_eliminate_lager"
-local CULL_HOURS = 12
+local CULL_HOURS = 15
 local CULL_SPOT  = "eliminate_lager_location"
 
 local cull_pairs = {
@@ -674,6 +674,9 @@ local cull_kind = {
 	esc2_dogs_zamost = "dog", esc_dogs_swarm = "dog",
 	esc_flesh_1 = "flesh", esc_flesh_2 = "flesh", esc_small_home6 = "flesh",
 }
+
+-- place text from this news_data landmark instead of the nearest one (8.6)
+local cull_anchor = { esc_small_home1 = 2 }
 
 local cull_min     = { boar = 2, dog = 3, flesh = 2 }
 local cull_section = { boar = "boar_weak", dog = "dog_weak", flesh = "flesh_weak" }
@@ -805,16 +808,43 @@ local function cull_all_cleared()
 	return true
 end
 
-local function cull_lairs_text()
-	local lname = level.name()
+-- where a lair is, in the news place wording (rus and eng)
+local function cull_place( name )
+	local obj = alife():object( name )
+	if not obj then return "" end
+	local lname = news_main.get_object_levelname( obj )
+	local place = news_main.get_point_description( lname, vector():set( obj.position ), cull_anchor[ name ] ) or ""
+	local lp = news_eng.active() and news_eng.level_phrase( lname ) or ( news_data.level_name[ lname ] and news_data.level_name[ lname ][ 2 ] )
+	local s, e = string.find( place, lp or "", 1, true )
+	if lp and lp ~= "" and s then
+		place = string.sub( place, 1, s - 1 ) .. string.sub( place, e + 1 )
+	end
+	return ( string.gsub( string.gsub( place, "^%s+", "" ), "%s+$", "" ) )
+end
+
+-- lair names to list: all of the pair, or only those not cleared yet
+local function cull_lairs_text( only_left )
 	local text = game.translate_string( "esc_wolf_cull_list_header" ) .. "\\n"
-	for k, name in ipairs( cull_pairs[ cull_pair_index() ] ) do
-		local obj = alife():object( name )
-		if obj then
-			text = text .. k .. ". " .. news_main.get_point_description( lname, vector():set( obj.position ) ) .. ";\\n"
+	local k = 0
+	for i, name in ipairs( cull_pairs[ cull_pair_index() ] ) do
+		if not ( only_left and has_alife_info( CULL_INFOS[ i ] ) ) then
+			local place = cull_place( name )
+			if place ~= "" then
+				k = k + 1
+				text = text .. k .. ". " .. place .. ";\\n"
+			end
 		end
 	end
 	return text
+end
+
+-- "thinking aloud" hint for a player whose PDA would drop the tip (none, broken, flat or charging)
+local function cull_think( key, p1, p2 )
+	if not ( db.actor:has_info( "pda_is_broken" ) or pda_battery.news_blocked() ) then return end
+	local text = game.translate_string( key )
+	text = string.gsub( text, "{p1}", function() return p1 or "" end )
+	text = string.gsub( text, "{p2}", function() return p2 or "" end )
+	sak.send_tip_local( text, game.translate_string( "thinking_out_loud" ), 0, 15, "g_g", "sak", "yellow" )
 end
 
 -- he_quest_target_lock: OLR and offline A-life leave the targets alone while the job runs
@@ -854,6 +884,8 @@ function esc_wolf_cull_on_accept()
 	sak.create_items( "ammo_9x18_fmj", 2 )
 	sak.create_items( "bandage", 2 )
 	sak.create_items( "medkit", 1 )
+	local names = cull_pairs[ d.pair ]
+	cull_think( "esc_wolf_cull_hint_accept", cull_place( names[ 1 ] ), cull_place( names[ 2 ] ) )
 	cull_log( "accepted, pair %d", d.pair )
 end
 
@@ -863,6 +895,11 @@ end
 
 function esc_wolf_cull_not_done()
 	return not cull_all_cleared()
+end
+
+function esc_wolf_cull_tell_left()
+	local tex, rect = get_texture_info( "ui_iconsTotal_eliminate_lager" )
+	db.actor:give_talk_message( cull_lairs_text( true ), tex, rect, "iconed_trade_info" )
 end
 
 function esc_wolf_cull_on_reward()
@@ -885,6 +922,7 @@ function eliminate_lager_timer_end( parent )
 	for _, v in ipairs( CULL_INFOS ) do db.actor:disable_info_portion( v ) end
 	cull_clear()
 	sak.send_tip( game.translate_string( "esc_wolf_cull_timeout" ), game.translate_string( "esc_wolf_name" ), 0, 30, "stalker", "sak", "red" )
+	cull_think( "esc_wolf_cull_hint_timeout" )
 	cull_log( "timer ran out, job failed" )
 end
 
@@ -898,6 +936,17 @@ local function cull_group( i )
 	db.actor:give_info_portion( CULL_INFOS[ i ] )
 	cull_spot( rec, false )
 	cull_log( "lair %s cleared", rec.smart )
+	local j = 3 - i
+	local other = d.lairs[ j ]
+	if has_alife_info( CULL_INFOS[ j ] ) or not other or cull_alive_count( other ) == 0 then
+		if not d.both_hint then
+			d.both_hint = true
+			set_value( CULL_KEY, d )
+			cull_think( "esc_wolf_cull_hint_both" )
+		end
+	else
+		cull_think( "esc_wolf_cull_hint_one", cull_place( other.smart ) )
+	end
 	return true
 end
 
@@ -956,6 +1005,26 @@ function esc_wolf_eliminate_lager_done( dlg )
 	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_progress", "120", "1", -10000 )
 	ps = phr:GetPhraseScript()
 	ps:AddPrecondition( "new_quests.esc_wolf_cull_not_done" )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_progress_reply", "121", "120", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddAction( "new_quests.esc_wolf_cull_tell_left" )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_progress_ack", "122", "121", -10000 )
+	ps = phr:GetPhraseScript()
+	ps:AddAction( "dialogs.break_dialog" )
+end
+
+-- one reproach after the job ran out of time (dialogs.xml esc_wolf_cull_failed)
+function esc_wolf_cull_failed_dlg( dlg )
+	task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_fail_ask", "0", "", -10000 )
+
+	local phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_fail_reply", "1", "0", -10000 )
+	local ps = phr:GetPhraseScript()
+	ps:AddGiveInfo( "esc_wolf_cull_reproached" )
+
+	phr = task_manager.Dlg_AddPhrase( dlg, "esc_wolf_cull_fail_ack", "2", "1", -10000 )
+	ps = phr:GetPhraseScript()
 	ps:AddAction( "dialogs.break_dialog" )
 end
 
@@ -972,11 +1041,20 @@ function esc_wolf_cull_debug()
 	for i, rec in ipairs( d.lairs ) do
 		local total = 0
 		for _ in pairs( rec.ids ) do total = total + 1 end
-		cull_log( "lair %d %s: %d alive of %d, info %s", i, rec.smart, cull_alive_count( rec ), total,
-			tostring( has_alife_info( CULL_INFOS[ i ] ) ) )
+		local smart = rec.smart_id and alife():object( rec.smart_id )
+		cull_log( "lair %d %s: %d alive of %d, info %s, spot %s, place '%s'", i, rec.smart, cull_alive_count( rec ), total,
+			tostring( has_alife_info( CULL_INFOS[ i ] ) ),
+			tostring( rec.smart_id and level.map_has_object_spot( rec.smart_id, CULL_SPOT ) ), cull_place( rec.smart ) )
 		for id, v in pairs( rec.ids ) do
-			cull_log( "  %s %s %s alive=%s locked=%s", id, v.sec, v.name, tostring( cull_is_alive( tonumber( id ), v ) ),
-				tostring( he_quest_target_lock.is_locked_id( tonumber( id ) ) ) )
+			local se = alife():object( tonumber( id ) )
+			local where = "released"
+			if se then
+				where = string.format( "online=%s level=%s dist=%.0f", tostring( se.online ),
+					alife():level_name( game_graph():vertex( se.m_game_vertex_id ):level_id() ),
+					smart and se.position:distance_to( smart.position ) or -1 )
+			end
+			cull_log( "  %s %s %s alive=%s locked=%s %s", id, v.sec, v.name, tostring( cull_is_alive( tonumber( id ), v ) ),
+				tostring( he_quest_target_lock.is_locked_id( tonumber( id ) ) ), where )
 		end
 	end
 end
@@ -989,7 +1067,7 @@ end
 function esc_wolf_cull_reset()
 	cull_clear()
 	timers.stop_timer( CULL_TIMER )
-	for _, v in ipairs( { CULL_START, CULL_DONE, CULL_FAIL, CULL_INFOS[ 1 ], CULL_INFOS[ 2 ] } ) do
+	for _, v in ipairs( { CULL_START, CULL_DONE, CULL_FAIL, CULL_INFOS[ 1 ], CULL_INFOS[ 2 ], "esc_wolf_cull_reproached" } ) do
 		db.actor:disable_info_portion( v )
 	end
 	cull_log( "reset: job can be offered again" )

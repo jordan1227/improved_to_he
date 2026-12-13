@@ -79,6 +79,7 @@ local function load_templates()
 				level = read_str(ini, id, "level", ""),
 				tier = read_num(ini, id, "tier", 1),
 				has_info = split(read_str(ini, id, "has_info", "")),
+				has_all = split(read_str(ini, id, "has_all", "")), -- sivol: every one of these
 				no_info = split(read_str(ini, id, "no_info", "")),
 				min_chapter = read_num(ini, id, "min_chapter", 0),
 				max_chapter = read_num(ini, id, "max_chapter", 4),
@@ -264,6 +265,9 @@ local function blocked_by(t, st, forced)
 		if t.kind == "ambush" and not olr_cfg.on("enc_ambush") then return "ambush off" end
 		if t.kind == "infestation" and not olr_cfg.on("enc_infestation") then return "infestation off" end
 		if #t.has_info > 0 and not any_info(t.has_info) then return "has_info" end
+		for i = 1, #t.has_all do
+			if not has_alife_info(t.has_all[i]) then return "has_all" end
+		end
 		if #t.no_info > 0 and any_info(t.no_info) then return "no_info" end
 		local ch = olr_cfg.chapter()
 		if ch < t.min_chapter or ch > t.max_chapter then return "chapter" end
@@ -751,6 +755,12 @@ function update()
 	local time_now = now()
 	if not st.next_tick then
 		st.next_tick = time_now + next_period()
+	elseif not he_pda_model.get_pda() then
+		st.wait_pda = true -- sivol: no PDA, no tick; the period restarts once one is found
+	elseif st.wait_pda then
+		st.wait_pda = nil
+		st.next_tick = time_now + next_period()
+		log2("[news_enc] PDA found, next tick in %.1f h", (st.next_tick - time_now) / 60)
 	elseif time_now >= st.next_tick and may_tick() then
 		if run_tick(st) then
 			st.next_tick = time_now + next_period()
