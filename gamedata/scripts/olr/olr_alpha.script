@@ -83,9 +83,11 @@ local function refusal(st, se, forced)
 end
 
 -- [HE-PORT] game seconds until the Zone makes the next alpha itself (alpha_every_days min,max)
-function next_gap()
-	local a, b = string.match(tostring(config().alpha_every_days), "([%d%.]+)%s*,%s*([%d%.]+)")
-	a, b = tonumber(a) or 5, tonumber(b) or 8
+-- [sivol] first: the game's first one (alpha_first_days, falls back to alpha_every_days)
+function next_gap(first)
+	local spec = first and config().alpha_first_days or config().alpha_every_days
+	local a, b = string.match(tostring(spec or config().alpha_every_days), "([%d%.]+)%s*,%s*([%d%.]+)")
+	a, b = tonumber(a) or 3, tonumber(b) or 6
 	return math.floor(( a + math.random() * ( b - a ) ) * 86400)
 end
 
@@ -315,7 +317,7 @@ function update()
 	local sim = alife()
 	local n = timers.Get_Game_Seconds()
 	if not st.next_alpha then
-		st.next_alpha = n + next_gap()
+		st.next_alpha = n + next_gap(next(st.alphas or {}) == nil) -- [sivol] sooner while none was ever made
 		changed = true
 		alog("the next alpha by day %.1f at the latest", st.next_alpha / 86400 + 1)
 	elseif n >= st.next_alpha then

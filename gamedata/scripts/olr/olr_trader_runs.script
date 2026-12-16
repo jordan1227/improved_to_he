@@ -1052,6 +1052,7 @@ end
 
 -- the man at the generator, whoever holds that job now
 local function generator_man(e)
+	if not ( e and e.gulag ) then return nil end -- [sivol] service errands have no generator (alife():object(nil) faults)
 	local smart = alife():object(e.gulag)
 	local g = smart and smart.gulag
 	if not g then return nil end
@@ -2176,8 +2177,10 @@ function fuel_state()
 	local want = olr_store.get(FUEL_KEY) or {}
 	for key, e in pairs(errands) do
 		local rec = want[key]
-		elog("%s fuelled=%s man=%s runners go in %s", key, tostring(has_alife_info(FUEL_INFO[key])), tostring(generator_man(e)),
-			type(rec) == "table" and string.format("%.1f h", ( rec.at - n ) / 3600) or "-")
+		if FUEL_INFO[key] then -- [sivol] fuel errands only; service errands are in olr_services.report()
+			elog("%s fuelled=%s man=%s runners go in %s", key, tostring(has_alife_info(FUEL_INFO[key])), tostring(generator_man(e)),
+				type(rec) == "table" and string.format("%.1f h", ( rec.at - n ) / 3600) or "-")
+		end
 	end
 	for key, run in pairs(load_runs()) do
 		if run.kind == "fuel" then

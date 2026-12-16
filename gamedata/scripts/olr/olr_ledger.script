@@ -1,0 +1,144 @@
+-- [sivol] Saved day ledgers for the OLR "this session" counters (docs/ALIFE_HEALTH_SWEEP.md, Tooling).
+--
+-- The OLR modules count what they did in Lua locals that start at zero on every load, so a report right after
+-- loading a save always reads zero. This module keeps their growth per game day in the save: every SYNC_MS it asks
+-- each module for its counters (session_counts(): a flat table of name -> number), adds what grew since the last
+-- look to today's bucket, and keeps the last KEEP_DAYS days. Nothing in the modules changes but the getter.
+--
+-- fl olr_ledger.report()              every module, the last days one line each
+-- fl olr_ledger.report("olr_daytrips") one module
+-- olr_ledger.totals(mod, days)         summed counters of the last `days` days (today included), for olr_census.health
+
+local KEY = "nlc.olr_ledger"
+local SYNC_MS = 30000
+local KEEP_DAYS = 7
+
+-- module name -> its getter; a module missing or without the getter is skipped
+MODULES = {
+	"olr_daytrips", "olr_offline_hunts", "olr_regroup", "olr_rest", "olr_roadwatch", "olr_robbery",
+	"olr_services", "olr_gear", "olr_amk_offline", "olr_reactive",
+}
+
+local last = {}       -- module -> counter -> value seen at the last sync (session values, not saved)
+local next_sync = 0
+
+local function day_index()
+	return math.floor(timers.Get_Game_Seconds() / 86400)
+end
+
+local function state()
+	local st = olr_store.get(KEY)
+	if type(st) ~= "table" or type(st.days) ~= "table" then
+		st = { days = {} }
+		olr_store.put(KEY, st)
+	end
+	return st
+end
+
+local function prune(st)
+	local keys = {}
+	for k in pairs(st.days) do table.insert(keys, tonumber(k)) end
+	table.sort(keys)
+	for i = 1, #keys - KEEP_DAYS do st.days[tostring(keys[i])] = nil end
+end
+
+local function getter(mod)
+	local m = _G[mod]
+	return type(m) == "table" and type(m.session_counts) == "function" and m.session_counts or nil
+end
+
+function sync()
+	if not ( db.actor and db.oGameStartTime ) then return end -- the game clock starts in do_start_game
+	local st = state()
+	local dk = tostring(day_index())
+	local day = st.days[dk]
+	local changed = false
+	for _, mod in ipairs(MODULES) do
+		local get = getter(mod)
+		local now_t = get and get()
+		if type(now_t) == "table" then
+			local seen = last[mod] or {}
+			last[mod] = seen
+			for k, v in pairs(now_t) do
+				if type(v) == "number" then
+					local grew = v - ( seen[k] or 0 )
+					if grew > 0 then
+						if not day then
+							day = { label = level.get_time_days(), c = {} }
+							st.days[dk] = day
+							prune(st)
+						end
+						local row = day.c[mod] or {}
+						day.c[mod] = row
+						row[k] = ( row[k] or 0 ) + grew
+						changed = true
+					end
+					seen[k] = v
+				end
+			end
+		end
+	end
+	if changed then olr_store.put(KEY, st) end
+end
+
+-- summed counters of one module over the last `days` game days, today included
+function totals(mod, days)
+	local st = state()
+	local from = day_index() - ( days or 3 ) + 1
+	local out = {}
+	for dk, day in pairs(st.days) do
+		if tonumber(dk) >= from and day.c[mod] then
+			for k, v in pairs(day.c[mod]) do out[k] = ( out[k] or 0 ) + v end
+		end
+	end
+	return out
+end
+
+function days_kept()
+	local n = 0
+	for _ in pairs(state().days) do n = n + 1 end
+	return n
+end
+
+function joined(t)
+	local list = {}
+	for k, v in pairs(t) do table.insert(list, k .. "=" .. v) end
+	table.sort(list)
+	return #list > 0 and table.concat(list, " ") or "nothing"
+end
+
+function report(only)
+	sync()
+	local st = state()
+	local keys = {}
+	for k in pairs(st.days) do table.insert(keys, tonumber(k)) end
+	table.sort(keys)
+	log2("[olr_ledger] %d saved days, today is day index %d", #keys, day_index())
+	for _, mod in ipairs(MODULES) do
+		if not only or only == mod then
+			for _, k in ipairs(keys) do
+				local day = st.days[tostring(k)]
+				if day.c[mod] then log2("[olr_ledger]   %s day %s: %s", mod, tostring(day.label), joined(day.c[mod])) end
+			end
+		end
+	end
+end
+
+local function on_update()
+	local now = time_global()
+	if now < next_sync then return end
+	next_sync = now + SYNC_MS
+	sync()
+end
+
+-- olr_store writes its keys in its own on_before_save_game handler, which may run before this one: write the ledger
+-- key directly so the last sync is in the save either way
+local function on_before_save()
+	sync()
+	set_value(KEY, state())
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_before_save_game", fun = on_before_save })
+end

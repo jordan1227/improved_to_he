@@ -354,6 +354,47 @@ function arts_near(lvl, pos)
 	return n
 end
 
+-- [sivol] what a pack is worth to an expedition: exp_target_weights (prefix:weight, first match in order), else
+-- exp_target_default. 2026-12-16: a random mutant as the target sent 8 of 8 expeditions after tushkanos and weak
+-- dogs (95-100% wins, nobody hurt); now real lairs come first and small fauna only now and then.
+local exp_weights = nil
+local function target_weight(sec)
+	if not exp_weights then
+		exp_weights = {}
+		for key, w in string.gmatch(tostring(config().exp_target_weights or ""), "([%w_]+)%s*:%s*([%d%.]+)") do
+			table.insert(exp_weights, { key = key, w = tonumber(w) })
+		end
+	end
+	for _, e in ipairs(exp_weights) do
+		if string.sub(sec, 1, #e.key) == e.key then return e.w end
+	end
+	return tonumber(config().exp_target_default) or 3
+end
+
+-- a weighted pick of the mutant to go for: each candidate weighs as the strongest kind within exp_pack_radius of it
+local function pick_anchor(far, c)
+	local total, rows = 0, {}
+	for _, a in ipairs(far) do
+		local w = 0
+		for _, m in ipairs(far) do
+			if m.position:distance_to(a.position) <= c.exp_pack_radius then
+				w = math.max(w, target_weight(m:section_name()))
+			end
+		end
+		if w > 0 then
+			total = total + w
+			table.insert(rows, { a = a, w = w })
+		end
+	end
+	if total <= 0 then return nil end
+	local r = math.random() * total
+	for _, row in ipairs(rows) do
+		r = r - row.w
+		if r <= 0 then return row.a end
+	end
+	return rows[#rows].a
+end
+
 local function expedition(forced, only_lvl)
 	local c = config()
 	local sim = alife()
@@ -374,11 +415,11 @@ local function expedition(forced, only_lvl)
 			if #mates + 1 >= c.exp_min_group then
 				looked = looked + 1
 				local far = far_mutants(se, lvl, kept)
-				if #far > 0 then
-					local anchor = far[math.random(#far)]
-					local monsters = {}
+				local anchor = #far > 0 and pick_anchor(far, c)
+				if anchor then
+					local monsters = { { id = anchor.id, name = anchor:name() } } -- the one picked always counts in the pack
 					for _, m in ipairs(far) do
-						if m.position:distance_to(anchor.position) <= c.exp_pack_radius and #monsters < c.exp_max_monsters then
+						if m.id ~= anchor.id and m.position:distance_to(anchor.position) <= c.exp_pack_radius and #monsters < c.exp_max_monsters then
 							table.insert(monsters, { id = m.id, name = m:name() })
 						end
 					end
@@ -510,6 +551,12 @@ function update()
 			if en then expedition() end
 		end
 	end
+end
+
+-- [sivol] olr_ledger: this session's counters (name -> number), kept per game day in the save
+function session_counts()
+	return { fights = fights, dead_stalkers = dead_stalkers, dead_mutants = dead_mutants, exp_sent = expeditions.sent,
+		exp_backed_off = expeditions.backed_off, exp_won = expeditions.won, exp_arts = expeditions.arts }
 end
 
 function report()

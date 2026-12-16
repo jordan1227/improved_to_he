@@ -328,6 +328,14 @@ local function spawn_squad(in_region, seed_opts)
 					pk:set(data)
 				end
 			end
+			-- [sivol] se_monster reads [smart_terrains] in on_before_register, inside alife():create, before the
+			-- custom data above is written: until the next load the monster named no smart, the engine sent it to
+			-- any free lair (Cordon gathered the squads of Garbage and Darkscape) and it stayed there. Give it the
+			-- condition now, as fill_exclusives would (docs/ALIFE_HEALTH_SWEEP.md, run 3).
+			if bind then
+				obj.smart_terrain_conditions = { [smart_name] = xr_logic.parse_condlist(obj, "smart_terrains", smart_name, "true") }
+				smart_terrain.exclusives[smart_name] = ( smart_terrain.exclusives[smart_name] or 0 ) + 1
+			end
 			spawned_ids[obj.id] = true
 			return true
 		end)
@@ -339,6 +347,14 @@ local function spawn_squad(in_region, seed_opts)
 	if spawned > 0 then -- [HE-PORT]
 		counts_until = 0
 		if not seed_opts then olr_population.note_olr(olr_smart_index.get_level(smart_name), false, spawned) end
+		if olr_cfg.log_census() then -- [sivol] where OLR monsters come from (docs/ALIFE_HEALTH_SWEEP.md, Cordon over target)
+			local open = {}
+			for l in pairs(budget or {}) do table.insert(open, l) end
+			table.sort(open)
+			log2("[olr_msq] %s %d %s (%s) at %s on %s, %s; levels open: %s", olr_cfg.stamp(), spawned, st.comm, st.tier or "?",
+				smart_name, tostring(olr_smart_index.get_level(smart_name)), seed_opts and "seeding" or ( region and "region pick" or "any pick" ),
+				budget and ( #open > 0 and table.concat(open, ",") or "none" ) or "no budget limit")
+		end
 	end
 	return spawned, smart_name
 end
@@ -406,9 +422,53 @@ function seed(lname, filter, max_size)
 	return n, sname, opts.comm
 end
 
+-- [sivol] OLR monsters spawned before the fix above sit in a smart they do not name (the engine's pick of the spawn
+-- session); a smart never lets go of such a one. Once per loaded game, each offline one whose named smart would take
+-- it is let go, so the engine sends it there.
+local strays_for = nil
+
+local function release_strays()
+	local sim = alife()
+	local n, by_level = 0, {}
+	for id in pairs(spawned_ids) do
+		local se = sim:object(id)
+		local conds = se and IsMonster(se) and se:alive() and not se.online and se.smart_terrain_conditions
+		local sid = conds and not conds.none and se:smart_terrain_id()
+		local smart = sid and sid ~= BAD_OBJ_ID and sim:object(sid)
+		if smart and conds[smart:name()] == nil then
+			local own = nil
+			for name in pairs(conds) do
+				local s = sim:object(name)
+				if s and s.enabled and s:enabled(se) then own = name break end
+			end
+			if own then
+				if smart.npc_info and smart.npc_info[se.id] and smart.unregister_npc then
+					smart:unregister_npc(se)
+				else
+					se:clear_smart_terrain()
+				end
+				n = n + 1
+				local lvl = olr_smart_index.object_level(se) or "?"
+				by_level[lvl] = ( by_level[lvl] or 0 ) + 1
+			end
+		end
+	end
+	if n > 0 and olr_cfg.log_census() then
+		local list = {}
+		for l, k in pairs(by_level) do table.insert(list, l .. "=" .. k) end
+		table.sort(list)
+		log2("[olr_msq] %d OLR monsters let go from smarts they do not name, back to their own: %s", n, table.concat(list, " "))
+	end
+end
+
 function update()
 	if not db.actor then return end
 	if device().precache_frame > 1 then return end
+	if strays_for ~= db.actor then
+		strays_for = db.actor
+		load_ids()
+		release_strays()
+	end
 	if olr_cfg.sleep_paused() then return end
 	-- [HE-PORT] a loaded save must not add a batch by itself
 	if time_next_spawn == 0 and olr_cfg.on("delay_first_tick") then

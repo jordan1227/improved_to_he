@@ -372,8 +372,27 @@ function gulag:update_objs()
 	online = cl_obj~=nil
 		if self.Object[obj_id]~=true and not online then
 		self:object_setup_offline(obj_id)
+		elseif self.Object[obj_id]~=true and online then
+		-- [sivol] the cached game object may be one the engine has freed: he went offline and back online while
+		-- this smart was offline (net_Relcase never ran), so take the current one before anything touches it
+		self.Object[obj_id] = cl_obj
 		end
 	end
+end
+
+-- [sivol] the cached game object, checked against the engine first. An NPC that went offline (and maybe online
+-- again) while this smart was offline leaves a freed object here: net_Relcase reaches only online smart binders.
+-- Kicks, unregisters and job passes read the cache at any time, not only after update_objs.
+function gulag:live_obj(obj_id)
+	local obj = self.Object[obj_id]
+	if obj == nil or obj == true then return obj end
+	local cl_obj = client_obj(obj_id)
+	if cl_obj == nil then
+		self:object_setup_offline(obj_id, true)
+		return true
+	end
+	self.Object[obj_id] = cl_obj
+	return cl_obj
 end
 
 function gulag:clear_dead(obj_id)
@@ -490,11 +509,18 @@ function gulag:prepare_available_jobs()
 	return Job_avail
 end
 
+local orphan_logged = {}
+
 function gulag:get_available_objs()
 	local obj_avail = {}
 	for obj_id, obj in pairs(self.Object) do
 		if self:getJob(obj_id)==nil then
-		obj_avail[obj_id] = true
+			if self.npc_info[obj_id] then
+			obj_avail[obj_id] = true
+			elseif not orphan_logged[obj_id] then -- [sivol] in Object with no npc_info: not a member any more
+			orphan_logged[obj_id] = true
+			log2("[xr_gulag] %s: id %d is in Object with no npc_info, left out of the job pass", tostring(self.name), obj_id)
+			end
 		end
 	end
 	return obj_avail
@@ -512,11 +538,14 @@ function gulag:distance_to_job_location(obj_id, job)
 end
 
 function gulag:get_obj_game_vertex_and_position(obj_id)
-	local obj = self.Object[obj_id]
-	if obj==true then
-		obj = self.npc_info[obj_id].se_obj
+	local obj = self:live_obj(obj_id)
+	if obj==true or obj==nil then
+		-- [sivol] the job pass works on a list of ids made before it began: one may have left this smart meanwhile
+		-- (no npc_info, maybe no object at all). nil makes distance_to_job_location answer "far" (10000).
+		local info = self.npc_info[obj_id]
+		obj = info and info.se_obj or server_obj(obj_id)
 		if obj == nil then
-			obj = server_obj(obj_id)
+			return nil, nil
 		end
 		return game_graph():vertex(obj.m_game_vertex_id), obj.position
 	else
@@ -530,7 +559,7 @@ function gulag:find_nearest_suitable_obj(objs, job)
 	local dist
 	local obj_nearest
 	for obj_id, v in pairs(objs) do
-		if not predicate or predicate(self.npc_info[obj_id], self) then
+		if self.npc_info[obj_id] and ( not predicate or predicate(self.npc_info[obj_id], self) ) then -- [sivol] left meanwhile
 		dist = self:distance_to_job_location(obj_id, job)
 			if dist < min_dist then
 			min_dist	= dist
@@ -551,7 +580,7 @@ function gulag:calc_distance_table(jobs, objs, prior_block_start)
 		if jobs[i].object==nil then
 		predicate = jobs[i].predicate
 			for obj_id, v in pairs(objs) do
-				if not predicate or predicate(self.npc_info[obj_id], self) then
+				if self.npc_info[obj_id] and ( not predicate or predicate(self.npc_info[obj_id], self) ) then -- [sivol] left meanwhile
 				dist	= self:distance_to_job_location(obj_id, jobs[i])
 				t	= {}
 				t.job	= jobs[i]
@@ -699,8 +728,9 @@ end
 
 function gulag:setup_squad_and_group(obj_id, job)
 	local npc_info = self.npc_info[obj_id]
-	if self.Object[obj_id]~=true then
-	local obj = self.Object[obj_id]
+	if not npc_info then return end -- [sivol] left this smart during the job pass (see get_obj_game_vertex_and_position)
+	local obj = self:live_obj(obj_id) -- [sivol]
+	if obj and obj~=true then
 	local squad = level_groups[level.name()]
 	if not obj:alive() then
 	self:clear_dead(obj_id)
@@ -740,8 +770,8 @@ function gulag:beginJob(obj_id)
 	if self:get_stype(obj_id)==modules.stype_mobile then
 	se_obj:smart_terrain_task_activate()
 	end
-	if self.Object[obj_id]~=true then
-	local obj = self.Object[obj_id]
+	local obj = self:live_obj(obj_id) -- [sivol]
+	if obj and obj~=true then
 	self:set_restrictions(obj, job.out_rest, job.in_rest, job.info_rest)
 	self:setup_logic(obj, job.section)
 	end
@@ -825,10 +855,11 @@ function gulag:free_obj(obj_id)
     	if self:get_stype(obj_id) == modules.stype_mobile then
            self.npc_info[obj_id].se_obj:smart_terrain_task_deactivate()
     	end
-    	if self.Object[obj_id] ~= true and
+    	local live = self:live_obj(obj_id) -- [sivol]
+    	if live ~= nil and live ~= true and
     	   self.Object_begin_job[obj_id] == true
     	then
-    	  self:set_restrictions(self.Object[obj_id], "", "", nil)
+    	  self:set_restrictions(live, "", "", nil)
     	end
     	if self.Object_begin_job[obj_id] == true then
     	   self.population_comed = self.population_comed - 1
@@ -838,7 +869,7 @@ end
 
 function gulag:free_obj_and_reinit(obj_id)
 	self:free_obj(obj_id)
-	local t = self.Object[obj_id]
+	local t = self:live_obj(obj_id) -- [sivol]
 	if t~=nil and t~=true and self.Object_begin_job[obj_id] then
 	xr_logic.initialize_obj(t, nil, false, db.actor, self:get_stype(obj_id))
 	end

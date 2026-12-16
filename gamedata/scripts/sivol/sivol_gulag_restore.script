@@ -1,0 +1,272 @@
+-- sivol: restored gulag stops (docs/GULAG_RESTORE_DESIGN.md)
+--
+-- 1. override_conditions: per-name [smart_terrains] replacements, applied in se_stalker:fill_exclusives before the
+--    exclusives are counted. kat_soldier_0014 points at agr_u_soldiers (his spawn names a smart that does not
+--    exist). Umnik gets Marsh except in the evening, the Bar (bar_visitors) in the evening: his spawn stops
+--    umnik_bar / umnik_lim have no waypoints and umnik_agr is on aver, a monster level closed to humans.
+-- 2. preset_exempt: the watched NPCs gain rank at every registration (smart_terrain:update_obj_rank) and would grow
+--    out of a low-rank level preset (Cordon, Marsh) after a few days of rotation; at their own stops the preset is
+--    not applied to them (smart_terrain_accepts_obj).
+-- 3. Guard: the engine only picks a smart for an NPC that has none (CALifeMonsterBrain::select_task), and a smart only
+--    lets an NPC go when his condition for that smart turns false. A named NPC who once fell into a camp he does not
+--    name therefore stays there for good. Every GUARD_MS this lets such an NPC go (offline only) as soon as one of
+--    his own stops is open and would take him, so the engine sends him there.
+-- 4. Re-home: the Agroprom-underground soldiers who left are teleported back offline to their spawn points (until
+--    kat_soldier_end, never while the player is in the underground): once per save on load, and later by the guard
+--    for one who was online then (he is let go once offline and moved, instead of walking the Zone).
+-- 5. Freedom guests: olr_faction_policy let Freedom into bandit general_lager camps until 2026-12-15 (cross_sources),
+--    and by 3. a guest never leaves. Once per save, every offline Freedom stalker in a camp that takes Freedom neither
+--    by its own communities nor as a guest any more, and that he does not name, is let go, so the engine picks him a
+--    new camp. One who is online
+--    then is left for the next load (the flag is set only when none was online).
+--
+-- Console: fl sivol_gulag_restore.report()   fl sivol_gulag_restore.guard_tick(true)
+--          fl sivol_gulag_restore.release_freedom_guests(true)   the Freedom pass again, past its save flag
+
+local GUARD_MS = 60000
+local MISSING_RETRY_MS = 600000
+local REHOME_KEY = "sivol_gulag_rehome_v1"
+local GUEST_KEY = "sivol_freedom_guest_release_v1"
+local AGR_LEVEL = "l03u_agr_underground"
+
+local OVERRIDES = {
+	kat_soldier_0014 = { agr_u_soldiers = "{-kat_soldier_end}" },
+	umnik = {
+		umnik_mar = "{-time_evening}",
+		bar_visitors = "{+time_evening}",
+	},
+}
+
+-- named NPCs whose stops this batch restored
+local WATCH = {
+	"kat_soldier_0006", "kat_soldier_0007", "kat_soldier_0008", "kat_soldier_0009", "kat_soldier_0010",
+	"kat_soldier_0011", "kat_soldier_0012", "kat_soldier_0013", "kat_soldier_0014",
+	"umnik", "diador", "vorobey",
+}
+local WATCHED = {}
+for _, name in ipairs(WATCH) do WATCHED[name] = true end
+
+-- spawn points from all.spawn (alife_l03u_agr_underground.ltx): x, y, z, game vertex, level vertex
+local KAT_HOME = {
+	kat_soldier_0006 = { -70.3403625488281, -4.01451301574707, -134.107162475586, 800, 3422 },
+	kat_soldier_0007 = { -70.0697479248047, -4.01451539993286, -133.154205322266, 705, 3424 },
+	kat_soldier_0008 = { -69.0952758789062, -4.01441669464111, -133.989517211914, 800, 3479 },
+	kat_soldier_0009 = { -70.8189086914062, -3.96709775924683, -132.79541015625, 705, 3366 },
+	kat_soldier_0010 = { -69.4508743286133, -4.01449537277222, -131.877899169922, 705, 3482 },
+	kat_soldier_0011 = { -70.4415512084961, -3.94728374481201, -132.262329101562, 705, 3367 },
+	kat_soldier_0012 = { -68.5912857055664, -4.01441669464111, -133.379364013672, 800, 3539 },
+	kat_soldier_0013 = { -68.3472366333008, -4.01441669464111, -132.394287109375, 705, 3541 },
+	kat_soldier_0014 = { -129.051498413086, -3.95755624771118, -139.810028076172, 719, 9 },
+}
+
+local ids = {}          -- name -> id cache
+local missing = {}      -- name -> time_global of the last failed lookup
+local noted = {}        -- name -> smart name already logged as "not in npc_info"
+local next_guard = 0
+
+local function log(fmt, ...)
+	log2("[gulag_restore] " .. fmt, ...)
+end
+
+function override_conditions(se, conds)
+	local o = OVERRIDES[se:name()]
+	if not o then return conds end
+	local t = {}
+	for smart, str in pairs(o) do
+		t[smart] = xr_logic.parse_condlist(se, "smart_terrains", smart, str)
+	end
+	return t
+end
+
+function preset_exempt(name)
+	return WATCHED[name] == true
+end
+
+-- by name, cached; a name that is not in the registry (released, not spawned) is looked up again only after
+-- MISSING_RETRY_MS, since alife():object(name) scans the whole registry
+local function find(name)
+	local sim = alife()
+	local id = ids[name]
+	if id then
+		local se = sim:object(id)
+		if se and se:name() == name then return se end
+		ids[name] = nil
+	end
+	local now = time_global()
+	if missing[name] and now < missing[name] + MISSING_RETRY_MS then return nil end
+	local se = sim:object(name)
+	if se then
+		ids[name] = se.id
+		missing[name] = nil
+	else
+		missing[name] = now
+	end
+	return se
+end
+
+local function current_smart(se)
+	local sid = se:smart_terrain_id()
+	if not sid or sid == 65535 then return nil end
+	return alife():object(sid)
+end
+
+-- an own stop whose condition holds and that would take him now
+local function open_own_stop(se)
+	local conds = se.smart_terrain_conditions
+	if not conds then return nil end
+	if conds.none and xr_logic.pick_section_from_condlist(db.actor_proxy, se, conds.none) ~= nil then return nil end
+	for name, condlist in pairs(conds) do
+		if name ~= "none" and xr_logic.pick_section_from_condlist(db.actor_proxy, se, condlist) ~= nil then
+			local smart = find(name)
+			if smart and smart.enabled and smart:enabled(se) then return name end
+		end
+	end
+	return nil
+end
+
+-- let him go from a smart he does not name. The smart's own unregister_npc indexes npc_info and fails without
+-- him; when the smart does not track him, clear his smart id instead, which is all the engine needs to search again.
+local function release(se, smart)
+	if smart.npc_info and smart.npc_info[se.id] and smart.unregister_npc then
+		smart:unregister_npc(se)
+		return true
+	end
+	if noted[se:name()] ~= smart:name() then
+		noted[se:name()] = smart:name()
+		log("%s: %s does not track him, smart id cleared", se:name(), smart:name())
+	end
+	se:clear_smart_terrain()
+	return true
+end
+
+-- a kat soldier off l03u goes home by teleport, not by an offline walk over the game graph (anomaly tunnels)
+local function send_home(se, name)
+	local h = KAT_HOME[name]
+	if not h or se.level_name == AGR_LEVEL or has_alife_info("kat_soldier_end") or level.name() == AGR_LEVEL then
+		return false
+	end
+	local from = se.level_name
+	alife():teleport_object(se.id, vector():set(h[1], h[2], h[3]), h[5], h[4])
+	log("%s moved home from %s", name, tostring(from))
+	return true
+end
+
+function guard_tick(verbose)
+	if not db.actor then return end
+	for _, name in ipairs(WATCH) do
+		local se = find(name)
+		if se and se:alive() and not se.online then
+			local conds = se.smart_terrain_conditions
+			local smart = current_smart(se)
+			if conds and smart and conds[smart:name()] == nil then
+				local own = open_own_stop(se)
+				if own and release(se, smart) then
+					log("%s let go from %s (own stop %s is open)", name, smart:name(), own)
+					send_home(se, name)
+				elseif verbose then
+					log("%s stays in %s (no own stop open)", name, smart:name())
+				end
+			end
+		end
+	end
+end
+
+local function rehome()
+	if get_value(REHOME_KEY) then return end
+	if level.name() == AGR_LEVEL then
+		log("re-home: player is in the underground, postponed to the next load elsewhere")
+		return
+	end
+	set_value(REHOME_KEY, true)
+	if has_alife_info("kat_soldier_end") then
+		log("re-home: kat_soldier_end given, soldiers left as they are")
+		return
+	end
+	for name in pairs(KAT_HOME) do
+		local se = find(name)
+		if se and se:alive() and not se.online and se.level_name ~= AGR_LEVEL then
+			local smart = current_smart(se)
+			if smart then release(se, smart) end
+			send_home(se, name)
+		end
+	end
+end
+
+function release_freedom_guests(force)
+	if get_value(GUEST_KEY) and not force then return end
+	local sim = alife()
+	local freed, waiting = 0, 0
+	for id = 1, 65534 do
+		local se = sim:object(id)
+		if se and IsStalker(se) and se:alive() and se:community() == "freedom" then
+			local smart = current_smart(se)
+			local conds = se.smart_terrain_conditions
+			if smart and not ( conds and conds[smart:name()] ~= nil ) and not olr_faction_policy.native_accepts(smart, "freedom")
+				and not olr_faction_policy.cross_accepts(smart, "freedom")
+			then
+				if se.online then
+					waiting = waiting + 1
+					log("freedom guest %s in %s is online, left for the next load", se:name(), smart:name())
+				else
+					release(se, smart)
+					freed = freed + 1
+					log("freedom guest %s let go from %s", se:name(), smart:name())
+				end
+			end
+		end
+	end
+	if waiting == 0 then set_value(GUEST_KEY, true) end
+	log("freedom guests: %d let go, %d online", freed, waiting)
+end
+
+local function on_first_update()
+	rehome()
+	release_freedom_guests(false)
+	next_guard = time_global() + 5000
+end
+
+local function on_update()
+	local now = time_global()
+	if now < next_guard then return end
+	next_guard = now + GUARD_MS
+	guard_tick(false)
+end
+
+-- for olr_census.health: living watched NPCs in a smart they do not name (none of their own stops), and their names
+function away_count()
+	local n, names = 0, {}
+	for _, name in ipairs(WATCH) do
+		local se = find(name)
+		if se and se:alive() then
+			local smart = current_smart(se)
+			local conds = se.smart_terrain_conditions
+			if smart and conds and conds[smart:name()] == nil then
+				n = n + 1
+				table.insert(names, name .. " in " .. smart:name())
+			end
+		end
+	end
+	return n, table.concat(names, ", ")
+end
+
+function report()
+	missing = {}
+	for _, name in ipairs(WATCH) do
+		local se = find(name)
+		if not se then
+			log("%s: not in the registry", name)
+		else
+			local smart = current_smart(se)
+			local conds = se.smart_terrain_conditions
+			local own = smart and conds and conds[smart:name()] ~= nil
+			log("%s id=%d alive=%s online=%s level=%s rank=%d smart=%s own=%s open_stop=%s", name, se.id,
+				tostring(se:alive()), tostring(se.online), tostring(se.level_name), se:rank(),
+				smart and smart:name() or "none", tostring(own), tostring(open_own_stop(se)))
+		end
+	end
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_update", fun = on_update })
+end

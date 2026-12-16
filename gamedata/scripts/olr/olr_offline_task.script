@@ -265,14 +265,21 @@ local function migrate_monster(kill, community_name)
 		kill:brain():update(true)
 	end
 	if not olr_monster_squads.is_spawned(kill.id) then olr_population.on_migrated(kill, from_lvl, target) end -- [HE-PORT]
+	local to_lvl = olr_smart_index.get_level(target) -- [sivol] cross-level monster moves, for the Cordon count
+	if to_lvl ~= from_lvl and olr_cfg.log_census() then
+		log2("[olr_migrate] %s %s (%s, %s): %s on %s -> %s on %s", olr_cfg.stamp(), kill:section_name(), community_name,
+			olr_monster_squads.is_spawned(kill.id) and "olr" or "native", tostring(exclude), tostring(from_lvl), target, tostring(to_lvl))
+	end
 	return true
 end
 
-local function faction_migration(community_name)
-	if not db.actor then return end
-	if community_name == "military" and not olr_cfg.on("military_olr") then return end -- [HE-PORT]
-	if not olr_smart_index.ensure() then return end
-	if olr_smart_index.count(community_name) <= 0 then return end
+-- [sivol] a migration pass is prepared once and then stepped through: roam_update spreads it over frames with a
+-- small time budget (one pass moved up to 8 stalkers in one frame: 25-55 ms hitches, docs/ALIFE_HEALTH_SWEEP.md)
+local function migration_prepare(community_name)
+	if not db.actor then return nil end
+	if community_name == "military" and not olr_cfg.on("military_olr") then return nil end -- [HE-PORT]
+	if not olr_smart_index.ensure() then return nil end
+	if olr_smart_index.count(community_name) <= 0 then return nil end
 	rebuild_cache()
 	local id_list = stalker_ids_cache[community_name]
 	if community_name == "stalker" then
@@ -286,16 +293,30 @@ local function faction_migration(community_name)
 			id_list = merged
 		end
 	end
-	if not id_list then return end
+	if not id_list then return nil end
 	local sim = g_sim
-	if not sim then return end
+	if not sim then return nil end
 
 	-- [HE-PORT]
-	local wanderers = wandering_count( id_list, sim )
-	local wander_cap = math.floor( #id_list * WANDER_SHARE )
-	local records = olr_store.get("nlc.olr_wanderers" ) or {} -- [HE-PORT] one read, not one per NPC
+	return {
+		comm = community_name, ids = id_list, i = 1, moved = 0, ms_pick = 0,
+		wanderers = wandering_count( id_list, sim ),
+		wander_cap = math.floor( #id_list * WANDER_SHARE ),
+		records = olr_store.get("nlc.olr_wanderers" ) or {}, -- [HE-PORT] one read, not one per NPC
+	}
+end
 
-	for _, id in ipairs(id_list) do
+-- [sivol] works through the pass until budget_ms of wall clock is spent (always at least one NPC); true when done
+local function migration_step(pass, budget_ms)
+	local sim = g_sim
+	if not sim then return true end
+	local community_name, id_list, records = pass.comm, pass.ids, pass.records
+	local wanderers, wander_cap = pass.wanderers, pass.wander_cap
+	local timer = profile_timer()
+	timer:start()
+	while pass.i <= #id_list do
+		local id = id_list[pass.i]
+		pass.i = pass.i + 1
 		local kill = sim:object(id)
 		if live(kill) and not kill.online and not olr_protected.is_no_offline_alife_obj(kill:name()) then -- [HE-PORT]
 			local strn_id = kill:smart_terrain_id()
@@ -313,11 +334,25 @@ local function faction_migration(community_name)
 					local ok, res = pcall( send_wandering, kill )
 					if ok and res then wanderers = wanderers + 1 end
 				else
-					pcall(migrate_stalker, kill, community_name)
+					local ok, res = pcall(migrate_stalker, kill, community_name)
+					if ok and res then pass.moved = pass.moved + 1 end
 				end
 			end
 		end
+		timer:stop()
+		local spent = timer:time() / 1000
+		timer:start()
+		if spent >= budget_ms then break end
 	end
+	timer:stop()
+	pass.wanderers = wanderers
+	pass.ms_pick = pass.ms_pick + timer:time() / 1000
+	return pass.i > #id_list
+end
+
+local function faction_migration(community_name)
+	local pass = migration_prepare(community_name)
+	if pass then migration_step(pass, math.huge) end
 end
 
 function ecologs_neutral_task_select()
@@ -582,18 +617,46 @@ local roam_plan = {
 }
 
 -- [HE-PORT]
+local roam_pass = nil       -- [sivol] the migration pass in progress, stepped a little each frame
+local ROAM_BUDGET_MS = 3
+local roam_frames = 0
+
+local function step_ms(fn, ...)
+	local t = profile_timer()
+	t:start()
+	pcall(fn, ...)
+	t:stop()
+	return t:time() / 1000
+end
+
 function roam_update()
 	if not db.actor then return end
 	if device().precache_frame > 1 then return end
 	if olr_cfg.sleep_paused() then return end
+	if roam_pass then
+		roam_frames = roam_frames + 1
+		local ok, done = pcall(migration_step, roam_pass, ROAM_BUDGET_MS)
+		if not ok or done then
+			if olr_cfg.log_census() then
+				log2("[olr_perf] migration %s: %d stalkers looked at, %d moved, %.1f ms over %d frames%s", roam_pass.comm,
+					#roam_pass.ids, roam_pass.moved, roam_pass.ms_pick, roam_frames, ok and "" or ( ", error: " .. tostring(done) ))
+			end
+			roam_pass = nil
+		end
+		return
+	end
 	if time_global() < roam_next then return end
 	roam_next = time_global() + olr_cfg.get("migration_tick") * 1000
 	roam_idx = roam_idx + 1
 	if roam_idx > #roam_plan then roam_idx = 1 end
-	pcall(faction_migration, roam_plan[roam_idx])
-	pcall(bar_sweep)
+	local ok, pass = pcall(migration_prepare, roam_plan[roam_idx])
+	roam_pass = ok and pass or nil
+	roam_frames = 0
+	local ms_bar = step_ms(bar_sweep)
+	if ms_bar >= 5 and olr_cfg.log_census() then log2("[olr_perf] bar_sweep %.1f ms", ms_bar) end
 	if olr_cfg.on("military_guests") then -- [HE-PORT]
-		pcall(guest_sweep)
+		local ms = step_ms(guest_sweep)
+		if ms >= 5 and olr_cfg.log_census() then log2("[olr_perf] guest_sweep %.1f ms", ms) end
 	end
 	if olr_cfg.on("cordon_unstick") then
 		cordon_unstick()

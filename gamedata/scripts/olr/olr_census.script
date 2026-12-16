@@ -747,3 +747,153 @@ function tick(count)
 	print_new(sim, probe, "human", ids_h)
 	print_new(sim, probe, "monster", ids_m)
 end
+
+-- [sivol] fl olr_census.health()            the whole A-life sweep in one go (docs/ALIFE_HEALTH_SWEEP.md): a verdict
+--                                            block first (OK / LOOK / INFO lines), then every report
+-- fl olr_census.health(true)                 the verdict block only
+-- fl olr_census.health(false, "l01_escape")  the full sweep, the per-level reports for that level (default: this one)
+-- Activity comes from the saved day ledgers (olr_ledger), so it reads the last days even right after a load.
+local HEALTH_DAYS = 3
+local HEALTH_HEAP_MB = 150
+
+local function hlog(tag, fmt, ...)
+	log2("[olr_health] %-4s " .. fmt, tag, ...)
+end
+
+local function health_verdict()
+	hlog("INFO", "day %d %02d:%02d on %s, preset=%s chapter=%d grace=%s", level.get_time_days(), level.get_time_hours(),
+		level.get_time_minutes(), level.name(), olr_cfg.preset_name(), olr_cfg.chapter(), tostring(olr_cfg.grace_active()))
+	-- population against the targets
+	if olr_population.active() then
+		local names = {}
+		for lname in pairs(olr_cfg.budget_levels()) do table.insert(names, lname) end
+		table.sort(names)
+		for _, kind in ipairs({ "m", "h" }) do
+			local over, under, far, unseeded = {}, {}, {}, {}
+			for _, lname in ipairs(names) do
+				local target = olr_population.target_of(lname, kind)
+				local n = olr_population.count_of(lname, kind)
+				local v = olr_population.verdict(lname, kind == "h")
+				local s = string.format("%s %d/%.0f", lname, n, target or 0)
+				if v == "over" then table.insert(over, s) end
+				if v == "under" then
+					-- [sivol] an unvisited level's mutants come with the first visit: listed apart, not as a shortfall
+					if kind == "m" and olr_population.level_visited and not olr_population.level_visited(lname) then
+						table.insert(unseeded, s)
+					else
+						table.insert(under, s)
+					end
+				end
+				if target and target > 0 and n > target * 1.5 then table.insert(far, s) end
+			end
+			local what = kind == "m" and "monsters" or "humans"
+			hlog("INFO", "%s over target: %s", what, #over > 0 and table.concat(over, ", ") or "none")
+			hlog("INFO", "%s under target: %s", what, #under > 0 and table.concat(under, ", ") or "none")
+			if #unseeded > 0 then
+				hlog("INFO", "%s not seeded yet (player not there yet, filled on the first visit): %s", what, table.concat(unseeded, ", "))
+			end
+			if #far > 0 then hlog("LOOK", "%s above 1.5x target: %s", what, table.concat(far, ", ")) end
+		end
+		-- [sivol] the targets above already include the drift; this shows where it stands now
+		if olr_population.drift_of then
+			local d = {}
+			for _, lname in ipairs(names) do
+				local f = olr_population.drift_of(lname, "m")
+				if f ~= 1 then table.insert(d, string.format("%s x%.2f", lname, f)) end
+			end
+			if #d > 0 then hlog("INFO", "monster target drift: %s", table.concat(d, ", ")) end
+		end
+	else
+		hlog("INFO", "population off on this preset (respawner ceilings apply)")
+	end
+	-- activity over the last saved days
+	olr_ledger.sync()
+	local days = olr_ledger.days_kept()
+	for _, mod in ipairs(olr_ledger.MODULES) do
+		local t = olr_ledger.totals(mod, HEALTH_DAYS)
+		local any = false
+		for _, v in pairs(t) do if v > 0 then any = true end end
+		if any then
+			hlog("OK", "%s, last %d days: %s", mod, HEALTH_DAYS, olr_ledger.joined(t))
+		elseif days >= 2 then
+			hlog("LOOK", "%s: nothing in the last %d days", mod, HEALTH_DAYS)
+		else
+			hlog("INFO", "%s: nothing yet (ledger has %d day(s); give it a game day)", mod, days)
+		end
+	end
+	-- alphas
+	local alphas = olr_alpha.list()
+	hlog("INFO", "alphas alive: %d", #alphas)
+	-- restored gulag stops
+	if sivol_gulag_restore and sivol_gulag_restore.away_count then
+		local away, names = sivol_gulag_restore.away_count()
+		hlog(away > 0 and "LOOK" or "OK", "gulag restore: %d watched NPC(s) away from their own stops%s", away,
+			away > 0 and ( ": " .. names ) or "")
+	end
+	-- memory
+	local mb = collectgarbage("count") / 1024
+	hlog(mb > HEALTH_HEAP_MB and "LOOK" or "OK", "Lua heap %.0f MB", mb)
+end
+
+local function health_step(label, fn, ...)
+	log2("[olr_health] ----- %s", label)
+	local ok, err = pcall(fn, ...)
+	if not ok then hlog("LOOK", "%s failed: %s", label, tostring(err)) end
+end
+
+function health(short, lvl)
+	log2("[olr_health] ===== health: verdict =====")
+	health_step("verdict", health_verdict)
+	if short then
+		log2("[olr_health] ===== end (verdict only) =====")
+		return
+	end
+	lvl = lvl or level.name()
+	log2("[olr_health] ===== details (per-level reports for %s) =====", lvl)
+	health_step("census, every level", report)
+	health_step("census " .. lvl, report, lvl)
+	health_step("population", olr_population.report)
+	health_step("population who " .. lvl, olr_population.who, lvl)
+	health_step("lairs " .. lvl, olr_population.lairs, lvl)
+	health_step("budgets", budgets)
+	health_step("respawners " .. lvl, respawners, lvl)
+	health_step("respawn rules", olr_respawn_rules.report)
+	health_step("steering", olr_steering.report)
+	health_step("alphas", olr_alpha.report)
+	health_step("reactive", olr_reactive.report)
+	health_step("carrion", olr_reactive.carrion)
+	health_step("carrion history", olr_reactive.carrion_history, 20)
+	health_step("night", olr_night.report)
+	health_step("lab giants", olr_lab_giants.report)
+	health_step("underground", olr_underground.report)
+	health_step("daytrips", olr_daytrips.report)
+	health_step("offline hunts", olr_offline_hunts.report)
+	health_step("patrols", olr_patrols.report)
+	health_step("trader runs", olr_trader_runs.report)
+	health_step("parts census", olr_trader_runs.parts_census)
+	health_step("fuel", olr_trader_runs.fuel_state)
+	health_step("economy", olr_trader_runs.economy)
+	health_step("lives", olr_lives.report)
+	health_step("services", olr_services.report)
+	health_step("regroup", olr_regroup.report)
+	health_step("rest", olr_rest.report)
+	health_step("roadwatch", olr_roadwatch.report)
+	health_step("robbery", olr_robbery.report)
+	health_step("stash", olr_stash.report)
+	health_step("toll", olr_toll.report)
+	health_step("gear", olr_gear.report)
+	health_step("glut", olr_glut.report)
+	health_step("amk offline", olr_amk_offline.report)
+	health_step("digest", olr_digest.report)
+	health_step("scan budgets", olr_cfg.budgets_report)
+	health_step("store", olr_store.report)
+	health_step("heap", heap)
+	health_step("signals", signals)
+	health_step("timers", timers)
+	health_step("quest bound " .. lvl, olr_population.quest_bound, lvl)
+	health_step("camp law", olr_camp_law.report)
+	health_step("ledger", olr_ledger.report)
+	if sivol_gulag_restore then health_step("gulag restore", sivol_gulag_restore.report) end
+	log2("[olr_health] ===== health: end; the verdict block is repeated below =====")
+	health_step("verdict", health_verdict)
+end

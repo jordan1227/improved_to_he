@@ -405,7 +405,9 @@ function se_smart_terrain:smart_terrain_accepts_obj(obj, obj_agreement)
 			if acc and not acc[community] then
 				return false
 			end
-			if not self:check_preset(community, obj:rank(), self.gparams.preset_name) then
+			if not self:check_preset(community, obj:rank(), self.gparams.preset_name)
+				and not ( obj_agreement == agreed_exclusive and sivol_gulag_restore.preset_exempt(obj:name()) ) -- [sivol]
+			then
 				return false
 			end
 			local fauna = nil
@@ -516,6 +518,27 @@ end
 --	1) если объект уже бывал в других смартах, то чем больше свободных работ на уровне этого смарта, тем лучше
 --	2) иначе ближе - лучше
 -- TODO Оптимизировать
+-- [sivol] free room of a level, once per frame: the engine asks suitable() of every smart in the Zone per pick, and
+-- each answer summed every smart of its level. Reset when a smart takes or loses someone.
+local free_room, free_room_frame = {}, -1
+local function level_free_room(lvl)
+	local now = time_global()
+	if now ~= free_room_frame then
+		free_room, free_room_frame = {}, now
+	end
+	local v = free_room[lvl]
+	if v == nil then
+		v = 0
+		for id, strn in pairs(smart_terrains[lvl] or {}) do
+			if strn:is_gulag_available() then
+				v = v + strn.gulag.capacity - strn.gulag:get_population()
+			end
+		end
+		free_room[lvl] = v
+	end
+	return v
+end
+
 function se_smart_terrain:suitable(obj)
 --' if obj:name()=="esc_wolf" then
 --'	--printf("[%s] suitable [%s]", self:name(), obj:name())
@@ -525,14 +548,13 @@ function se_smart_terrain:suitable(obj)
 	--' Повысить подходящесть эксклюзивного смарттеррейна
 	if self:obj_accepts_smart_terrain(obj)==agreed_exclusive then
 		v = 100000 --'Так чтобы все эксклюзивные были заведомо лучше
+	-- [sivol] a monster from another level: only a bordering surface level under its target (olr_population). Asked
+	-- here, not in enabled(): the engine asks suitable() only of smarts that already accept him, and never picks 0.
+	elseif not olr_population.admits_monster(obj, self:get_level_name()) then
+		return 0
 	end
 
-	for id, strn in pairs(smart_terrains[self:get_level_name()]) do
-
-		if strn:is_gulag_available() then
-			v = v + strn.gulag.capacity - strn.gulag:get_population()
-		end
-	end
+	v = v + level_free_room(self:get_level_name())
 
 --' if obj:name()=="esc_wolf" then
 --'	--printf("[smart_terrain %s] obj=%s suitable=%d was_in_smart_terrain=%s",
@@ -549,6 +571,8 @@ end
 -- если места нету или нету свободных подходящих работ, то
 -- вытолкнуть из этого smart terrain с подходящей работы объект, который попал в него не эксклюзивно.
 function se_smart_terrain:register_npc(obj)
+	free_room_frame = -1 -- [sivol] level_free_room
+	pcall(olr_population.note_admitted, obj, self:get_level_name()) -- [sivol] a cross-level monster counts here at once
 	local npc_info = {
 		-- старые squad и group
 		o_group				= obj:g_group(),
@@ -602,6 +626,7 @@ end
 -- отпустить npc
 -- TODO а если такого объекта уже нету?
 function se_smart_terrain:unregister_npc(obj)
+	free_room_frame = -1 -- [sivol] level_free_room
 	local n = self.npc_info[obj.id]
 
 	--' Если анрегистрим мертвого эксклюзивного НПС, нужно уменьшить счетчик эксклюзивности

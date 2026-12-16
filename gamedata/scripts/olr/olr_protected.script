@@ -429,10 +429,36 @@ local function keeps_part(sec)
 	return v
 end
 
+-- [sivol] a monster a script placed with its own [logic] (Vronsky's hunts, AMK and sak scenes: smart_terrains none +
+-- mob_home glue them to their spot), not one a lair bred or OLR spawned. Night outings, carrion, offline hunts and
+-- fights and the alpha pick filter on is_protected_monster, and Vronsky's sections are generic (bloodsucker_strong,
+-- chimera_strong ...), so the section checks alone let them be walked off or killed offline. Cached per id a minute.
+-- Before the first count (owner unknown) nothing is called scripted, and a "yes" is kept only 10 s: a lair-born AMK
+-- monster gets its own mob_home [logic] (amk_mod.respawned) before the next count lists its lair.
+local scripted_cache, scripted_n = {}, 0
+local function scripted_monster(se_obj)
+	if not olr_population.lairs_known() then return false end
+	local id = se_obj.id
+	local now = time_global()
+	local c = scripted_cache[id]
+	if c and c.name == se_obj:name() and now < c.till then return c.v end
+	local v = false
+	if not ( olr_monster_squads.is_spawned(id) or olr_population.lair_owned(id) ) then
+		local ini = se_obj:spawn_ini()
+		v = ini ~= nil and ini:section_exist("logic") or false
+	end
+	if not c then
+		scripted_n = scripted_n + 1
+		if scripted_n > 4000 then scripted_cache, scripted_n = {}, 1 end -- dead and released ids pile up otherwise
+	end
+	scripted_cache[id] = { name = se_obj:name(), v = v, till = now + ( v and 10000 or 60000 ) }
+	return v
+end
+
 function is_protected_monster(se_obj)
 	if se_obj == nil then return false end
 	local sec = se_obj:section_name()
-	return protected_monster_sections[ sec ] == true or keeps_part(sec)
+	return protected_monster_sections[ sec ] == true or keeps_part(sec) or scripted_monster(se_obj)
 end
 
 function is_no_offline_alife_obj(name)

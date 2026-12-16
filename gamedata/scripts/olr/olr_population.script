@@ -192,14 +192,8 @@ local function home_level(se)
 	return olr_smart_index.object_level(se)
 end
 
-local function recount()
-	local timer = profile_timer()
-	timer:start()
-	local sim = alife()
-	local out = {}
-	if not sim then return out end
-	lair_rows, owner = build_lairs()
-	for _, se in sim:objects() do
+-- one creature into the per-level rows (own: id -> the respawner that bred it)
+local function count_one(out, own, se)
 		if se.id ~= 0 then
 			local human = IsStalker(se)
 			if ( human or IsMonster(se) ) and se:alive()
@@ -211,7 +205,7 @@ local function recount()
 				if lvl then
 					local row = out[lvl] or { h = 0, m = 0, p = 0, ho = 0, hr = 0, olr = 0, free = 0, mig = 0 }
 					out[lvl] = row
-					local resp = owner[se.id]
+					local resp = own[se.id]
 					if human then
 						row.h = row.h + 1
 						if olr_squads.is_spawned(se.id) then row.ho = row.ho + 1 elseif resp then row.hr = row.hr + 1 end
@@ -230,7 +224,10 @@ local function recount()
 				end
 			end
 		end
-	end
+end
+
+-- the human base and the slow-count log line, once the rows are complete
+local function finish_count(out, ms)
 	-- the human base: the highest count of a level's first game day (one look could catch a camp half out on jobs)
 	local st = get_state()
 	st.hbase_t = st.hbase_t or {}
@@ -247,10 +244,87 @@ local function recount()
 		end
 	end
 	if new_base then put_state(st) end
-	timer:stop()
-	local ms = timer:time() / 1000
 	if ms >= 15 and olr_cfg.log_census() then plog("recount %.1f ms", ms) end
 	return out
+end
+
+-- all at once: the first count of a session and forced ones (level load, reports)
+local function recount()
+	local timer = profile_timer()
+	timer:start()
+	local sim = alife()
+	if not sim then return {} end
+	lair_rows, owner = build_lairs()
+	local out = {}
+	for _, se in sim:objects() do count_one(out, owner, se) end
+	timer:stop()
+	return finish_count(out, timer:time() / 1000)
+end
+
+-- [sivol] a stale count is rebuilt a few ms per frame while the last one is still served (one pass was 25-54 ms,
+-- every 2 real minutes or game hour: a hitch). Walked by id, since an engine iterator cannot be held across frames.
+local COUNT_BUDGET_MS = 3
+local COUNT_MAX_ID = 65534
+local count_job = nil -- { out, lairs, own, id, ms, frames }
+
+local function start_count_job()
+	local sim = alife()
+	if not sim then return end
+	local timer = profile_timer()
+	timer:start()
+	local lairs, own = build_lairs()
+	timer:stop()
+	count_job = { out = {}, lairs = lairs, own = own, id = 1, ms = timer:time() / 1000, frames = 1 }
+end
+
+-- one slice; true while the job runs
+function count_step()
+	local job = count_job
+	if not job then return false end
+	local sim = alife()
+	if not sim then count_job = nil return false end
+	local timer = profile_timer()
+	timer:start()
+	local ok, err = pcall(function()
+		local id = job.id
+		while id <= COUNT_MAX_ID do
+			local se = sim:object(id)
+			if se then count_one(job.out, job.own, se) end
+			id = id + 1
+			if id % 256 == 0 then
+				timer:stop()
+				local spent = timer:time() / 1000
+				if spent >= COUNT_BUDGET_MS then break end
+				timer:start()
+			end
+		end
+		job.id = id
+	end)
+	timer:stop()
+	job.ms = job.ms + timer:time() / 1000
+	if not ok then
+		plog("sliced recount failed at id %d, counting at once: %s", job.id, tostring(err))
+		count_job = nil
+		counts_until = 0
+		return false
+	end
+	if job.id <= COUNT_MAX_ID then
+		job.frames = job.frames + 1
+		return true
+	end
+	count_job = nil
+	lair_rows, owner = job.lairs, job.own
+	counts = finish_count(job.out, 0)
+	counts_real = os.time()
+	counts_game = timers.Get_Game_Seconds()
+	if olr_cfg.log_census() and job.ms >= 15 then
+		plog("recount %.1f ms over %d frames", job.ms, job.frames)
+	end
+	return false
+end
+
+function count_busy()
+	return count_job ~= nil
 end
 
 local function fresh()
@@ -258,13 +332,16 @@ local function fresh()
 	-- runs faster with time_factor, os.time does not)
 	local game_now = timers.Get_Game_Seconds()
 	local real_now = os.time()
-	local stale = counts_until == 0 or real_now - counts_real >= config().pop_count_ttl
-		or ( game_now - counts_game >= 3600 and real_now - counts_real >= 3 )
-	if not counts or stale then
+	if not counts or counts_until == 0 then
+		count_job = nil
 		counts = recount()
 		counts_until = 1
 		counts_real = real_now
 		counts_game = game_now
+	elseif not count_job and ( real_now - counts_real >= config().pop_count_ttl
+		or ( game_now - counts_game >= 3600 and real_now - counts_real >= 3 ) )
+	then
+		start_count_job() -- the old counts serve until it ends (count_step)
 	end
 	return counts
 end
@@ -287,18 +364,134 @@ function capacity(lvl)
 	return row and row.cap or 0
 end
 
+-- [sivol] drifting targets (docs/ALIFE_HEALTH_SWEEP.md): each level's target is multiplied by a factor that moves
+-- between random values in [pop_drift_m] / [pop_drift_h] (min,max), a new value every pop_drift_days game days and a
+-- straight line between them, so levels are busier or quieter for a while and migration flows between neighbours.
+-- The values come from sivol_seeded_rng (campaign uid + level + period): a reload gives the same targets.
+-- "lvl|kind" -> { s = seeded stream, v = { draw for period 0, 1, ... }, n = draws so far }. One stream per level and
+-- period index = draw number: keys differing only in a trailing period gave every level the same saw-tooth
+-- (sivol_seeded_rng's hash is linear in the last characters; second-opinion review 2026-12-16)
+local drift_streams = {}
+
+local function drift_range(kind)
+	local c = config()
+	local a, b = string.match(tostring(kind == "m" and c.pop_drift_m or c.pop_drift_h or ""), "([%d%.]+)%s*,%s*([%d%.]+)")
+	a, b = tonumber(a), tonumber(b)
+	if not ( a and b ) or ( a == 1 and b == 1 ) then return nil end
+	return a, b
+end
+
+local function drift_point(lvl, kind, period, a, b)
+	local key = lvl .. "|" .. kind
+	local d = drift_streams[key]
+	if not d then
+		d = { s = sivol_seeded_rng.new("olr_pop_drift|" .. key), v = {}, n = 0 }
+		drift_streams[key] = d
+	end
+	period = math.min(math.max(period, 0), 100000)
+	while d.n <= period do
+		d.n = d.n + 1
+		d.v[d.n] = d.s:next()
+	end
+	return a + d.v[period + 1] * ( b - a )
+end
+
+function drift_of(lvl, kind)
+	local a, b = drift_range(kind)
+	if not a or not lvl or not db.oGameStartTime then return 1 end
+	local span = ( tonumber(config().pop_drift_days) or 2 ) * 86400
+	local t = timers.Get_Game_Seconds() / span
+	local period = math.floor(t)
+	local f = t - period
+	local v0 = drift_point(lvl, kind, period, a, b)
+	local v1 = drift_point(lvl, kind, period + 1, a, b)
+	return v0 + ( v1 - v0 ) * f
+end
+
 function target_of(lvl, kind)
 	local c = config()
 	if kind == "m" then
 		local cap = capacity(lvl)
 		if cap <= 0 then return nil end
 		local f = c.factor[olr_cfg.chapter() + 1] or c.factor[#c.factor]
-		return cap * f
+		return cap * f * drift_of(lvl, "m")
 	end
 	fresh()
 	local base = get_state().hbase[lvl or ""]
 	if not base then return nil end
-	return math.max(base * ( 1 + c.pop_human_margin ), base + c.pop_human_min)
+	return math.max(base * ( 1 + c.pop_human_margin ), base + c.pop_human_min) * drift_of(lvl, "h")
+end
+
+-- [sivol] "over" from the counts already made, never a recount: admits_monster runs inside the engine's smart pick
+-- (a recount there was a 25-46 ms stall); nil counts (none made yet) admit
+local function cached_over(lvl)
+	if not ( counts and lair_rows ) then return false end
+	local row = lair_rows[lvl]
+	local cap = row and row.cap or 0
+	if cap <= 0 then return false end
+	local c = config()
+	local f = c.factor[olr_cfg.chapter() + 1] or c.factor[#c.factor]
+	local now = counts[lvl] and counts[lvl].m or 0
+	return now >= cap * f * drift_of(lvl, "m")
+end
+
+-- [sivol] se_smart_terrain:suitable, for a creature the smart does not name: a monster may take a lair on another
+-- level only on a bordering surface level under its (drifting) target. The engine scores smarts by the free room of
+-- their whole level with no regard to distance; without this, the emptiest level pulled monsters from all over the
+-- Zone (health sweep runs 5-6). suitable() is asked only of smarts that already accept him (enabled), so a refusal
+-- logged here is a real one.
+local cross_refused = {}       -- level -> creatures turned away this session
+local cross_refused_ids = {}   -- id -> true, logged once
+local level_memo = { id = -1, t = -1, lvl = nil }
+local function admits(se, smart_lvl)
+	if not ( smart_lvl and db.actor and db.oGameStartTime and active() ) then return true end
+	if IsStalker(se) or not IsMonster(se) then return true end
+	if he_random_fauna.is_vermin(se:section_name()) then return true end
+	if olr_protected.is_protected_monster(se) then return true end -- quest and scene mutants are their scripts' own
+	-- the engine asks this of every smart in a row for one creature: its level once per frame, not per smart
+	local now = time_global()
+	if level_memo.id ~= se.id or level_memo.t ~= now then
+		level_memo.id, level_memo.t, level_memo.lvl = se.id, now, olr_smart_index.object_level(se)
+	end
+	local lvl = level_memo.lvl
+	if not lvl or lvl == smart_lvl then return true end
+	-- the engine weighs free room Zone-wide with no regard to distance: the emptiest level pulled monsters from four
+	-- levels away (Radar dogs to Cordon, half the Zone to the Red Forest). Only a bordering surface level, from a
+	-- surface level, and only while it is under its target.
+	local why = nil
+	if olr_smart_index.is_sublevel(lvl) or not olr_smart_index.neighbour_levels(lvl)[smart_lvl] then
+		why = "not a neighbouring level"
+	elseif cached_over(smart_lvl) then
+		why = "that level is at its target"
+	end
+	if not why then return true end
+	if not cross_refused_ids[se.id] then
+		cross_refused_ids[se.id] = true
+		cross_refused[smart_lvl] = ( cross_refused[smart_lvl] or 0 ) + 1
+		plog("%s id=%d on %s may not take a lair on %s: %s", se:section_name(), se.id, lvl, smart_lvl, why)
+	end
+	return false
+end
+
+-- inside an engine callback a script error is FATAL: any error admits him (the old behaviour) and is logged once
+local admits_error_logged = false
+function admits_monster(se, smart_lvl)
+	local ok, res = pcall(admits, se, smart_lvl)
+	if ok then return res end
+	if not admits_error_logged then
+		admits_error_logged = true
+		plog("admits_monster failed, admitting: %s", tostring(res))
+	end
+	return true
+end
+
+-- [sivol] se_smart_terrain:register_npc: a monster just taken by a lair on another level counts there now, so the
+-- rest of this count window does not admit more than the target (counts are rebuilt every pop_count_ttl)
+function note_admitted(se, smart_lvl)
+	if not ( counts and smart_lvl and se and IsMonster(se) and not IsStalker(se) ) then return end
+	if he_random_fauna.is_vermin(se:section_name()) or olr_protected.is_protected_monster(se) then return end
+	local ok, lvl = pcall(olr_smart_index.object_level, se)
+	if ok and lvl and lvl ~= smart_lvl then bump(smart_lvl, "m", 1) end
 end
 
 -- "over" at the target, "under" below pop_under x it, nil in between or with no target
@@ -522,6 +715,15 @@ function lair_of(id)
 	return resp and ( resp.amk_name or resp:name() ) or nil
 end
 
+-- [sivol] bred by a lair, from the last count (no recount: olr_protected asks this from inside engine callbacks)
+function lair_owned(id)
+	return owner ~= nil and owner[id] ~= nil
+end
+
+function lairs_known()
+	return owner ~= nil
+end
+
 -- olr_squads, olr_monster_squads: OLR people placed on a level
 function note_olr(lvl, human, n)
 	bump(lvl, human and "h" or "m", n)
@@ -573,6 +775,12 @@ local function visited(lvl)
 	fresh()
 	local row = lair_rows[lvl]
 	return row ~= nil and row.amk
+end
+
+-- [sivol] for olr_census.health: a level the player has not stood on is filled by its own lairs only after the first
+-- visit (seeding), so "under target" there is expected, not a fault
+function level_visited(lvl)
+	return visited(lvl)
 end
 
 -- quest NPCs on a level: no seeding near them
@@ -811,12 +1019,15 @@ function report()
 	for _, lvl in ipairs(names) do
 		local tm, th = target_of(lvl, "m"), target_of(lvl, "h")
 		local row = lair_rows[lvl]
-		plog("  %s: monsters %d/%s (capacity %d, %d lairs; of them OLR %d, migrants %d, free lairs %d; placed %d apart) %s | humans %d/%s (OLR %d, respawned %d) %s | visited=%s seed_left=%.1f",
+		plog("  %s: monsters %d/%s (capacity %d, %d lairs; of them OLR %d, migrants %d, free lairs %d; placed %d apart, drift x%.2f) %s | humans %d/%s (OLR %d, respawned %d) %s | visited=%s seed_left=%.1f",
 			lvl, count_of(lvl, "m"), tm and string.format("%.1f", tm) or "-", capacity(lvl), row and #row.list or 0,
-			count_of(lvl, "olr"), count_of(lvl, "mig"), count_of(lvl, "free"), count_of(lvl, "p"),
+			count_of(lvl, "olr"), count_of(lvl, "mig"), count_of(lvl, "free"), count_of(lvl, "p"), drift_of(lvl, "m"),
 			tostring(verdict(lvl, false) or "ok"), count_of(lvl, "h"), th and string.format("%.1f", th) or "-",
 			count_of(lvl, "ho"), count_of(lvl, "hr"), tostring(verdict(lvl, true) or "ok"), tostring(visited(lvl)), seed_limit(lvl))
 	end
+	local refused = {}
+	for lvl, k in pairs(cross_refused) do table.insert(refused, string.format("%s=%d", lvl, k)) end
+	if #refused > 0 then plog("monsters kept off far or full levels this session (lairs refused): %s", table.concat(refused, " ")) end
 	local st = get_state()
 	if st.seed_next then
 		plog("next seeding in %.1f h, candidates now: %s", ( st.seed_next - timers.Get_Game_Seconds() ) / 3600, table.concat(seed_candidates(), ","))

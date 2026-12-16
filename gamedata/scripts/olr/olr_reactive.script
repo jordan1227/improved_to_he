@@ -847,13 +847,24 @@ end
 -- ---------------------------------------------------------------------------
 -- test helpers
 -- ---------------------------------------------------------------------------
+-- [sivol] olr_ledger: this session's counters (name -> number), kept per game day in the save
+function session_counts()
+	return { carrion_moves = carrion_moves }
+end
+
 function report()
 	local st = get_state()
 	local n = now()
 	rlog("on=%s investigate=%s scavenge=%s gossip=%s chapter_events=%s scorcher=%s night=%s", tostring(olr_cfg.on("reactive")), tostring(olr_cfg.on("investigate")),
 		tostring(olr_cfg.on("scavenge")), tostring(olr_cfg.on("gossip")), tostring(olr_cfg.on("chapter_events")), tostring(olr_cfg.on("scorcher_losses")), tostring(is_night()))
-	rlog("chapter on record %s, now %d; next investigate in %.1f h; next gossip in %.1f h; next scorcher in %.1f h", tostring(st.chapter), olr_cfg.chapter(),
-		( ( st.inv_next or n ) - n ) / 3600, ( ( st.gossip_next or n ) - n ) / 3600, ( ( st.scorch_next or n ) - n ) / 3600)
+	-- [sivol] investigate and gossip are cooldowns, not schedules: past them they wait for their trigger (two deaths at
+	-- a smart in a day; a stalker changing level in the player's region with the player holding a PDA)
+	local function cd(t)
+		local h = ( ( t or n ) - n ) / 3600
+		return h > 0 and string.format("cooldown %.1f h", h) or string.format("ready, waits for a trigger (%.1f h)", -h)
+	end
+	rlog("chapter on record %s, now %d; investigate: %s; gossip: %s; next scorcher in %.1f h", tostring(st.chapter), olr_cfg.chapter(),
+		cd(st.inv_next), cd(st.gossip_next), ( ( st.scorch_next or n ) - n ) / 3600)
 	rlog("coma over %s, north_open %s", tostring(coma_over()), tostring(olr_cfg.flag_is_set("north_open")))
 	for ch, rec in pairs(st.pending or {}) do
 		if rec.wait_coma then

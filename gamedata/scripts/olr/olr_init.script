@@ -131,6 +131,7 @@ function attach(sm)
 	-- [HE-PORT]
 	if olr_population then
 		sm:subscribe({ signal = "on_update", fun = this.upd_population })
+		sm:subscribe({ signal = "on_update", fun = this.upd_population_count })
 		sm:subscribe({ signal = "on_first_update", fun = olr_population.on_first_update })
 		sm:subscribe({ signal = "on_npc_before_hit", fun = olr_population.on_npc_before_hit })
 	end
@@ -329,6 +330,12 @@ end
 function upd_population(delta)
 	ogse_signals.get_mgr():reschedule(60000)
 	timed("population", olr_population.update)
+end
+
+-- [sivol] the sliced population recount: every frame while one runs, else a look each second
+function upd_population_count(delta)
+	local busy = olr_population.count_step()
+	ogse_signals.get_mgr():reschedule(busy and 0 or 1000)
 end
 
 -- [HE-PORT]
