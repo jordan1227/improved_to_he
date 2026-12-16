@@ -271,10 +271,24 @@ void CHUDManager::Render_MAIN(u32 context_id)
 // (docs/damage_model/DESIGN_npc_accuracy_and_leg_hits.md 2.1-2.2).
 static const IRenderable* g_nlc_puppet_renderable = nullptr; // only compared, never dereferenced
 
+static u16 g_nlc_puppet_id = u16(-1); // NLC gait clock (docs/GAIT_CLOCK_DESIGN.md 3.5): looked up again on every use
+
 void nlc_visible_body_set(bool active, u16 id)
 {
     CObject* puppet = (active && g_pGameLevel) ? g_pGameLevel->Objects.net_Find(id) : nullptr;
     g_nlc_puppet_renderable = puppet ? static_cast<IRenderable*>(puppet) : nullptr;
+    g_nlc_puppet_id = puppet ? id : u16(-1);
+}
+
+// NLC: the visible-body puppet while it is shown (nlc_gait.cpp), else nullptr; never a stale pointer (found by id)
+CObject* nlc_visible_body_object()
+{
+    if (!g_nlc_puppet_renderable || g_nlc_puppet_id == u16(-1) || !g_pGameLevel)
+        return nullptr;
+    CObject* puppet = g_pGameLevel->Objects.net_Find(g_nlc_puppet_id);
+    if (!puppet || static_cast<const IRenderable*>(puppet) != g_nlc_puppet_renderable || puppet->getDestroy())
+        return nullptr;
+    return puppet;
 }
 
 bool CHUDManager::SMAP_Skip(const IRenderable* renderable) { return renderable && renderable == g_nlc_puppet_renderable; }

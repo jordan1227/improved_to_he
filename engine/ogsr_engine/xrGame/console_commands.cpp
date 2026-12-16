@@ -18,6 +18,8 @@
 #include "PHDestroyable.h"
 #include "actor.h"
 #include "Actor_Flags.h"
+#include "nlc_gait.h" // NLC: gait clock console
+#include "nlc_locomotion.h" // NLC: locomotion console
 #include "customzone.h"
 #include "script_engine.h"
 #include "xrServer_Objects.h"
@@ -1618,6 +1620,37 @@ private:
     }
 };
 
+// NLC gait clock (docs/GAIT_CLOCK_DESIGN.md 3.7)
+class CCC_NlcIntNoSave : public CCC_Integer
+{
+public:
+    CCC_NlcIntNoSave(LPCSTR N, int* V, int _min, int _max) : CCC_Integer(N, V, _min, _max) { SetCanSave(false); }
+};
+
+class CCC_NlcGaitReload : public IConsole_Command
+{
+public:
+    CCC_NlcGaitReload(LPCSTR N) : IConsole_Command(N)
+    {
+        bEmptyArgsHandled = true;
+        SetCanSave(false);
+    }
+    void Execute(LPCSTR) override { nlc_gait_reload(); }
+    void Info(TInfo& I) override { xr_strcpy(I, "re-read gamedata/config/misc/nlc_gait.ltx"); }
+};
+
+class CCC_NlcLocoReload : public IConsole_Command
+{
+public:
+    CCC_NlcLocoReload(LPCSTR N) : IConsole_Command(N)
+    {
+        bEmptyArgsHandled = true;
+        SetCanSave(false);
+    }
+    void Execute(LPCSTR) override { nlc_loco_reload(); }
+    void Info(TInfo& I) override { xr_strcpy(I, "re-read gamedata/config/misc/nlc_locomotion.ltx"); }
+};
+
 // NLC: 3D scope lens mode (docs/SCOPE_PIP_DESIGN.md)
 extern u32 g_3dss_lens_mode;
 extern float g_3dss_lens_sens;
@@ -1830,6 +1863,15 @@ void CCC_RegisterCommands()
     CMD3(CCC_Mask, "g_weapon_bobbing_ads_only", &psActorFlags, AF_WEAPON_BOBBING_ADS_ONLY); // NLC
     CMD3(CCC_Mask, "g_weapon_look_factor", &psActorFlags, AF_WEAPON_LOOK_FACTOR); // NLC: per-weapon mouse sensitivity (control_inertion_factor); off = true sensitivity
     CMD1(CCC_WeaponBobbingMode, "g_weapon_bobbing_mode"); // NLC
+    CMD4(CCC_Float, "cam_bob_k", &g_nlc_cam_bob_k, 0.f, 2.f); // NLC gait clock: headbob strength (docs/GAIT_CLOCK_DESIGN.md 3.7)
+    CMD4(CCC_Float, "cam_bob_limp_k", &g_nlc_cam_bob_limp_k, 0.f, 2.f); // NLC: extra limp dip / lean
+    CMD4(CCC_Float, "snd_steps_k", &g_nlc_snd_steps_k, 0.f, 2.f); // NLC pass 3: the player's own step volume (GAIT_CLOCK_DESIGN 12.2 D)
+    CMD4(CCC_Integer, "g_nlc_gait_clock", &g_nlc_gait_clock, 0, 1); // NLC: 0 = legacy step timers and bob
+    CMD4(CCC_NlcIntNoSave, "g_nlc_gait_debug", &g_nlc_gait_debug, 0, 2); // NLC: 1 stat line, 2 foot minima + steps (log)
+    CMD1(CCC_NlcGaitReload, "g_nlc_gait_reload"); // NLC
+    CMD4(CCC_Integer, "g_nlc_loco", &g_nlc_loco, 0, 1); // NLC locomotion: 0 = legacy instant speed changes (A/B)
+    CMD4(CCC_NlcIntNoSave, "g_nlc_loco_debug", &g_nlc_loco_debug, 0, 3); // NLC: 1 stat line, 2 + modes, 3 + multiplier chain (log)
+    CMD1(CCC_NlcLocoReload, "g_nlc_loco_reload"); // NLC
     CMD3(CCC_Token, "g_3dss_lens_mode", &g_3dss_lens_mode, lens_mode_token); // NLC: 3D scopes: full screen / lens / hybrid
     CMD4(CCC_Float, "g_3dss_lens_sens", &g_3dss_lens_sens, 0.f, 1.f); // NLC: mouse speed matched to the lens magnification
     CMD4(CCC_Float, "g_3dss_lens_lod", &g_3dss_lens_lod, 0.f, 1.f); // NLC: render LOD bias while looking through the lens

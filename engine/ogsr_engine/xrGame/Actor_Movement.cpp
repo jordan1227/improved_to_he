@@ -16,6 +16,7 @@
 #include "actorcondition.h"
 #include "nlc_body_health.h"
 #include "nlc_gunplay.h"
+#include "nlc_locomotion.h" // NLC: inertia stage + diagonal strafe factor
 #include "game_cl_base.h"
 #include "WeaponMagazined.h"
 #include "CharacterPhysicsSupport.h"
@@ -181,6 +182,8 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
     float cam_eff_factor = 0.0f;
     mstate_old = mstate_real;
     vControlAccel.set(0, 0, 0);
+    SNlcSpeedChain nlc_chain; // NLC locomotion: factors of the target (g_nlc_loco_debug 3)
+    bool nlc_accelerated = false;
 
     if (!(mstate_real & mcFall) && (character_physics_support()->movement()->Environment() == CPHMovementControl::peInAir))
     {
@@ -370,6 +373,7 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
         if (mstate_real & mcAnyMove)
         {
             BOOL bAccelerated = isActorAccelerated(mstate_real, IsZoomAimingMode()) && CanAccelerate();
+            nlc_accelerated = !!bAccelerated;
 
             // correct "mstate_real" if opposite keys pressed
             if (_abs(vControlAccel.z) < EPS)
@@ -384,37 +388,88 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
             {
                 // NLC: with nlc_speed_mult_once the multiplier is applied once below, not per factor
                 const float M = m_nlc_speed_mult_once ? 1.f : m_fMovementSpeedMultiplier;
+                // NLC locomotion debug 3: the same coefficients as actor.ltx gives them (read only when asked)
+                const bool nlc_base = g_nlc_loco_debug >= 3;
+                auto base_k = [nlc_base](LPCSTR key) { return nlc_base ? pSettings->r_float("actor", key) : 1.f; };
+                float gait_k = 1.f, gait_k_base = 1.f;
                 scale = m_fWalkAccel / (scale * load_speed_k);
                 if (bAccelerated)
+                {
                     if (mstate_real & mcBack)
+                    {
                         scale *= m_fRunBackFactor * M;
+                        gait_k *= m_fRunBackFactor;
+                        gait_k_base *= base_k("run_back_coef");
+                    }
                     else
+                    {
                         scale *= m_fRunFactor * M;
+                        gait_k *= m_fRunFactor;
+                        gait_k_base *= base_k("run_coef");
+                    }
+                }
                 else if (mstate_real & mcBack)
+                {
                     scale *= m_fWalkBackFactor * M;
+                    gait_k *= m_fWalkBackFactor;
+                    gait_k_base *= base_k("walk_back_coef");
+                }
 
                 if (mstate_real & mcCrouch)
+                {
                     scale *= m_fCrouchFactor * M;
+                    gait_k *= m_fCrouchFactor;
+                    gait_k_base *= base_k("crouch_coef");
+                }
                 if (mstate_real & mcClimb)
+                {
                     scale *= m_fClimbFactor * M;
+                    gait_k *= m_fClimbFactor;
+                    gait_k_base *= base_k("climb_coef");
+                }
                 if (mstate_real & mcSprint)
+                {
                     scale *= m_fSprintFactor * M;
+                    gait_k *= m_fSprintFactor;
+                    gait_k_base *= base_k("sprint_koef");
+                }
 
+                float strafe_k = 1.f;
                 if (mstate_real & (mcLStrafe | mcRStrafe) && !(mstate_real & mcCrouch))
                 {
+                    // NLC (LOCOMOTION_DESIGN 3.2a): the strafe factor scales only the sideways share of a diagonal
                     if (bAccelerated)
-                        scale *= m_fRun_StrafeFactor * M;
+                    {
+                        strafe_k = nlc_loco_strafe_k(m_fRun_StrafeFactor, vControlAccel.x, vControlAccel.z);
+                        scale *= strafe_k * M;
+                    }
                     else
-                        scale *= m_fWalk_StrafeFactor;
+                    {
+                        strafe_k = nlc_loco_strafe_k(m_fWalk_StrafeFactor, vControlAccel.x, vControlAccel.z);
+                        scale *= strafe_k;
+                    }
                 }
                 if (m_nlc_speed_mult_once)
                     scale *= m_fMovementSpeedMultiplier;
 
-                scale *= conditions().body().LegsSpeedK(!!bAccelerated, !!(mstate_real & mcSprint)); // NLC: legs health
+                const float legs_k = conditions().body().LegsSpeedK(!!bAccelerated, !!(mstate_real & mcSprint)); // NLC: legs health
+                scale *= legs_k;
                 scale *= g_nlc_actor_field_speed_k; // NLC flytrap: set from Lua, level.nlc_set_actor_field_speed
 
                 vControlAccel.mul(scale);
                 cam_eff_factor = scale;
+
+                nlc_chain.walk_accel = m_fWalkAccel;
+                nlc_chain.gait_k = gait_k;
+                nlc_chain.gait_k_base = gait_k_base;
+                nlc_chain.strafe_k = strafe_k;
+                nlc_chain.load_k = load_k;
+                nlc_chain.load_speed_k = load_speed_k;
+                nlc_chain.speed_mult = m_fMovementSpeedMultiplier;
+                nlc_chain.legs_k = legs_k;
+                nlc_chain.field_k = g_nlc_actor_field_speed_k;
+                nlc_chain.target = vControlAccel.magnitude() * 0.1f;
+                nlc_chain.valid = true;
             }
         }
     }
@@ -464,6 +519,10 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
     Fmatrix mOrient;
     mOrient.rotateY(-r_model_yaw);
     mOrient.transform_dir(vControlAccel);
+
+    // NLC locomotion (docs/LOCOMOTION_DESIGN.md): the commanded velocity follows this target with inertia.
+    // Keys = a scaled ground target exists this frame (CanMove, talking etc. already cleared the move bits).
+    nlc_loco_shape(this, vControlAccel, cam_eff_factor > EPS, mstate_real, nlc_accelerated, dt, nlc_chain);
 }
 
 #define ACTOR_ANIM_SECT "actor_animation"

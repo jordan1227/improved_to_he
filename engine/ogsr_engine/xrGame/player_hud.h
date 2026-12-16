@@ -122,6 +122,7 @@ struct movement_layer
     float m_power;
     Fmatrix blend;
     u8 m_part{};
+    float m_nlc_base_speed{1.f}; // NLC pass 3: the configured speed; the gait cadence scales it
 
     movement_layer()
     {
@@ -485,6 +486,19 @@ public:
     float m_nlc_hands_field_k{1.f};
     u32 m_nlc_hands_field_frame{};
     void nlc_follow_field_factor();
+    // NLC pass 3 (docs/GAIT_CLOCK_DESIGN.md 12.2 B, C): the moving / sprint loop of the hands (item or scripted motion with
+    // hud_follow_gait) and the movement layers follow the gait cadence; once per frame
+    void nlc_follow_gait();
+    u32 m_nlc_gait_frame{};
+    float m_nlc_gait_k{1.f}; // smoothed nlc_gait::hud_move_k
+    float m_nlc_move_k{1.f}; // the factor the current loop's blends run at
+    u32 m_nlc_move_serial{};
+    const void* m_nlc_move_owner{};
+    bool m_nlc_layers_moving{true};
+    bool m_nlc_script_follow_gait{}; // the running scripted motion's section has hud_follow_gait = true
+    u32 m_nlc_script_serial{};
+    u32 m_nlc_script_rec_serial{};
+    float m_nlc_script_k{1.f};
 
     // Movement animation layers: 0 = aim_walk, 1 = aim_crouch, 2 = crouch, 3 = walk, 4 = run, 5 = sprint
     xr_vector<movement_layer*> m_movement_layers;

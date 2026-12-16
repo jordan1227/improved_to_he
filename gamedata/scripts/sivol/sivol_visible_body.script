@@ -738,6 +738,8 @@ function visible_body_binder:__init(obj)
 	local ok_s, f_s = pcall(function() return obj.nlc_set_cycle_speed end)
 	self.has_transform = ok_t and f_t ~= nil
 	self.has_cycle_speed = ok_s and f_s ~= nil
+	-- Engine gait clock (docs/GAIT_CLOCK_DESIGN.md 4): it picks walk vs run and locks the moving clip's playback
+	self.has_gait = level.nlc_gait_class ~= nil and level.nlc_gait_moving ~= nil
 	self.diagnostic_next_scan = 0
 	self.diagnostic_npc_states = {}
 	self.diagnostic_body_enemy_id = -1
@@ -988,7 +990,18 @@ function visible_body_binder:fastcall()
 	-- Animation choice (pure function of the state, recomputed each frame).
 	local animation = nil
 	local force_still_flag = false
-	if now >= (self.kick_until or 0) then
+	-- engine gait clock active: -1 = clock off (older behaviour below)
+	local gait_class = self.has_gait and level.nlc_gait_class() or -1
+	local gait_moving = gait_class >= 0 and level.nlc_gait_moving()
+	if now >= (self.kick_until or 0) and gait_class >= 0 then
+		-- the clock's gait comes from the same movement bits; speed only changes the step rate, so no walk-clip
+		-- switch by speed here. Its still filter (moving keys, no speed) shows the idle clip.
+		local force_still = moving and gait_class >= 1 and gait_class <= 5 and not gait_moving
+		self.speed_slow = false
+		self.still_since = nil
+		animation = animation_for_state(state, turn, false, force_still)
+		force_still_flag = force_still
+	elseif now >= (self.kick_until or 0) then
 		local running = moving and bit_and(state, 4096 + 32 + 16) == 0 and bit_and(state, 128 + 256 + 512 + 1024) == 0 and not ladder
 		if running and speed > RUN_LEARN_MIN then
 			if not run_speed_ref or speed > run_speed_ref then
@@ -1045,8 +1058,16 @@ function visible_body_binder:fastcall()
 		self.cycle_scale = nil
 	end
 
-	-- Playback speed from the measured speed, per locomotion class.
-	if self.has_cycle_speed and animation then
+	-- Playback speed from the measured speed, per locomotion class. While the engine gait clock walks, it owns
+	-- the moving clip's speed and phase; the script only resets the speed once the clock lets go.
+	if self.has_cycle_speed and animation and gait_moving then
+		self.cycle_scale = nil
+	elseif self.has_cycle_speed and animation and gait_class >= 0 then
+		if self.cycle_scale ~= 1.0 then
+			self.object:nlc_set_cycle_speed(1.0)
+			self.cycle_scale = 1.0
+		end
+	elseif self.has_cycle_speed and animation then
 		local class = nil
 		if moving and not force_still_flag then
 			if bit_and(state, 4096) ~= 0 then

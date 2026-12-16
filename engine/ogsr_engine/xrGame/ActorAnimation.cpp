@@ -22,6 +22,7 @@
 #include "artifact.h"
 #include "IKLimbsController.h"
 #include "player_hud.h"
+#include "nlc_gait.h" // NLC: gait clock actor clip override
 
 static const float y_spin0_factor = 0.0f;
 static const float y_spin1_factor = 0.4f;
@@ -133,10 +134,12 @@ void STorsoWpn::Create(IKinematicsAnimated* K, LPCSTR base0, LPCSTR base1)
 void SAnimState::Create(IKinematicsAnimated* K, LPCSTR base0, LPCSTR base1)
 {
     char buf[128];
-    legs_fwd = K->ID_Cycle(strconcat(sizeof(buf), buf, base0, base1, "_fwd_0"));
-    legs_back = K->ID_Cycle(strconcat(sizeof(buf), buf, base0, base1, "_back_0"));
-    legs_ls = K->ID_Cycle(strconcat(sizeof(buf), buf, base0, base1, "_ls_0"));
-    legs_rs = K->ID_Cycle(strconcat(sizeof(buf), buf, base0, base1, "_rs_0"));
+    // NLC: nlc_gait_actor_clip = ID_Cycle unless [nlc_gait_actor_legs] (misc/nlc_gait.ltx) names another cycle for the clip
+    // (docs/GAIT_CLOCK_DESIGN.md 3.4a: slow walk forward on norm_walk_fwd_1, the puppet's walk rhythm)
+    legs_fwd = nlc_gait_actor_clip(K, strconcat(sizeof(buf), buf, base0, base1, "_fwd_0"));
+    legs_back = nlc_gait_actor_clip(K, strconcat(sizeof(buf), buf, base0, base1, "_back_0"));
+    legs_ls = nlc_gait_actor_clip(K, strconcat(sizeof(buf), buf, base0, base1, "_ls_0"));
+    legs_rs = nlc_gait_actor_clip(K, strconcat(sizeof(buf), buf, base0, base1, "_rs_0"));
 }
 
 void SActorState::CreateClimb(IKinematicsAnimated* K)

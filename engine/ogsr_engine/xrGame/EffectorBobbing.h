@@ -29,4 +29,7 @@ public:
     virtual ~CEffectorBobbing();
     virtual BOOL ProcessCam(SCamEffectorInfo& info);
     void SetState(u32 st, bool limping, bool ZoomMode);
+
+private:
+    BOOL nlc_process_clock(SCamEffectorInfo& info); // NLC: gait clock bob (docs/GAIT_CLOCK_DESIGN.md 3.6)
 };

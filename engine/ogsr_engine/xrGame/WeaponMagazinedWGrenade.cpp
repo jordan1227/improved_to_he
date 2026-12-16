@@ -17,6 +17,7 @@
 #include "MathUtils.h"
 #include "clsid_game.h"
 #include "player_hud.h"
+#include "nlc_gait.h"
 #ifdef DEBUG
 #include "phdebug.h"
 #endif
@@ -788,7 +789,9 @@ void CWeaponMagazinedWGrenade::PlayAnimIdle()
             if (auto pActor = smart_cast<CActor*>(H_Parent()))
             {
                 const u32 State = pActor->get_state();
-                if (State & mcSprint)
+                // NLC (GAIT_CLOCK_DESIGN 13.8): same gait gates as CHudItem::TryPlayAnimIdle: keys held against a wall
+                // end the sprint clip and play plain idle instead of the moving clips
+                if ((State & mcSprint) && (nlc_gait::hud_moving() || m_nlc_hud_moving))
                 {
                     if (!SprintType)
                     {
@@ -802,7 +805,7 @@ void CWeaponMagazinedWGrenade::PlayAnimIdle()
                     SwitchState(eSprintEnd);
                     return;
                 }
-                else if ((State & mcAnyMove) && AnmIdleMovingAllowed())
+                else if ((State & mcAnyMove) && AnmIdleMovingAllowed() && nlc_gait::hud_moving())
                 {
                     if (!(State & mcCrouch))
                     {

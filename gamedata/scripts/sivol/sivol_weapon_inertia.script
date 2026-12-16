@@ -78,6 +78,10 @@ local GUNPLAY_PARAMS = {
 local MOD_INTERVAL_MS    = 100
 local MOD_TIRED_FREQ     = 0.18  -- spring speed lost at zero stamina
 local MOD_TIRED_AMP      = 0.35  -- inertia gained at zero stamina
+-- Player locomotion drive bonus (level.nlc_set_actor_loco_mod, engine nlc_locomotion.cpp), same 100 ms tick
+local LOCO_DRINK_DRIVE      = 1.10 -- energy drink active
+local LOCO_ADRENALINE_DRIVE = 1.15 -- adrenaline rush
+local LOCO_DRIVE_MAX        = 1.25
 
 -- Lerp convergence rates (1/seconds) -- how fast each sway/blend chases its
 -- target, independent of framerate. Higher = snappier. These replace the
@@ -187,6 +191,15 @@ local function update_motion_mod(actor)
         freq_k = freq_k * math.sqrt(math.max(0.5, sivol_adrenaline.wobble_k()))
     end
     nlc_gunplay.set_motion_mod(freq_k, amp_k)
+    -- NLC locomotion drive bonus (docs/LOCOMOTION_DESIGN.md 3.2, Q7): quicker starts, top speed unchanged
+    if level.nlc_set_actor_loco_mod then
+        local drive = 1
+        if get_value and get_value("energy_drink_speed_buff", 0) == 1 then drive = drive * LOCO_DRINK_DRIVE end
+        if sivol_adrenaline and type(sivol_adrenaline.active) == "function" and sivol_adrenaline.active() then
+            drive = drive * LOCO_ADRENALINE_DRIVE
+        end
+        level.nlc_set_actor_loco_mod(math.min(drive, LOCO_DRIVE_MAX))
+    end
 end
 
 -- ============================================================

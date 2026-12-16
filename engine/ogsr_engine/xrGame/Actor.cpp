@@ -17,6 +17,7 @@
 #include "player_hud.h"
 #include "effectorfall.h"
 #include "EffectorBobbing.h"
+#include "nlc_gait.h" // NLC: gait clock
 #include "clsid_game.h"
 #include "ActorEffector.h"
 #include "EffectorZoomInertion.h"
@@ -1004,6 +1005,12 @@ void CActor::UpdateCL()
     }
 
     UpdateDefferedMessages();
+
+    // NLC gait clock (docs/GAIT_CLOCK_DESIGN.md): before the step manager, which yields its steps to the clock
+    if (g_Alive())
+        nlc_gait_update(this, Device.fTimeDelta);
+    else
+        nlc_gait_reset();
 
     if (g_Alive())
         CStepManager::update();

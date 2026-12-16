@@ -9,6 +9,7 @@
 #include "weapon.h"
 #include "nlc_hud_anchors.h" // NLC
 #include "nlc_gunplay.h" // NLC 7.19: crouch clips for empty hands
+#include "nlc_gait.h" // NLC pass 3: HUD moving loops follow the gait cadence
 
 player_hud* g_player_hud{};
 
@@ -709,6 +710,79 @@ void player_hud::nlc_follow_field_factor()
         script_anim_end = now + iFloor(float(script_anim_end - now) / ratio);
 }
 
+// NLC pass 3 (docs/GAIT_CLOCK_DESIGN.md 12.2 B, C): the hands' moving / sprint loop (the main item's idle_moving / idle_sprint
+// clip, or a scripted motion whose section has hud_follow_gait = true, e.g. sivol_sprint_hands) and the movement layers
+// play at the gait cadence factor (slower tired / loaded, faster with speed buffs). Each motion starts at its authored
+// speed (serial change), then its running blends are rescaled by the ratio of the smoothed factor; other motions
+// (reload, draw) are never touched. Once per frame, here only (not per item: a second item would scale twice).
+void player_hud::nlc_follow_gait()
+{
+    if (m_nlc_gait_frame == Device.dwFrame)
+        return;
+    m_nlc_gait_frame = Device.dwFrame;
+
+    const auto& B = nlc_gait::bob_config();
+    const float target = nlc_gait::hud_move_k();
+    // exponential, frame-rate independent: about 95% settled after hud_k_smooth
+    m_nlc_gait_k += (target - m_nlc_gait_k) * (1.f - expf(-3.f * Device.fTimeDelta / std::max(B.hud_k_smooth, 0.01f)));
+
+    // movement layers: speed every frame, and re-selected when the gait stops / starts with the keys held
+    const bool layers_moving = nlc_gait::hud_moving();
+    if (layers_moving != m_nlc_layers_moving)
+    {
+        m_nlc_layers_moving = layers_moving;
+        updateMovementLayerState();
+    }
+    for (movement_layer* L : m_movement_layers)
+        if (L && L->anm && L->active)
+            L->anm->Speed() = L->m_nlc_base_speed * m_nlc_gait_k;
+
+    // the main item's loop and an empty-hands scripted loop keep separate records (owner, motion serial, applied factor),
+    // so a scripted clip in between does not reset the item loop's factor (its blends keep the speed they were given)
+    CHudItem* item = m_attached_items[0] ? m_attached_items[0]->m_parent_hud_item : nullptr;
+    if (script_anim_part != u8(-1))
+    {
+        // only with empty hands: a one-hand clip next to an item would scale that item's blends on the shared model
+        if (!m_nlc_script_follow_gait || m_attached_items[0] || m_attached_items[1])
+            return;
+        if (m_nlc_script_serial != m_nlc_script_rec_serial)
+        {
+            m_nlc_script_rec_serial = m_nlc_script_serial;
+            m_nlc_script_k = 1.f; // the motion started at its authored speed
+        }
+        if (_abs(m_nlc_gait_k - m_nlc_script_k) < 0.002f * m_nlc_script_k)
+            return;
+        const float ratio = m_nlc_gait_k / m_nlc_script_k;
+        m_nlc_script_k = m_nlc_gait_k;
+        nlc_scale_running_blends(m_model, ratio);
+        if (m_model_2 && m_model_2 != m_model)
+            nlc_scale_running_blends(m_model_2, ratio);
+        if (script_anim_item_model)
+            nlc_scale_running_blends(script_anim_item_model, ratio);
+        for (auto& e : script_anim_blends)
+            if (e.base_speed > 0.f)
+                e.base_speed *= ratio;
+        return;
+    }
+    if (!item || item->object().H_Parent() != Actor() || !item->nlc_is_move_loop())
+        return;
+    if (item != m_nlc_move_owner || item->m_nlc_motion_serial != m_nlc_move_serial)
+    {
+        m_nlc_move_owner = item;
+        m_nlc_move_serial = item->m_nlc_motion_serial;
+        m_nlc_move_k = 1.f; // the motion started at its authored speed
+    }
+    if (_abs(m_nlc_gait_k - m_nlc_move_k) < 0.002f * m_nlc_move_k)
+        return;
+    const float ratio = m_nlc_gait_k / m_nlc_move_k;
+    m_nlc_move_k = m_nlc_gait_k;
+    nlc_scale_running_blends(m_model, ratio);
+    if (m_model_2 && m_model_2 != m_model && !m_attached_items[1]) // separated hands, nothing in the left one
+        nlc_scale_running_blends(m_model_2, ratio);
+    if (m_attached_items[0]->m_model)
+        nlc_scale_running_blends(m_attached_items[0]->m_model->dcast_PKinematicsAnimated(), ratio);
+}
+
 u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, BOOL bMixIn, const CMotionDef*& md, bool randomAnim, float speed)
 {
     R_ASSERT(strstr(anm_name_b.c_str(), "anm_") == anm_name_b.c_str() || strstr(anm_name_b.c_str(), "anim_") == anm_name_b.c_str());
@@ -845,6 +919,7 @@ player_hud::player_hud()
             anm->Load(tmp);
             _GetItem(layer_def, 1, tmp);
             anm->anm->Speed() = (atof(tmp) ? atof(tmp) : 1.f);
+            anm->m_nlc_base_speed = anm->anm->Speed(); // NLC pass 3
             _GetItem(layer_def, 2, tmp);
             anm->m_power = (atof(tmp) ? atof(tmp) : 1.f);
             m_movement_layers.push_back(anm);
@@ -1108,6 +1183,7 @@ void player_hud::update(const Fmatrix& cam_trans)
     //Костыли для правильной работы системы коллизии худа. Это всё плохо и надо будет как-то переделать в будущем. Здесь два апдейта худа подряд делаются для того, чтобы менеджер
     //коллизи мог получить координаты ствола в обычном режиме, из которых уже будет делаться рейтрейс. skip_updated_frame тоже к этому относится.
     nlc_follow_field_factor(); // NLC flytrap (frame-guarded: this function calls itself once more)
+    nlc_follow_gait(); // NLC pass 3 (frame-guarded)
     if (m_nlc_anchors)
         m_nlc_anchors->update(); // NLC: HUD anchors' UI (frame-guarded)
 
@@ -2012,6 +2088,17 @@ u32 player_hud::script_anim_play(u8 hand, LPCSTR hud_section, LPCSTR anm_name, b
         m_model->UpdateTracks();
         m_model_2->UpdateTracks();
     }
+    // NLC pass 3 (docs/GAIT_CLOCK_DESIGN.md 12.2 C): the section's hud_follow_gait lists its looping motions that follow the
+    // gait cadence (e.g. anm_sprint of sivol_emptyhand_sprint_hud_test); its other motions keep their authored speed
+    m_nlc_script_follow_gait = false;
+    if (anm_name && pSettings->section_exist(hud_section) && pSettings->line_exist(hud_section, "hud_follow_gait"))
+    {
+        LPCSTR list = pSettings->r_string(hud_section, "hud_follow_gait");
+        string128 item;
+        for (int i = 0, n = _GetItemCount(list); i < n && !m_nlc_script_follow_gait; ++i)
+            m_nlc_script_follow_gait = !xr_strcmp(_Trim(_GetItem(list, i, item)), anm_name);
+    }
+    ++m_nlc_script_serial;
     if (!pSettings->section_exist(hud_section))
     {
         Msg("! script motion section [%s] does not exist", hud_section);
@@ -2491,7 +2578,7 @@ void player_hud::updateMovementLayerState()
             || (m_attached_items[0] && m_attached_items[0]->m_parent_hud_item->NeedBlendAnm()) 
             || (m_attached_items[1] && m_attached_items[1]->m_parent_hud_item->NeedBlendAnm()));
 
-    if (pActor->AnyMove() && need_blend)
+    if (pActor->AnyMove() && need_blend && nlc_gait::hud_moving()) // NLC pass 3: not against a wall
     {
         CEntity::SEntityState state;
         pActor->g_State(state);

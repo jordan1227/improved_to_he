@@ -314,6 +314,8 @@ local tiredness_timer = misc.game_timer()
 local sleep_time = 0
 -- set_value("ph_tiredness", -100)
 local prev_inert
+-- sivol: the terms of the last tiredness_add speed coefficient, for dump_speed_chain (docs/LOCOMOTION_DESIGN.md)
+local last_speed_chain = nil
 -- other systems can raise the camera inertia above the health-based value (controller proximity); this
 -- module stays the only writer of cam_inert, and a floor that is not refreshed expires
 local inert_floors = {} -- source -> { value, time }
@@ -478,6 +480,12 @@ function tiredness_add()
 	if slp >= 175 then
 		penalty = penalty - 0.1
 	end
+
+	last_speed_chain = {
+		new_coef = new_coef, sleepiness = sleepiness, ph_t = ph_t, have_power = have_power, gg_heal = gg_heal,
+		thirst = thirst_level, fresh = thirst_level <= 0.3 and sleepiness <= 120, satiety = db.actor.satiety,
+		sleepy = slp, penalty = penalty, god = get_console():get_bool("g_god"),
+	}
 
 	actor_params.actor_prop("run_coef",    new_run_coef * penalty)
 	last_sprint_base_koef = new_sprint_koef * penalty
@@ -657,6 +665,50 @@ end
 function refresh_move_speed()
 	if not move_speed_base or not db.actor or sleep_manager.sleeping then return end
 	apply_move_speed()
+end
+-- sivol: console helper "fl params.dump_speed_chain()" - every script factor of the player's speed, by source
+-- (docs/LOCOMOTION_DESIGN.md 5; the engine side is g_nlc_loco_debug 3)
+function dump_speed_chain()
+	local a = db.actor
+	if not a then return end
+	local function f(v) return v and string.format("%.3f", v) or "nil" end
+	local c = last_speed_chain
+	log1(string.format("[speed_chain] actor fields: walk_accel %s (ltx %s) run_coef %s (ltx %s) sprint_koef %s (ltx %s)",
+		f(actor_params.actor_prop("walk_accel")), f(walk_accel), f(actor_params.actor_prop("run_coef")), f(run_coef),
+		f(actor_params.actor_prop("sprint_koef")), f(sprint_koef)))
+	if c then
+		log1(string.format("[speed_chain] tiredness: new_coef %s (speed x %s) sleepiness %s ph_tiredness %s have_power %s gg_heal %s thirst %s thirst_k %s",
+			f(c.new_coef), f(1 / c.new_coef), f(c.sleepiness), f(c.ph_t), f(c.have_power), f(c.gg_heal), f(c.thirst),
+			f(thirst.tiredness_factor(c.thirst))))
+		log1(string.format("[speed_chain] fresh bonus x1.07 %s, penalty %s (satiety %s <= 0.2: -0.1; sleepiness %s >= 175: -0.1), god %s",
+			tostring(c.fresh), f(c.penalty), f(c.satiety), f(c.sleepy), tostring(c.god)))
+	else
+		log1("[speed_chain] tiredness: not computed yet")
+	end
+	log1(string.format("[speed_chain] sprint base %s x cry %s x splint %s x exo %s",
+		f(last_sprint_base_koef), f(1 + get_cry_sprint_bonus()),
+		f(sivol_actor_crit and sivol_actor_crit.sprint_k and sivol_actor_crit.sprint_k() or 1),
+		f(sivol_exo and sivol_exo.sprint_k and sivol_exo.sprint_k() or 1)))
+	log1(string.format("[speed_chain] speed_multiplier %s = (artefacts %s + glassbeads %s) x drink %s x penalties %s",
+		f(a.speed_multiplier), f(move_speed_base), f(sivol_glassbeads.get_speed_bonus()),
+		get_value("energy_drink_speed_buff", 0) == 1 and "1.05" or "1", f(sivol.get_move_penalty_coef())))
+	local pens = sivol.get_move_penalties and sivol.get_move_penalties() or {}
+	local any = false
+	for name, coef in pairs(pens) do
+		log1(string.format("[speed_chain]   penalty %s = %s", tostring(name), f(coef)))
+		any = true
+	end
+	if not any then log1("[speed_chain]   no move penalties") end
+	-- the engine's carry limit (CInventoryOwner::MaxCarryWeight): inventory base + suit + belt artefacts
+	local weight = a:get_inventory_weight()
+	local total = a:get_max_weight()
+	local base = a:get_actor_max_weight()
+	local outfit = a:item_in_slot(6)
+	local suit = outfit and outfit:get_additional_max_weight() or 0
+	local body = system_ini():r_float("actor", "ph_mass")
+	log1(string.format("[speed_chain] weight %s / max %s (base %s + suit %s + artefacts %s), load_k %s (no slowdown up to 0.85)",
+		f(weight), f(total), f(base), f(suit), f(total - base - suit), f((body + weight) / (body + total))))
+	log1(string.format("[speed_chain] power %s, health %s", f(a.power), f(a.health)))
 end
 local air_control_param = system_ini():r_float("actor", "air_control_param")
 function air_param_add(add)

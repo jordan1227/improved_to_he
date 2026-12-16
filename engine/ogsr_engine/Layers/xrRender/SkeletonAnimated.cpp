@@ -273,6 +273,8 @@ void CKinematicsAnimated::IBlendSetup(CBlend& B, u16 part, u8 channel, MotionID 
     const auto& motions = m_Motions[B.motionID.slot];
     auto& bone_motions = motions.bone_motions[LL_GetBoneRoot()];
     B.timeTotal = bone_motions->at(motion_ID.idx).GetLength();
+    const CMotionDef* nlc_def = m_Motions[B.motionID.slot].motions.motion_def(motion_ID.idx); // NLC: open loop
+    B.nlc_open_loop = nlc_def && nlc_def->nlc_open_loop;
 
     B.bone_or_part = part;
     B.stop_at_end = noloop;
@@ -297,6 +299,8 @@ void CKinematicsAnimated::IFXBlendSetup(CBlend& B, MotionID motion_ID, float ble
     B.motionID = motion_ID;
     B.timeCurrent = 0;
     B.timeTotal = m_Motions[B.motionID.slot].bone_motions[bone]->at(motion_ID.idx).GetLength();
+    const CMotionDef* nlc_def = m_Motions[B.motionID.slot].motions.motion_def(motion_ID.idx); // NLC: open loop
+    B.nlc_open_loop = nlc_def && nlc_def->nlc_open_loop;
     B.bone_or_part = bone;
 
     B.playing = TRUE;

@@ -249,6 +249,8 @@ public:
         void CheckState();
 
     private:
+        bool nlc_update_clock(Fmatrix& m, Fmatrix& m2); // NLC pass 3: the bob on the gait clock (GAIT_CLOCK_DESIGN 12.2 A)
+
         CHudItem* parent_hud_item;
         float fTime;
         Fvector vAngleAmplitude;
@@ -293,6 +295,12 @@ public:
         return true;
     }
     bool AnmIdleMovingAllowed() const;
+    // NLC pass 3 (docs/GAIT_CLOCK_DESIGN.md 12.2 B): the current motion is a moving / sprint loop that follows the gait
+    // cadence (player_hud::nlc_follow_gait); the serial changes with every motion start
+    bool nlc_is_move_loop() const;
+    u32 m_nlc_motion_serial{};
+    bool m_nlc_hud_moving{true}; // last applied gait moving state (re-selects idle / moving clip against a wall)
+    float m_nlc_hud_moving_ms{}; // time the gait state has differed from it
     void AllowHudBobbing(BOOL B) { m_huditem_flags.set(fl_bobbing_allow, B); }
     void GetBoneOffsetPosDir(const shared_str& bone_name, Fvector& dest_pos, Fvector& dest_dir, const Fvector& offset);
     //Функция из ганслингера для приблизительной коррекции разности фовов худа и мира. Так себе на самом деле, но более годных способов я не нашел.

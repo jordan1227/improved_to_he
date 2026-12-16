@@ -1,0 +1,45 @@
+; NLC player locomotion (engine nlc_locomotion.cpp, docs/LOCOMOTION_DESIGN.md). Included from system.ltx.
+; The top speed still comes from actor.ltx and every script writer (tiredness, speed_multiplier, leg health, flytrap).
+; This stage makes the player's commanded velocity follow it with inertia: a critically damped spring (omega) whose
+; rate of change is capped by a drive / brake / turn acceleration. The caps shrink with the moving mass
+; (body + carried kg + the suit's nlc_loco_mass), low stamina and overweight; exo servos (sivol_exo) and the script
+; drive bonus (energy drink, adrenaline) add drive.
+; Live tuning: edit this file while the game runs, then "g_nlc_loco_reload" in the console.
+; "g_nlc_loco 0" = legacy instant speed changes (A/B). "g_nlc_loco_debug 1" logs speed / target / command 10 times a
+; second, "2" also every mode change, "3" also the full multiplier chain of the target speed twice a second.
+; Suit keys (all_outfits_nlc.ltx): nlc_loco_mass (kg, default 0), nlc_loco_turn_k (default 1).
+
+; Values: design section 10 (2026-12-15), legacy-like snappiness, weight as a small start trim.
+[nlc_locomotion]
+enabled             = true
+diag_exp            = 2         ; diagonal strafe factor: only the sideways share is slowed (45 deg: run/sprint 0.8, walk 0.7); 0 = legacy whole vector
+; spring (1/s): how lively small changes are
+omega               = 40        ; speeding up
+omega_brake         = 50        ; slowing down, stopping, reversing
+; acceleration caps, m/s2, unloaded and rested
+a_walk              = 30        ; slow walk (Ctrl+W) near instant
+a_run               = 22        ; just under the physics push (25): run in about 0.15 s
+a_sprint            = 12        ; above sprint_windup_from: run to sprint in about 0.2 s
+a_crouch            = 18
+sprint_windup_from  = 2.6       ; m/s: a sprint below this speed accelerates with a_run
+a_brake             = 40        ; keys released or reversing: physics-limited, sprint stops in about 0.13 s
+a_brake_held        = 25        ; target dropped with keys held (sprint off, mask on): 5.15 to 2.6 in about 0.1 s
+a_turn              = 45        ; across the motion: physics-limited, 90 deg turn at sprint about 0.18 s
+stop_speed          = 0.4       ; m/s: below this, after the key release, the legacy idle path takes over
+slack_s             = 0.1       ; the command never runs more than a_drive x this ahead of the real speed
+; mass: mass_k = (body / (body + carried + suit nlc_loco_mass)) ^ mass_exp
+mass_exp            = 0.5
+brake_exp           = 0         ; braking: mass_k ^ brake_exp, at least brake_min_k (0 / 1: load never slows the stop)
+brake_min_k         = 1
+turn_exp            = 0.25
+a_min_k             = 0.6       ; floor (cap) of every weight/stamina effect, share of the unloaded value
+over_accel_k        = 0.85      ; drive factor at over_ramp_kg over the carry limit
+over_ramp_kg        = 10
+; stamina: drive x lerp(stam_low_k, 1, smoothstep(stam_low, stam_high, power)); top speed already falls in params.script
+stam_low            = 0.15
+stam_high           = 0.55
+stam_low_k          = 0.85
+; exo servo assist 0..1 (level.nlc_set_actor_loco_assist from sivol_exo): drive x (1 + assist x exo_drive_k),
+; braking gets exo_brake_share of that, turning nothing (tank feel)
+exo_drive_k         = 0.3
+exo_brake_share     = 0.5

@@ -496,6 +496,9 @@ Fvector nlc_ray_static_normal(Fvector start, Fvector dir, float range)
 }*/
 
 void nlc_visible_body_set(bool active, u16 id); // NLC: HUDManager.cpp
+int nlc_gait_class(); // NLC: nlc_gait.cpp
+bool nlc_gait_moving(); // NLC: nlc_gait.cpp
+float nlc_gait_hud_k(); // NLC pass 3: nlc_gait.cpp
 int nlc_knife_strike_kind(u16 weapon_id); // NLC: WeaponKnife.cpp
 float nlc_knife_strike_k(u16 weapon_id); // NLC: WeaponKnife.cpp
 u32 nlc_limp_mode(); // NLC: stalker_animation_legs.cpp
@@ -848,6 +851,7 @@ void set_pp_effector_factor2(int id, float f)
 #include "relation_registry.h"
 #include "nlc_mutant_aim.h" // NLC
 #include "nlc_view_lock.h" // NLC
+#include "nlc_locomotion.h" // NLC: locomotion setters
 
 int g_community_goodwill(LPCSTR _community, int _entity_id)
 {
@@ -1374,6 +1378,10 @@ void CLevel::script_register(lua_State* L)
             def("advance_game_time", &AdvanceGameTime),
 
             def("nlc_visible_body_active", [](bool active, u16 id) { nlc_visible_body_set(active, id); }), // NLC: HUDManager.cpp
+            // NLC gait clock (docs/GAIT_CLOCK_DESIGN.md 3.8): gait class 0 stand, 1 walk, 2 run, 3 sprint, 4 crouch walk, 5 crouch run,
+            // 6 climb, 7 air; -1 while the clock is off. moving: walking on the ground after the still filter
+            def("nlc_gait_class", [] { return nlc_gait_class(); }), def("nlc_gait_moving", [] { return nlc_gait_moving(); }),
+            def("nlc_gait_hud_k", [] { return nlc_gait_hud_k(); }), // NLC pass 3: also the probe for hud_follow_gait
             // NLC: wounded stalkers' limp (stalker_animation_legs.cpp): mask 1 legs, 2 torso calm, 4 torso alert, 8 torso panic run (default [nlc_limp] in system.ltx)
             def("nlc_limp_mode", [](u32 mode) { nlc_limp_mode_set(mode); }), def("nlc_limp_mode_get", [] { return nlc_limp_mode(); }),
             // NLC: pace of a limping stalker as a share of the normal one (movement speed and legs cycle speed): run, walk (defaults [nlc_limp] speed_run 0.7, speed_walk 0.85)
@@ -1407,6 +1415,9 @@ void CLevel::script_register(lua_State* L)
             def("nlc_set_field_speed_factor", [](LPCSTR name, float k) { nlc_set_hud_speed_factor(NLC_SPEED_FIELD, name, k); }), // every motion of the actor's item
             def("nlc_set_ads_speed_factor", [](LPCSTR name, float k) { nlc_set_hud_speed_factor(NLC_SPEED_ADS, name, k); }), // aim-in / aim-out speed
             def("nlc_set_actor_field_speed", [](float k) { g_nlc_actor_field_speed_k = std::clamp(k, 0.1f, 1.f); }), // NLC flytrap: actor movement factor
+            // NLC locomotion (docs/LOCOMOTION_DESIGN.md): exo servo assist 0..1 and a drive multiplier 0.3..1.5
+            def("nlc_set_actor_loco_assist", [](float k) { g_nlc_loco_assist = _valid(k) ? std::clamp(k, 0.f, 1.f) : 0.f; }),
+            def("nlc_set_actor_loco_mod", [](float k) { g_nlc_loco_drive_k = _valid(k) ? std::clamp(k, 0.3f, 1.5f) : 1.f; }),
             def("nlc_set_look_factor", [](float k) { g_nlc_actor_look_k = std::clamp(k, 0.1f, 1.f); }), // NLC flytrap: mouse look factor
             // NLC animation view lock (nlc_view_lock.cpp, docs/ANIM_VIEW_LOCK_DESIGN.md)
             def("nlc_view_lock_begin", [](LPCSTR profile) { return nlc_view_lock::begin(profile); }),

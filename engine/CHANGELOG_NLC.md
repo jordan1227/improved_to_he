@@ -5,6 +5,55 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.46 (2026-12-15)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `1FB89638B830D2F24959CA42588D6728F2FFAF0AA52B1C267BC5944D36B9272F` (archived with its PDB in `nlc_tools/builds/20261215_183619_1fb89638`).
+- **Status:** experimental, runtime pending. Gait clock pass 4 follow-up (`docs/GAIT_CLOCK_DESIGN.md` 13.8).
+- HUD: weapons of the grenade-launcher class (`CWeaponMagazinedWGrenade`, own `PlayAnimIdle`) get the same gait gates as `CHudItem::TryPlayAnimIdle`: sprint keys against a wall end the sprint clip, and the moving clips switch to idle while blocked (pass 3 / 4 fixes now cover these rifles).
+- Required game data: none new (`config/misc/nlc_gait.ltx` walk / crouch nominal speeds remeasured, config only).
+
+## nlc-3.612.45 (2026-12-15)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `34E6A7B5721A1F2182A00CA2AFF72C79AAFBCCB9E1CA64B55FA273104E89DC98` (archived with its PDB in `nlc_tools/builds/20261215_182024_34e6a7b5`).
+- **Status:** experimental, runtime pending. Gait clock pass 4 (`docs/GAIT_CLOCK_DESIGN.md` 13).
+- Gait clock: the right-contact share of a stride is clamped to `r_min` / `r_max` (0.42-0.58) before the limp shift, so an uneven step row can not make a double step / double dip; the camera and weapon bob blend their split and gait / crouch amplitude over `bob_r_smooth` / `bob_amp_smooth` (no snap on run / walk / sprint / crouch / direction changes); a stop finishes the stride at `settle_rate` (2 strides/s) at least and both bobs fade from the key release; camera landing dip from the actor landing event (`land_*` keys, x `cam_bob_k`; the weapon keeps its own landing kick).
+- HUD: sprint keys held against a wall end the weapon's sprint clip (sprint end clip, then idle) and restart it when the body moves again.
+- Locomotion: built-in defaults match the accepted revision 10 values; the debug mode label shows `hold` at a steady speed.
+- Required game data: `config/misc/nlc_gait.ltx` (pass 4 keys), `config/creatures/m_stalker.ltx` (six actor step rows evened out).
+
+## nlc-3.612.44 (2026-12-15)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `A6D83FE61DA852FE4C470543BF979883EA4A50068AB2335B407E06FD08A0B66F` (archived with its PDB in `nlc_tools/builds/20261215_130727_a6d83fe6`).
+- **Status:** experimental, runtime pending. Gait clock pass 3 (`docs/GAIT_CLOCK_DESIGN.md` 12) and the locomotion pass (`docs/LOCOMOTION_DESIGN.md` 9).
+- Gait clock pass 3: the weapon bob runs on the gait clock (dips with each footfall in step with the camera, follows the real speed, fades when blocked by a wall); the HUD moving / sprint loops, an empty-hands scripted loop listed in its section's `hud_follow_gait`, and the `[hud_movement_layers]` layers play at the gait cadence (0.6-1.4) and switch to idle while blocked; exhaustion (stamina below 35%) strengthens the camera and weapon bob and, standing, gives the camera a share of the hands' breathing clip; `snd_steps_k` (0-2, saved): the player's own step volume as an audible gain only (`ref_sound_data::nlc_hear_k` on the emitter base volume), NPC hearing unchanged; the clock coasts through the locomotion brake and uses the diagonal strafe weight.
+- Locomotion: player acceleration / braking / turning inertia by moving mass, stamina and exo assist (`nlc_locomotion.*`, `g_nlc_loco`, `g_nlc_loco_debug` 0-3, `g_nlc_loco_reload`, `level.nlc_set_actor_loco_assist` / `nlc_set_actor_loco_mod`, outfit keys `nlc_loco_mass` / `nlc_loco_turn_k`); diagonal movement speed fix (`diag_exp`).
+- Required game data: `config/misc/nlc_gait.ltx`, `config/misc/nlc_locomotion.ltx`, `config/system.ltx`, `config/misc/all_outfits_nlc.ltx`, `config/misc/items/anim_items/anm_other.ltx`, options menu (`ui_mm_opt.xml`, `ui_mm_opt_sound.script`, `ui_mm_opt_main.script`, `ui_st_mm.xml` rus / eng), scripts `sivol_sprint_hands`, `sivol_exo`, `sivol_weapon_inertia`, `params`, `sivol`.
+
+## nlc-3.612.43 (2026-12-11)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `3DD22DB62E9DCA1B0FB05B5872F5B2B57C67B4C7A04FA73A40488A8CB8F6137B` (archived with its PDB in `nlc_tools/builds/20261211_155248_3dd22db6`).
+- **Status:** experimental, runtime pending. Gait clock round 2 (`docs/GAIT_CLOCK_DESIGN.md` 11.2).
+- Loop seam: `motions_value::load` marks a motion whose last key is not a copy of the first (`CMotionDef::nlc_open_loop`; rotation over 32 quantization steps, about 0.1 deg, or translation keys differ). Looping blends of such motions wrap at the full `timeTotal` (`CBlend::nlc_open_loop`, `CBlend::loop_length`), so the last key interpolates into the first instead of being skipped. Closed loops and stop-at-end blends are unchanged. `CStepManager::get_blend_time` uses the loop length.
+- Gait lock: speed, target and wrap use `CBlend::loop_length` (the lock fought the engine's early wrap every cycle and snapped the leg back to the start). `g_nlc_gait_debug 2` logs each locked clip start (from / to fraction, open or closed loop, scale).
+- Required game data: `config/creatures/m_stalker.ltx` (actor back and strafe contact rows, provisional), `config/misc/nlc_gait.ltx` (`blend_scale_min` 0.4).
+
+## nlc-3.612.42 (2026-12-11)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `A3FD3B5B79B9584A09A73D22FD28CBA1E67B44399BC3AC9EEB16CC428F983F78` (archived with its PDB in `nlc_tools/builds/20261211_145757_a3fd3b5b`).
+- **Status:** experimental, runtime pending. Gait clock (`docs/GAIT_CLOCK_DESIGN.md`).
+- New `nlc_gait.cpp/.h`: one stride phase for the player from the real horizontal speed and the movement state (rate = nominal rate x (speed / nominal speed)^k, clamped; still filter against walls; settles on the last contact at a stop; holds in the air and on ladders). Config `gamedata/config/misc/nlc_gait.ltx`.
+- Steps: `CStepManager::fire_step` (the old per-foot body: sound with AI range, ripple, particles, `on_footstep`, camera fx) and `nlc_step_params`; the actor's step manager yields to the clock (`nlc_gait_owns_steps`) while it walks on the ground and keeps its timer for landings, ladders and the clock switched off. Power still comes from the current legs clip's step-table row. With the visible body shown, ripples and particles come from the puppet's feet.
+- The hidden actor legs blend and the puppet's moving blend play at the clock rate and are pulled onto its phase (clamped time scale, `blend_scale_min/max`, `puppet_blend_scale_max`). `[nlc_gait_actor_legs]` overrides actor legs cycles at visual load (slow walk forward on `norm_walk_fwd_1`).
+- Headbob (`CEffectorBobbing`): dip on each contact, sway toward the planted foot, amplitude per gait x speed ratio x `cam_bob_k`; limp (leg injury level, side from the weaker leg; exhaustion without side) deepens the hurt-side dip and lean x `cam_bob_limp_k`, slows the steps and makes the rhythm uneven. Legacy bob kept for `g_nlc_gait_clock 0`, scaled by `cam_bob_k`.
+- Console: `cam_bob_k`, `cam_bob_limp_k` (0..2, saved), `g_nlc_gait_clock` (saved), `g_nlc_gait_debug` 0..2 (not saved; 2 logs each step and the clip fraction of each foot's lowest point per cycle), `g_nlc_gait_reload`. Script: `level.nlc_gait_class()`, `level.nlc_gait_moving()`.
+- Also in this build: `CInventoryItem::net_Destroy` clears the HUD pick-up item and the inventory target when they point at the destroyed item (placement tool crash).
+- Required game data: `config/misc/nlc_gait.ltx`, `config/system.ltx` (include), `scripts/sivol/sivol_visible_body.script`, menu rows (`config/ui/ui_mm_opt.xml`, `scripts/ui/ui_mm_opt_gameplay.script`, `scripts/ui/ui_mm_opt_main.script`, `config/text/rus/ui_st_mm.xml`, `config/text/eng/ui_st_mm.xml`).
+
 ## nlc-3.612.41 (2026-12-11)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

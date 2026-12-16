@@ -125,6 +125,9 @@ public:
     u16 motion;
     u16 flags;
     xr_vector<motion_marks> marks;
+    // NLC (docs/GAIT_CLOCK_DESIGN.md 11.2): the last key is not a copy of the first ("open" loop); looping blends of
+    // this motion wrap at the full length so the last key interpolates into the first (CBlend::loop_length)
+    bool nlc_open_loop{};
 
     void Load(IReader* MP, u32 fl, u16 vers);
     u32 mem_usage() { return sizeof(*this); }

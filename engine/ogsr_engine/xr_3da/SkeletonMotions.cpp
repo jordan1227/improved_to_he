@@ -170,6 +170,7 @@ BOOL motions_value::load(LPCSTR N, IReader* data, vecBones* bones)
         }
 
         u32 dwLen = MS->r_u32();
+        bool nlc_open = false; // NLC: last key differs from the first on some bone (CMotionDef::nlc_open_loop)
         for (u32 i = 0; i < bones->size(); i++)
         {
             u16 bone_id = rm_bones[i];
@@ -212,7 +213,39 @@ BOOL motions_value::load(LPCSTR N, IReader* data, vecBones* bones)
             {
                 MS->r_fvector3(M._initT);
             }
+
+            // NLC: open-loop check. Rotation keys compare as quaternions (q and -q are the same rotation); 32 quantization
+            // steps is about 0.1 deg. Translation keys compare raw.
+            if (!nlc_open && dwLen > 1)
+            {
+                if (!M.test_flag(flRKeyAbsent))
+                {
+                    const CKeyQR& a = M._keysR[0];
+                    const CKeyQR& b = M._keysR[dwLen - 1];
+                    const int same = std::max({std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z), std::abs(a.w - b.w)});
+                    const int flip = std::max({std::abs(a.x + b.x), std::abs(a.y + b.y), std::abs(a.z + b.z), std::abs(a.w + b.w)});
+                    if (std::min(same, flip) > 32)
+                        nlc_open = true;
+                }
+                if (!nlc_open && M.test_flag(flTKeyPresent))
+                {
+                    if (M.test_flag(flTKey16IsBit))
+                    {
+                        const CKeyQT16& a = M._keysT16[0];
+                        const CKeyQT16& b = M._keysT16[dwLen - 1];
+                        nlc_open = std::abs(a.x1 - b.x1) > 2 || std::abs(a.y1 - b.y1) > 2 || std::abs(a.z1 - b.z1) > 2;
+                    }
+                    else
+                    {
+                        const CKeyQT8& a = M._keysT8[0];
+                        const CKeyQT8& b = M._keysT8[dwLen - 1];
+                        nlc_open = std::abs(a.x1 - b.x1) > 1 || std::abs(a.y1 - b.y1) > 1 || std::abs(a.z1 - b.z1) > 1;
+                    }
+                }
+            }
         }
+        if (m_idx < m_mdefs.size())
+            m_mdefs[m_idx].nlc_open_loop = nlc_open;
     }
     //	Msg("Motions %d/%d %4d/%4d/%d, %s",p_cnt,m_cnt, m_load,m_total,m_r,N);
     MS->close();

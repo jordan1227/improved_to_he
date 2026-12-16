@@ -21,6 +21,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "PHMovementControl.h"
 #include "HudSound.h" // NLC flytrap: field factor follow
+#include "nlc_gait.h" // NLC pass 3: weapon bob and moving clips on the gait clock
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "../Include/xrRender/animation_blend.h"
 
@@ -413,7 +414,38 @@ void CHudItem::UpdateCL()
         }
     }
 
+    // NLC pass 3 (docs/GAIT_CLOCK_DESIGN.md 12.2 B): keys held but the body stopped (a wall) or moving again: re-select
+    // the idle / moving clip once the gait state has held for 250 ms (a bump does not flip clips)
+    {
+        const bool mv = nlc_gait::hud_moving();
+        if (mv == m_nlc_hud_moving)
+            m_nlc_hud_moving_ms = 0.f;
+        else if ((m_nlc_hud_moving_ms += Device.fTimeDelta * 1000.f) >= 250.f)
+        {
+            m_nlc_hud_moving = mv;
+            m_nlc_hud_moving_ms = 0.f;
+            const auto* pActor = smart_cast<CActor*>(object().H_Parent());
+            // pass 4 (13.8): sprinting too: TryPlayAnimIdle plays the sprint end clip when blocked, the start clip when free
+            const bool sprinting = (pActor && (pActor->get_state() & mcSprint)) || SprintType;
+            if (pActor && pActor == Actor() && (pActor->get_state() & mcAnyMove) && GetState() == eIdle && !m_bStopAtEndAnimIsRunning &&
+                (sprinting || AnmIdleMovingAllowed()) && (!IsZoomed() || !smart_cast<CWeapon*>(this)))
+            {
+                PlayAnimIdle();
+                ResetSubStateTime();
+            }
+        }
+    }
+
     TimeLockAnimation();
+}
+
+bool CHudItem::nlc_is_move_loop() const
+{
+    if (!m_current_motion.size() || m_bStopAtEndAnimIsRunning)
+        return false;
+    LPCSTR n = m_current_motion.c_str();
+    const bool move = strstr(n, "idle_moving") || strstr(n, "idle_sprint");
+    return move && !strstr(n, "_start") && !strstr(n, "_end");
 }
 
 void CHudItem::OnH_A_Chield() {}
@@ -523,6 +555,7 @@ u32 CHudItem::PlayHUDMotion(std::initializer_list<const char*> Ms, const bool bM
 u32 CHudItem::PlayHUDMotion_noCB(const shared_str& motion_name, const bool bMixIn, const bool randomAnim, float speed)
 {
     m_current_motion = motion_name;
+    ++m_nlc_motion_serial; // NLC pass 3: a new motion starts at its authored speed (player_hud::nlc_follow_gait)
 
     if (HudItemData())
     {
@@ -622,7 +655,9 @@ bool CHudItem::TryPlayAnimIdle()
         if (auto pActor = smart_cast<CActor*>(object().H_Parent()))
         {
             const u32 State = pActor->get_state();
-            if (State & mcSprint)
+            // NLC pass 4 (GAIT_CLOCK_DESIGN 13.8): sprint keys against a wall end the sprint clip like a release
+            // (blocked only once the 250 ms debounced state agrees, so a reload end or draw at a wall does not flip clips)
+            if ((State & mcSprint) && (nlc_gait::hud_moving() || m_nlc_hud_moving))
             {
                 if (!SprintType)
                 {
@@ -637,7 +672,7 @@ bool CHudItem::TryPlayAnimIdle()
                 SwitchState(eSprintEnd);
                 return true;
             }
-            else if ((State & mcAnyMove) && AnmIdleMovingAllowed())
+            else if ((State & mcAnyMove) && AnmIdleMovingAllowed() && nlc_gait::hud_moving()) // NLC pass 3: not against a wall
             {
                 if (!(State & mcCrouch))
                 {
@@ -1631,12 +1666,65 @@ void CHudItem::CWeaponBobbing::CheckState()
     fTime += Device.fTimeDelta;
 }
 
+// NLC pass 3 (docs/GAIT_CLOCK_DESIGN.md 12.2 A): the weapon bob on the gait clock, in step with the camera: a bump per step
+// (0 at each contact), the sway once per stride, amplitude per gait x the clock's speed and exhaustion factors; it fades
+// with the clock (not the keys), so it stops against a wall. Same matrix application as the legacy bob below.
+bool CHudItem::CWeaponBobbing::nlc_update_clock(Fmatrix& m, Fmatrix& m2)
+{
+    const auto& G = nlc_gait::state();
+    if (G.moving) // pass 4 (design 13.6): fades from the release while the stride settles
+        fReminderFactor = std::min(1.f, fReminderFactor + SPEED_REMINDER * Device.fTimeDelta);
+    else
+        fReminderFactor = std::max(0.f, fReminderFactor - SPEED_REMINDER * Device.fTimeDelta);
+    if (fsimilar(fReminderFactor, 0))
+        return true;
+
+    nlc_gait::SBobShape sh;
+    nlc_gait::bob_shape(sh, 1.f);
+    float k = 1.f + (m_fCrouchFactor - 1.f) * sh.crouch_w; // pass 4 (13.2): blended, no jump on crouch / stand
+    if (m_bZoomMode)
+    {
+        float zoom_factor = m_fZoomFactor;
+        auto wpn = smart_cast<CWeapon*>(parent_hud_item);
+        if (wpn && wpn->IsScopeAttached() && !wpn->IsGrenadeMode())
+            zoom_factor = m_fScopeZoomFactor;
+        k *= zoom_factor;
+    }
+    // pass 4 (13.2, 13.5): walk -> run -> sprint amplitude blended over bob_amp_smooth instead of switched
+    float A = m_fAmplitudeWalk + (m_fAmplitudeRun - m_fAmplitudeWalk) * std::min(sh.gait_w, 1.f);
+    A *= 1.f + 0.2f * std::max(sh.gait_w - 1.f, 0.f);
+    A *= k * sh.speed_k * sh.exh_k * fReminderFactor;
+
+    const float _sinA = sh.height * A;
+    const float _cosA = sh.sway * A;
+
+    Fvector dangle;
+    Fmatrix R, mR;
+    dangle.x = _cosA;
+    dangle.z = _cosA;
+    dangle.y = _sinA;
+    R.setHPB(dangle.x, dangle.y, dangle.z);
+
+    m.c.y += _sinA;
+    mR.mul(m, R);
+    m.k.set(mR.k);
+    m.j.set(mR.j);
+
+    m2.c.y += _sinA;
+    mR.mul(m2, R);
+    m2.k.set(mR.k);
+    m2.j.set(mR.j);
+    return true;
+}
+
 void CHudItem::CWeaponBobbing::Update(Fmatrix& m, Fmatrix& m2)
 {
     CheckState();
 
     // mmccxvii: Тряска рук при воздействии контролера
     const bool ControllerCondition = Actor()->PsyAuraAffect;
+    if (!ControllerCondition && nlc_gait::enabled() && nlc_update_clock(m, m2)) // NLC pass 3
+        return;
 
     if ((dwMState & ACTOR_DEFS::mcAnyMove) || ControllerCondition)
 

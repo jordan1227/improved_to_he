@@ -61,6 +61,8 @@ private:
 public:
     float m_additional_weight{};
     float m_additional_weight2{};
+    float m_nlc_loco_mass{}; // NLC locomotion: extra moving mass, kg (nlc_loco_mass)
+    float m_nlc_loco_turn_k{1.f}; // NLC locomotion: turn factor (nlc_loco_turn_k)
     shared_str m_NightVisionSect;
     virtual u32 ef_equipment_type() const;
     const shared_str& GetFullIconName() const { return m_full_icon_name; };

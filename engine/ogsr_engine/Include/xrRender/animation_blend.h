@@ -48,6 +48,7 @@ public:
     BOOL stop_at_end_callback;
     BOOL stop_at_end;
     BOOL fall_at_end;
+    BOOL nlc_open_loop; // NLC: the motion's last key is not a copy of the first (CMotionDef::nlc_open_loop)
     PlayCallback Callback;
     void* CallbackParam;
 
@@ -58,6 +59,9 @@ public:
     IC void update_play(float dt, PlayCallback _Callback);
     IC bool update_falloff(float dt);
     IC bool update(float dt, PlayCallback _Callback);
+    // NLC (docs/GAIT_CLOCK_DESIGN.md 11.2): the time a looping blend takes for one cycle. A closed loop (last key = first
+    // key) wraps on its last key; an open loop plays on through the last key into the first.
+    IC float loop_length() const { return nlc_open_loop ? timeTotal : timeTotal - END_EPS; }
     IC ECurvature blend_state() const { return blend; }
     IC void set_free_state() { blend = eFREE_SLOT; }
     IC void set_accrue_state() { blend = eAccrue; }
@@ -68,7 +72,7 @@ public:
         :
 
           blendAmount(0), timeCurrent(0), timeTotal(0), motionID(), bone_or_part(0), channel(0), blend(eFREE_SLOT), blendAccrue(0), blendFalloff(0), blendPower(0), speed(0),
-          playing(0), stop_at_end_callback(0), stop_at_end(0), fall_at_end(0), Callback(0), CallbackParam(0), dwFrame(0)
+          playing(0), stop_at_end_callback(0), stop_at_end(0), fall_at_end(0), nlc_open_loop(0), Callback(0), CallbackParam(0), dwFrame(0)
     {}
 
     CBlend(const CBlend& r) { *this = r; }
@@ -91,6 +95,7 @@ public:
         stop_at_end_callback = r.stop_at_end_callback;
         stop_at_end = r.stop_at_end;
         fall_at_end = r.fall_at_end;
+        nlc_open_loop = r.nlc_open_loop;
         Callback = r.Callback;
         CallbackParam = r.CallbackParam;
         dwFrame = r.dwFrame;
@@ -148,11 +153,15 @@ IC bool CBlend::update_time(float dt)
 
     if (!stop_at_end)
     {
+        // NLC: an open loop wraps at the full length (loop_length), so its last key blends into the first
+        const float loop = loop_length();
         if (at_begin)
-            timeCurrent += timeTotal;
-        if (at_end)
-            timeCurrent -= (timeTotal - END_EPS);
+            timeCurrent += timeTotal; // reverse play: unchanged
+        if (running_fwrd && timeCurrent > loop)
+            timeCurrent -= loop;
         VERIFY(timeCurrent >= 0.f);
+        if (timeCurrent < 0.f)
+            timeCurrent = 0.f;
         return false;
     }
     if (!at_end && !at_begin)

@@ -1,0 +1,124 @@
+; NLC gait clock (engine nlc_gait.cpp, docs/GAIT_CLOCK_DESIGN.md). Included from system.ltx.
+; One stride phase for the player drives the step sounds (and what AI hears), ripples, step particles, on_footstep,
+; the camera headbob, the hidden actor legs clip (the player's shadow) and the visible-body puppet's legs clip.
+; Live tuning: edit this file while the game runs, then "g_nlc_gait_reload" in the console ([nlc_gait_actor_legs]
+; applies from the next load). "g_nlc_gait_debug 1" logs speed, rate and phase 4 times a second; "2" also logs every
+; step and, per cycle of each locked clip, the clip fraction where each foot is lowest (the puppet contact values).
+; Console: cam_bob_k (0..2) headbob strength, cam_bob_limp_k (0..2) extra limp dip, g_nlc_gait_clock 0 = legacy.
+
+[nlc_gait]
+enabled         = true
+still_speed     = 0.15      ; m/s: moving keys but slower than this ...
+still_hold_ms   = 150       ; ... for this long = standing (no steps against a wall)
+v_smooth        = 0.1       ; s, speed low-pass
+k_rate          = 0.5       ; step rate grows with (speed / nominal speed) ^ k_rate ...
+rate_min        = 0.7       ; ... clamped to this share of the nominal rate ...
+rate_max        = 1.3       ; ... and this one
+; stride cycles per second (2 steps each) at the nominal speed: the puppet clip rates (design 1.2, 3.4a)
+f_walk          = 0.75      ; lancew_legs_walk (slow walk, Ctrl+W)
+f_walk_back     = 0.75
+f_walk_side     = 1.03
+f_run           = 1.25      ; lancew_legs_moving (run, plain W)
+f_run_back      = 1.15
+f_run_side      = 1.03
+f_sprint        = 1.5
+f_sprint_side   = 1.2
+f_crouch_walk   = 0.55
+f_crouch_walk_back = 0.55
+f_crouch_walk_side = 0.77
+f_crouch_run    = 0.9       ; puppet lancew_legs_moving_c at about 1.65x, actor cr_run_*_0 at about 0.78x
+; nominal speed per gait, m/s: rested speeds measured in game 2026-12-15 (g_nlc_gait_debug 1)
+v_walk          = 1.58
+v_run           = 2.6
+v_sprint        = 5.15
+v_crouch_walk   = 0.71
+v_crouch_run    = 1.21
+v_back_k        = 0.67      ; nominal speed share when moving back ...
+v_side_k        = 0.6       ; ... and sideways
+; clip playback lock
+blend_scale_min = 0.4       ; a locked clip plays at most this much slower ... (0.4: actor walk back, 2.31 steps/s stock)
+blend_scale_max = 1.6       ; ... or faster than authored (beyond: it drifts off the beat, the sound does not)
+puppet_blend_scale_max = 1.8
+correct_rate    = 12        ; 1/s, how fast a locked clip is pulled onto the beat
+max_advance     = 0.4       ; largest phase step per frame
+; limp (design 3.6b): level 0..1 from the leg injury (CActorBodyHealth::Injury) and exhaustion (IsLimping)
+limp_inj1       = 0.5
+limp_inj2       = 1.0
+limp_splint     = 0.6
+limp_exhaust    = 0         ; engine IsLimping (stamina or health below 10%): no limp bob, 2026-12-15 (exhaustion is not a limp)
+limp_side_eps   = 0.05      ; leg health difference that picks the hurt side
+limp_smooth     = 0.5       ; s
+limp_rate_k     = 0.9       ; step rate at full limp
+limp_shift      = 0.06      ; uneven rhythm: the hurt leg's stance gets this much shorter at full limp
+; locomotion brake (docs/LOCOMOTION_DESIGN.md 9.1): no keys, body still braking: the last gait goes on
+coast_ms        = 800       ; guard after the last move
+; pass 4 (GAIT_CLOCK_DESIGN 13.1, 13.6)
+r_min           = 0.42      ; right contact share of the stride, clamped (no double step); limp shift added after
+r_max           = 0.58
+settle_rate     = 2.0       ; strides/s at least while finishing the stride on a stop
+
+[nlc_gait_bob]
+amp_walk        = 0.00325   ; m height and rad sway; 0.65 x [bobbing_effector] walk_amplitude (2026-12-15: 1.0 felt too strong)
+amp_run         = 0.0049
+amp_sprint      = 0.0059
+crouch_k        = 0.75
+k_amp           = 0.5       ; amplitude grows with (speed / nominal speed) ^ k_amp ...
+amp_min         = 0.6       ; ... clamped
+amp_max         = 1.3
+limp_dip_k      = 0.4       ; hurt-side dip up to 40% deeper at full limp, cam_bob_limp_k 1
+limp_roll_k     = 0.25      ; hurt-side lean up to 25% further
+; exhaustion (design 12.2 E): stamina from exh_begin down to exh_full
+exh_begin       = 0.35
+exh_full        = 0.1
+exh_amp_k       = 0.3       ; camera and weapon bob up to 30% stronger
+exh_smooth      = 1.0       ; s
+exh_breath_k    = 0.35      ; standing: camera pitch share of the hands' breathing clip (sivol_weapon_inertia.script)
+exh_breath_anm  = liz\liz_hands_breathing_additive.anm
+; HUD moving / sprint loops and movement layers follow the cadence (design 12.2 B)
+hud_k_min       = 0.6
+hud_k_max       = 1.4
+hud_k_smooth    = 0.2       ; s
+; pass 4 (13.2, 13.5): smoothing of the bob on gait / direction / crouch changes
+bob_r_smooth    = 0.25      ; s, half-stride split
+bob_amp_smooth  = 0.15      ; s, gait amplitude
+; pass 4 (13.3): camera landing dip (the weapon has its own landing kick), x cam_bob_k
+land_v0         = 2.0       ; m/s contact speed with no dip
+land_v1         = 8.0       ; m/s for the full dip (a flat jump lands near 6)
+land_depth      = 0.05      ; m
+land_pitch      = 0.03      ; rad at the full depth
+land_omega      = 14
+land_zeta       = 0.8
+land_crouch_k   = 0.6
+
+; Actor legs clip overrides (read when the actor visual loads): clip = cycle to play instead
+[nlc_gait_actor_legs]
+norm_walk_fwd_0 = norm_walk_fwd_1   ; 40 frames, 1.50 steps/s: the puppet walk rhythm (design 3.4a)
+
+; Puppet clips the clock locks: clip = left contact, right contact (cycle fractions where each foot lands).
+; Measured 2026-12-11 with g_nlc_gait_debug 2 ("foot minimum" lines): walk, moving (run), sprint, the crouch pair.
+; Rows still at 0.2, 0.65 are unmeasured (back and strafe clips).
+; The right contact of the clock comes from the actor clip; the puppet's right value is for reference.
+[nlc_gait_puppet_contacts]
+lancew_legs_walk        = 0.82, 0.32
+lancew_legs_walk_b      = 0.07, 0.57
+lancew_legs_walk_l      = 0.13, 0.47
+lancew_legs_walk_r      = 0.79, 0.29
+lancew_legs_walk_sc     = 0.30, 0.80
+lancew_legs_walk_b_sc   = 0.2, 0.65
+lancew_legs_walk_l_sc   = 0.82, 0.32
+lancew_legs_walk_r_sc   = 0.39, 0.89
+lancew_legs_moving      = 0.71, 0.30
+lancew_legs_moving_fl   = 0.71, 0.30
+lancew_legs_moving_fr   = 0.71, 0.30
+lancew_legs_moving_b    = 0.38, 0.88
+lancew_legs_moving_bl   = 0.38, 0.88
+lancew_legs_moving_br   = 0.38, 0.88
+lancew_legs_moving_l    = 0.17, 0.48
+lancew_legs_moving_r    = 0.79, 0.29
+lancew_legs_moving_c    = 0.45, 0.95
+lancew_legs_moving_b_c  = 0.56, 0.06
+lancew_legs_moving_l_c  = 0.99, 0.49
+lancew_legs_moving_r_c  = 0.21, 0.95
+lancew_legs_sprint      = 0.03, 0.33
+lancew_legs_sprint_left = 0.2, 0.65
+lancew_legs_sprint_right = 0.2, 0.65

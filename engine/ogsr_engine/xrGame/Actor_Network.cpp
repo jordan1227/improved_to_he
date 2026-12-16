@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "nlc_gait.h" // NLC: gait clock
+#include "nlc_locomotion.h" // NLC: locomotion inertia
 #include "actor.h"
 #include "inventory.h"
 #include "xrserver_objects_alife_monsters.h"
@@ -248,6 +250,8 @@ void CActor::net_Destroy()
     xr_delete(m_sndShockEffector);
     xr_delete(m_pActorEffector);
     pCamBobbing = NULL;
+    nlc_gait_reset(); // NLC: gait clock (docs/GAIT_CLOCK_DESIGN.md)
+    nlc_loco_reset(); // NLC: locomotion (docs/LOCOMOTION_DESIGN.md)
 
 #ifdef DEBUG
     LastPosS.clear();

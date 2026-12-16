@@ -37,6 +37,20 @@ public:
     // NLC: factor on the step sound volume (and so on how far monsters hear it); only the bloodsucker overrides it
     virtual float step_volume_k() { return 1.f; }
 
+    // NLC gait clock (docs/GAIT_CLOCK_DESIGN.md 3.3): one step of leg i at this power; foot_pos (optional) replaces the
+    // leg's own foot bone for the ripple and particles. false: the material pair has no step sounds
+    bool fire_step(u32 i, float power, const Fvector* foot_pos);
+    // NLC: the step-table row of a legs clip, nullptr when the clip has none
+    const SStepParam* nlc_step_params(MotionID motion_id) const;
+    // NLC: world position of a foot bone (leg 0 = left, 1 = right); false when the leg has no bone
+    bool nlc_foot_position(u32 leg, Fvector& out)
+    {
+        if (leg >= m_legs_count || m_foot_bones[leg] == BI_NONE)
+            return false;
+        out = get_foot_position(ELegType(leg));
+        return true;
+    }
+
 protected:
     Fvector get_foot_position(ELegType leg_type);
     virtual bool is_on_ground() { return true; }

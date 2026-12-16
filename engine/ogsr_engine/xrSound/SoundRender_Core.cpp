@@ -520,6 +520,7 @@ void CSoundRender_Core::play_no_feedback(ref_sound& S, CObject* O, u32 flags, fl
     S._p->fn_attached[1] = orig->fn_attached[1];
     S._p->nlc_ai_dist = orig->nlc_ai_dist; // NLC: per-play AI range (actor steps)
     S._p->nlc_ai_noclip = orig->nlc_ai_noclip;
+    S._p->nlc_hear_k = orig->nlc_hear_k;
 
     i_play(&S, flags & sm_Looped, delay, flags);
 

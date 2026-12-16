@@ -175,6 +175,7 @@ public:
     // and no "ai_dist x volume" clip of the listener query (the power formula alone decides). Copied by play_no_feedback.
     float nlc_ai_dist{};
     bool nlc_ai_noclip{};
+    float nlc_hear_k{1.f}; // NLC: per-play audible gain only (the AI volume stays): the player's steps, snd_steps_k
 
 public:
     ref_sound_data();
