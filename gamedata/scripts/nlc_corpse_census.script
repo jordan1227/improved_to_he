@@ -3,6 +3,8 @@
 -- marks and age since death (nlc_corpse_clock). Runs 15 s after each level load, then every 2 game hours (at most
 -- once a real minute). On demand: fl nlc_corpse_census.dump()
 -- Lines start with "[corpse_census]"; set ENABLED = false to silence it.
+-- [sivol 2026-12-17] the timed runs walk the world by id a few ms per frame (one pass was 33-119 ms in one frame);
+-- dump() still sweeps at once.
 
 local ENABLED = true
 local FIRST_DELAY_MS = 15000
@@ -10,10 +12,13 @@ local EVERY_GAME_MIN = 120
 local MIN_GAP_MS = 60000
 local NEAR = 150 -- m: the out-of-sight swap distance (nlc_corpse_decay GNAWED_SWAP_DIST)
 local WARN_ONLINE = 60 -- online bodies on the player's level worth a warning line
+local BUDGET_MS = 3 -- per frame for a timed run
+local MAX_ID = 65534
 
 local next_real = nil
 local next_game = nil
 local runs = 0
+local job = nil -- the timed run in progress
 
 local AGE_EDGES = { 24, 48, 72, 96 }
 
@@ -65,44 +70,71 @@ local function cat_line(name, c)
 		a[1], a[2], a[3], a[4], a[5], c.unknown, c.oldest and string.format("%.0fh", c.oldest) or "-")
 end
 
-local function run(reason)
-	local t0 = os.clock()
-	local cur_level = level.name()
-	local pos = db.actor and db.actor:position()
-	local levels, total, objects = {}, { st = new_cat(), mon = new_cat(), skel = 0, skel_on = 0 }, 0
-	local function lv(name)
-		local l = levels[name]
-		if not l then
-			l = { st = new_cat(), mon = new_cat(), skel = 0, skel_on = 0 }
-			levels[name] = l
-		end
-		return l
+local function new_job(reason)
+	return { reason = reason, cur_level = level.name(), pos = db.actor and db.actor:position(), levels = {},
+		objects = 0, id = 0, ms = 0, frames = 0 }
+end
+
+local function lv(j, name)
+	local l = j.levels[name]
+	if not l then
+		l = { st = new_cat(), mon = new_cat(), skel = 0, skel_on = 0 }
+		j.levels[name] = l
 	end
-	for id, se in alife():objects() do
-		objects = objects + 1
-		if id ~= 0 then
-			local is_st, is_mon = IsStalker(se), IsMonster(se)
-			if is_st or is_mon then
-				if not se:alive() then
-					local name = se.level_name or "?"
-					local l = lv(name)
-					count_body(is_st and l.st or l.mon, se, pos, cur_level, name)
-				end
-			elseif nlc_corpse_decay.is_skeleton_server_object(se) then
-				local l = lv(se.level_name or "?")
-				l.skel = l.skel + 1
-				if se.online then l.skel_on = l.skel_on + 1 end
-			end
+	return l
+end
+
+local function scan_one(j, id, se)
+	j.objects = j.objects + 1
+	if id == 0 then return end
+	local is_st, is_mon = IsStalker(se), IsMonster(se)
+	if is_st or is_mon then
+		if not se:alive() then
+			local name = se.level_name or "?"
+			local l = lv(j, name)
+			count_body(is_st and l.st or l.mon, se, j.pos, j.cur_level, name)
+		end
+	elseif nlc_corpse_decay.is_skeleton_server_object(se) then
+		local l = lv(j, se.level_name or "?")
+		l.skel = l.skel + 1
+		if se.online then l.skel_on = l.skel_on + 1 end
+	end
+end
+
+-- walks ids from j.id; with budget_ms, stops once that is spent (checked every 256 ids). True when the walk is done.
+local function step(j, budget_ms)
+	local sim = alife()
+	local timer = profile_timer()
+	timer:start()
+	local id = j.id
+	while id <= MAX_ID do
+		local se = sim:object(id)
+		if se then scan_one(j, id, se) end
+		id = id + 1
+		if budget_ms and id % 256 == 0 then
+			timer:stop()
+			if timer:time() / 1000 >= budget_ms then break end
+			timer:start()
 		end
 	end
+	timer:stop()
+	j.id = id
+	j.ms = j.ms + timer:time() / 1000
+	j.frames = j.frames + 1
+	return id > MAX_ID
+end
+
+local function finish(j)
+	local reason, cur_level, levels, objects = j.reason, j.cur_level, j.levels, j.objects
+	local total = { st = new_cat(), mon = new_cat(), skel = 0, skel_on = 0 }
 	for _, l in pairs(levels) do
 		add_cat(total.st, l.st)
 		add_cat(total.mon, l.mon)
 		total.skel, total.skel_on = total.skel + l.skel, total.skel_on + l.skel_on
 	end
 	runs = runs + 1
-	lg("=== %s #%d on %s, game minute %d: %d server objects, %d ledger records, %.1f ms", reason, runs, cur_level,
-		nlc_corpse_clock.now_minute(), objects, nlc_corpse_clock.size(), (os.clock() - t0) * 1000)
+	lg("=== %s #%d on %s, game minute %d: %d server objects, %d ledger records, %.1f ms over %d frames", reason, runs,
+		cur_level, nlc_corpse_clock.now_minute(), objects, nlc_corpse_clock.size(), j.ms, j.frames)
 	local names = {}
 	for name in pairs(levels) do
 		if name ~= cur_level then table.insert(names, name) end
@@ -127,15 +159,27 @@ end
 
 -- console: fl nlc_corpse_census.dump()
 function dump()
-	run("manual")
+	local j = new_job("manual")
+	step(j, nil)
+	finish(j)
 end
 
 local function on_first_update()
 	next_real = time_global() + FIRST_DELAY_MS
 	next_game = nil
+	job = nil
 end
 
 local function on_update()
+	if job then
+		if level.name() ~= job.cur_level then
+			job = nil
+		elseif step(job, BUDGET_MS) then
+			finish(job)
+			job = nil
+		end
+		return
+	end
 	if not ENABLED or not next_real then return end
 	local t = time_global()
 	if t < next_real then return end
@@ -144,7 +188,7 @@ local function on_update()
 		next_real = t + 5000
 		return
 	end
-	run(next_game and "periodic" or "level load")
+	job = new_job(next_game and "periodic" or "level load")
 	next_real = t + MIN_GAP_MS
 	next_game = gm + EVERY_GAME_MIN
 end

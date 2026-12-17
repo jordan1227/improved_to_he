@@ -1,13 +1,16 @@
 local initialized = false
 
 -- [HE-PORT] the signal log only names this file; this names the module
+-- [sivol 2026-12-17] logged at 5 ms and up whatever the census switch (the frame budget; the signal log is also
+-- silent for 10 s after a load)
+local PERF_LOG_MS = 5
 local function timed(name, fn, arg)
 	local timer = profile_timer()
 	timer:start()
 	fn(arg)
 	timer:stop()
 	local ms = timer:time() / 1000
-	if ms >= 15 and olr_cfg.log_census() then
+	if ms >= PERF_LOG_MS then
 		log2("[olr_perf] %s %.1f ms", name, ms)
 	end
 end
@@ -132,7 +135,7 @@ function attach(sm)
 	if olr_population then
 		sm:subscribe({ signal = "on_update", fun = this.upd_population })
 		sm:subscribe({ signal = "on_update", fun = this.upd_population_count })
-		sm:subscribe({ signal = "on_first_update", fun = olr_population.on_first_update })
+		sm:subscribe({ signal = "on_first_update", fun = this.first_population })
 		sm:subscribe({ signal = "on_npc_before_hit", fun = olr_population.on_npc_before_hit })
 	end
 
@@ -215,13 +218,26 @@ function attach(sm)
 
 	-- [HE-PORT]
 	if olr_offline_task and olr_offline_task.old_save_sweep then
-		sm:subscribe({ signal = "on_first_update", fun = olr_offline_task.old_save_sweep })
+		sm:subscribe({ signal = "on_first_update", fun = this.first_old_save_sweep })
 	end
 
 	-- [HE-PORT]
 	if olr_census and olr_census.on_first_update then
-		sm:subscribe({ signal = "on_first_update", fun = olr_census.on_first_update })
+		sm:subscribe({ signal = "on_first_update", fun = this.first_census })
 	end
+end
+
+-- [sivol] the first-update handlers, timed like the rest
+function first_population()
+	timed("population_first", olr_population.on_first_update)
+end
+
+function first_old_save_sweep()
+	timed("old_save_sweep", olr_offline_task.old_save_sweep)
+end
+
+function first_census()
+	timed("census_first", olr_census.on_first_update)
 end
 
 -- [HE-PORT]
