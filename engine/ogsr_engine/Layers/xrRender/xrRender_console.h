@@ -110,7 +110,16 @@ extern float ps_ssfx_ssr_blur;
 extern float ps_ssfx_ssr_forward; // reflections read last frame's finished scene ( haze, particles ), 0 = off, live
 extern int ps_ssfx_ssr_terrain; // terrain: mirror only from puddle gloss, sky fallback needs sky access, live
 extern int ps_ssfx_ssr_quality; // 1..3 = 24 / 32 / 48 ray steps ( SSFX_SSR_QUALITY 2 / 3 / 4 ), game restart
-extern int ps_ssfx_ao_radius_fix; // AO kernel with ssfx_ao_radius as a real radius, live ( A/B )
+extern int ps_ssfx_ao_radius_fix; // AO kernel: 0 old, 1 ssfx_ao_radius as a real radius, 2 SSS 24 term, live ( A/B )
+// NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 8.1 )
+extern int ps_ssfx_sss_v24, ps_ssfx_sss_lights_all, ps_ssfx_docc_v24, ps_ssfx_rain_ripples_sim;
+extern Fvector ps_ssfx_cascades_delay;
+extern int ps_r__trees_branches_cull_none;
+extern float ps_r__detail_lod_distance;
+extern float ps_r__detail_lod_layers; // grass thinning ( DetailManager.cpp ), 0 = off
+extern int ps_r__detail_mt_decompress; // parallel grass backlog ( DetailManager_CACHE.cpp )
+extern int ps_r__detail_occlusion; // grass tile occlusion predication ( DetailManager.cpp )
+extern int ps_r2_terrain_z_prepass; // terrain Z-prepass ( Blender_BmmD.cpp ), read at shader compile
 extern float ps_ssfx_ao_flora; // AO strength on / from grass and foliage, live
 
 // NLC: SSS 23 Build C

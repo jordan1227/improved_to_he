@@ -316,6 +316,8 @@ public:
     // xy = integral of ( cos, sin )( wind_direction ) dt, zw = the same x wind speed 0 ~ 1; old = last frame's
     Fvector4 nlc_wind_int{}, nlc_wind_int_old{};
     double nlc_wind_acc[4]{};
+    float nlc_wind_scroll{}; // NLC ( SSS 24 water wind layer ): integral of the wind speed ( 0 ~ 1 ) dt, wrapped
+    double nlc_wind_scroll_acc{};
     Fvector4 nlc_cloud_ofs{}; // cloud texture offsets ( layer 0 xy, layer 1 zw ), integrated from the wind, wrapped to 0..1
     Fvector nlc_downwind{0.f, 0.f, 1.f}; // horizontal direction the rain drifts to ( world, unit )
     void nlc_weather_dyn(CEnvDescriptorMixer& E); // in CEnvDescriptorMixer::lerp, after the wind and rain blend

@@ -116,6 +116,19 @@ struct render_sun : public i_render_phase
     void accumulate_scope(CBackend& cmd_list); // NLC: true PiP scope view, the kept cascades into its accumulator
 
     bool nlc_flushed{}; // NLC: the cascades were built and accumulated this frame
+
+    // NLC ( SSS 24 cascade delay, docs/SSS24_UPGRADE_DESIGN.md 8.2 ): a cascade refreshed only every n frames keeps its
+    // shadow map ( own target per cascade ) and the transforms it was drawn with
+    bool nlc_skip[R__NUM_SUN_CASCADES]{};
+    Fmatrix nlc_xform[R__NUM_SUN_CASCADES]{}, nlc_combine[R__NUM_SUN_CASCADES]{};
+    Fvector nlc_cam[R__NUM_SUN_CASCADES]{}, nlc_cam_dir[R__NUM_SUN_CASCADES]{}, nlc_sun_dir{};
+    float nlc_size[R__NUM_SUN_CASCADES]{}, nlc_fov[R__NUM_SUN_CASCADES]{};
+    bool nlc_chain[R__NUM_SUN_CASCADES]{};
+    u32 nlc_last_frame{};
+    u32 nlc_skip_count[R__NUM_SUN_CASCADES]{}, nlc_skip_frames{}; // skip ratio log ( delay > 1 only )
+    xr_vector<sun::ray> nlc_rays_out[R__NUM_SUN_CASCADES]; // exit rays of each cascade's stored map ( ray hand-off )
+    void nlc_cascade_delay_select(const Fvector& L_dir);
+    void nlc_cascade_delay_apply();
     sun::cascade m_sun_cascades[R__NUM_SUN_CASCADES]{};
     light* sun{nullptr};
     bool need_to_render_sunshafts{false};

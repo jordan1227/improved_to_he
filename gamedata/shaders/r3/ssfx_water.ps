@@ -11,6 +11,12 @@
  *        shimmered and smeared the reflections ), 0.1 m soft border, turbidity colour as OGSR ( not linearised ),
  *        height fog with the world height ( SSS and OGSR passed the height relative to the camera ). Variants keep their OGSR defines
  *        ( ssfx_water_regular / _ryaska / _studen / _underground ).
+ * @ NLC 2026-12-16 ( docs/SSS24_UPGRADE_DESIGN.md 8.3 ): SSS 24 water on top: world-space tiling, generated waves and
+ *        height ( engine passes ssfx_water_waves / _build ), parallax on the generated height, caustics from it, the
+ *        streak wind layer, half-vector specular, fake subsurface scattering, rain rings from the ripple simulation.
+ *        Not taken: flow ( no flow data for NLC levels; the wind drives the calm ~ turbulent mix instead ),
+ *        fx\water_offset ( perlin at two offsets ), the SSS 24 refraction scale ( shimmered ), velocity output ( the
+ *        forward water pass binds no velocity target; water keeps the motion of the surface behind it ).
  */
 
 // NLC .205: the upstream water.ps ( OGSR water, and ssfx_water_old for ssfx_compare ) passes a camera-relative height
@@ -54,18 +60,26 @@
 #include "ssfx_step_ripples.h" // NLC: footstep ripples
 #endif
 #include "nlc_ripples.h" // NLC .216: impact rings
+#include "nlc_sun_breaks.h" // .239 specular cut; was only reached through the fog headers ( failed with ssfx_fog off )
 
-Texture2D s_ssfx_water_nmap; // fx\ssfx_water_normal ( SSS 23 )
-Texture2D s_ssfx_water_wind; // fx\ssfx_water_wind
-Texture2D s_ssfx_water_perlin; // water\ssfx_water_perlin
+Texture2D s_ssfx_water_wind; // fx\ssfx_water_wind ( SSS 24 water_wind )
+Texture2D s_ssfx_water_perlin; // water\ssfx_water_perlin ( SSS 24 water_perlin )
 Texture2D s_ssfx_water_refl; // $user$ssfx_water_a: blurred reflection
 Texture2D s_ssfx_water_sharp; // $user$ssfx_water: unblurred reflection
-Texture2D s_ssfx_water_height; // $user$ssfx_water_waves
+Texture2D s_ssfx_water_height; // $user$ssfx_water_waves: SSS 24 generated waves ( xy voronoi normal, zw normal map ), mips
+Texture2D s_ssfx_water_height2; // $user$ssfx_water_waves_tmp: SSS 24 generated height ( z ) and caustics ( w )
 
 uniform float4 ssfx_water; // x: resolution divider, y: blur, z: reflection strength
 uniform float4 ssfx_compare;
 uniform float4 wind_params; // x: direction, y: velocity
-uniform float4 nlc_wind_int; // NLC: zw = integral of ( cos, sin )( direction ) x speed dt
+uniform float4 nlc_wind_scroll; // NLC ( SSS 24 wind layer ): x = integral of the wind speed ( 0 ~ 1 ) dt
+
+float ssfx_hash12_w(float2 p) // Dave Hoskins ( sine-free )
+{
+    float3 p3 = frac(float3(p.xyx) * 0.1031f);
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.x + p3.y) * p3.z);
+}
 
 static const int ssfx_parallax_steps[4] = {0, 8, 16, 32};
 
@@ -85,7 +99,7 @@ float3 Water_DoParallax(float2 tc, float2 tc_step, float _step, Texture2D height
         parallax_tc -= tc_step;
         curr_step += _step;
 
-        curr_Sam = height_tex.SampleLevel(smp_base, parallax_tc * height_scale, 0).x;
+        curr_Sam = height_tex.SampleLevel(smp_base, parallax_tc * height_scale, 0).z; // SSS 24: generated height
         curr_Height = 1.0f - curr_Sam;
 
         if (curr_Height <= curr_step)
@@ -111,24 +125,29 @@ float4 main(vf I) : SV_Target
     if (ssfx_compare.x > 0)
         return ssfx_water_old(I);
 
-    // Wind data
+    // Wind data ------------------------------------------------------------------
     float r = wind_params.x + 1.57079f;
     float2 Wind_Dir = float2(cos(r), sin(r));
     float Wind_Int = saturate(wind_params.y * 0.001);
-    float anim_time = timers.x;
 
-    // Waves speed
-    float TimeSpeed = clamp(0.97f * Wind_Int, 0.45f, 0.97f);
+    // NLC ( SSS 24 water without flow data ): the calm ~ turbulent mix follows the wind ( 24: the flowmap speed )
+    float water_vel_factor = saturate(Wind_Int * G_SSFX_WATER_WIND_CHOP);
 
     // 3d view space pos reconstruction math
     float3 Pv = float3(I.tctexgen.z * (I.hpos.xy * pos_decompression_params.zw - pos_decompression_params.xy), I.tctexgen.z);
 
+    float2 PosTc = I.tctexgen.xy / I.tctexgen.z;
+    float4 P = s_position.Sample(smp_nofilter, PosTc);
+
+    // Water surface to world space ( w_s has no translation )
+    float3 w_s = mul(m_inv_V, Pv);
+
+    // SSS 24: world-space tiling, the same wave size on every level ( SSS 23 / NLC: I.tbase * 1.5 )
+    float2 w_tc = w_s.xz + eye_position.xz;
+
     float dist_att = 1.0 - smoothstep(G_SSFX_WATER_PARALLAX_DISTANCE * 0.6f, G_SSFX_WATER_PARALLAX_DISTANCE, Pv.z);
 
-    // SSS 23 water UV scale
-    float2 tbase = I.tbase * 1.5f;
-
-    // PARALLAX -------------------------------------------------------------------
+    // PARALLAX ( SSS 24: on the generated height, $user$ssfx_water_waves_tmp .z ) -------------------------------
 #if SSFX_WATER_PARALLAX > 0
 
     float3 eye = normalize(mul(float3x3(I.M1.x, I.M2.x, I.M3.x, I.M1.y, I.M2.y, I.M3.y, I.M1.z, I.M2.z, I.M3.z), -I.v2point_w.xyz));
@@ -140,81 +159,100 @@ float4 main(vf I) : SV_Target
     _step = dist_att <= 0 ? 1 : _step;
 
     float2 viewdir = eye.xy / eye.z;
-    float2 tc_step = _step * viewdir * clamp(G_SSFX_WATER_PARALLAX_HEIGHT * Wind_Int, 0.015f, G_SSFX_WATER_PARALLAX_HEIGHT);
+    float2 tc_step = _step * viewdir * G_SSFX_WATER_PARALLAX_HEIGHT * lerp(0.3f, 1.0f, water_vel_factor);
 
-    float3 tc_parallax = Water_DoParallax(tbase, tc_step, _step, s_ssfx_water_height, 0.35f);
+    float3 tc_parallax = Water_DoParallax(w_tc * 0.5f, tc_step, _step, s_ssfx_water_height2, 0.75f);
 
 #else
 
-    float3 tc_parallax = float3(tbase + (anim_time * float2(0.065f, 0.445f) * TimeSpeed), 0);
+    float3 tc_parallax = float3(w_tc * 0.5f, 0);
 
 #endif
-    // ----------------------------------------------------------------------------
 
-    // Normal textures
-    float3 n_tc = tc_parallax;
+    // Normal textures ( SSS 24: generated waves, $user$ssfx_water_waves: xy = voronoi normal, zw = normal map ) -------
 
-    float3 n0 = s_ssfx_water_nmap.Sample(smp_base, n_tc.xy + (anim_time * float2(0.23f, 0.10f) * TimeSpeed)).rgb;
-    float3 n1 = s_ssfx_water_nmap.Sample(smp_base, n_tc.xy - (anim_time * float2(0.21f, 0.28f) * TimeSpeed)).rgb;
+    // 24 offsets the waves with fx\water_offset ( an Anomaly texture, not shipped ): the perlin at two offsets instead
+    float2 Water_Offset = float2(s_ssfx_water_perlin.SampleLevel(smp_linear, w_tc * 0.1f + timers.xx * 0.1f, 0).r,
+                                 s_ssfx_water_perlin.SampleLevel(smp_linear, w_tc * 0.1f + timers.xx * 0.1f + 0.5f, 0).r) * 2.0f - 1.0f;
 
-    // Wind layer
-    float2 wind_layer = s_ssfx_water_wind.Sample(smp_base, n_tc.xy * 0.1f + (float2(-nlc_wind_int.w, nlc_wind_int.z) * 0.1f) /* NLC: = Wind_Dir x Wind_Int x time while it holds */).rg;
-    n0.xy = lerp(n0.xy, wind_layer.xy, 0.1f * Wind_Int);
+    float3 n_tc = float3(tc_parallax.xy + Water_Offset * 0.5f, tc_parallax.z);
 
-    // Waves normal
-    float3 Waves_Normal = n0 * 2.0f - 1.0f;
-    Waves_Normal.xy += float2(0.095f, 0.088f);
+    float2 waves = s_ssfx_water_height.Sample(smp_linear, n_tc.xy * 0.5f).xy;
+    float2 waves2 = s_ssfx_water_height.Sample(smp_linear, n_tc.xy * 0.45f).zw;
 
-    float2 Wave_Int = 0;
-    Wave_Int.x = clamp(0.1f * Wind_Int, 0.03f, 0.1f);
-    Wave_Int.y = clamp(0.2f * Wind_Int, 0.1f, 0.2f);
-    Waves_Normal = normalize(float3(Waves_Normal.xy * Wave_Int.xy * G_SSFX_WATER_DISTORTION, Waves_Normal.z));
+    // Calm version
+    float2 w5 = s_ssfx_water_height.Sample(smp_linear, w_tc * 0.25f).zw;
+
+    // Wind ( 24: flow ) defines the turbulent ~ calm mix
+    float2 n0 = lerp((w5 * 2 - 1) * 0.5f, (waves * 2 - 1) * 0.75f + (waves2 * 2 - 1) * 0.5f, water_vel_factor);
+
+    // Wind layer ( SSS 24 ): streak columns across the wind, scrolled by the integrated wind ( nlc_wind_scroll, smooth
+    // through direction and speed changes )
+    float2 wind_tc = mul(w_tc, float2x2(Wind_Dir.x, Wind_Dir.y, -Wind_Dir.y, Wind_Dir.x));
+
+    float col_scale = 1.0 / 15;
+    float2 tc_ori = wind_tc * float2(0.03, 0.06);
+    float2 col_tc = float2(tc_ori.x, frac(tc_ori.y * 15));
+    float col_id = ceil(tc_ori.y * 15);
+
+    float col_offset = ssfx_hash12_w(float2(col_id, 1.0));
+    col_offset += (1.0 + (col_offset * 2 - 1) * 0.35) * nlc_wind_scroll.x * 0.06;
+
+    float2 wind_layer = s_ssfx_water_wind.Sample(smp_base, (col_tc * float2(1.0f, col_scale) + float2(col_offset, col_scale * col_id)) + n0 * 0.08).rg;
+
+    float2 wind_fade = float2(saturate(col_tc.y * 5), 1.0 - saturate(col_tc.y - 0.8) * 5);
+    wind_layer = (wind_layer.xy * 2.0 - 1.0) * (0.125f * Wind_Int) * wind_fade.x * wind_fade.y;
 
     // Prepare stuff --------------------------------------------------------------
-    float2 PosTc = I.tctexgen.xy / I.tctexgen.z;
 
-    float4 P = s_position.Sample(smp_nofilter, PosTc);
-    float4 C = s_diffuse.Sample(smp_nofilter, PosTc);
+    float water_perlin = s_ssfx_water_perlin.Sample(smp_linear, (w_tc * 0.03) + (n0 + wind_layer * clamp(water_vel_factor, 0.3, 1)) * 0.15).r;
 
-    // Water surface to world space
-    float3 w_s = mul(m_inv_V, Pv);
-
-    // Rain intensity. Fadeout and rain cover
+    // Rain intensity. Fadeout and rain cover ( SSS 24: hemi of the bottom )
     float is_raining = rain_params.x > 0 ? 1.0f : 0.0f;
+    is_raining *= smoothstep(0.1, 0.3, gbuf_unpack_hemi(P.w));
     float RainInt = clamp(rain_params.x * 1.6f, 0.65f * is_raining, 1.0f);
 
-    // Ripples normal
-    float2 Ripples = ssfx_rain_ripples(s_rainsplash, n_tc.xy * 0.6f, float3(RainInt, G_SSFX_WATER_RIPPLES, 15.0f), P.z);
-    Waves_Normal += float3(Ripples, 0) * is_raining;
+    // Ripples normal: the SSS 24 simulation ( nlc_ripples.h ) or the ring atlas
+    float2 Ripples;
+    [branch] if (nlc_rain_sim_on())
+        Ripples = nlc_rain_sim(w_tc * 0.2f, P.z) * (G_SSFX_WATER_RIPPLES * 2.0f * RainInt);
+    else
+        Ripples = ssfx_rain_ripples(s_rainsplash, n_tc.xy * 1.2f, float3(RainInt, G_SSFX_WATER_RIPPLES, 15.0f), P.z);
+    Ripples *= is_raining;
 
 #ifdef SSFX_STEP_RIPPLES
     float2 step_rip = ssfx_step_ripples(w_s + eye_position);
-    Waves_Normal.xy += step_rip;
+#else
+    float2 step_rip = 0;
 #endif
 
     // NLC .216: rings from impacts ( bullets, bolts, explosions, footfalls )
     float2 imp_rip = 0;
     [branch] if (ssfx_impacts_n.x > 0.5f && P.z < 40.0f) // .217: 30 -> 40 m
         imp_rip = nlc_impact_ripples(w_s + eye_position, P.z * 2.0f / (screen_res.y * m_P._22));
-    Waves_Normal.xy += imp_rip;
 
-    // Water wave intensity
-    float3 Navg = ((n0 + n1) * 0.5) * 2.0f - 1.0f;
-    Navg += float3(0.1f, 0.1f, 0.1f) + float3(Ripples, 0) * is_raining;
-#ifdef SSFX_STEP_RIPPLES
-    Navg.xy += step_rip * 4.0f;
-#endif
-    Navg.xy += imp_rip * 2.0f; // NLC .216
-    Navg.xy *= 0.5f;
+    // Add extra weather effects
+    float2 Navg = n0;
+    Navg += wind_layer * saturate(0.25f + water_perlin);
 
-    float3 Nw = mul(float3x3(I.M1, I.M2, I.M3), Navg);
-    Nw = normalize(Nw);
+    // Intensity, ripples and extra variation
+    Navg *= G_SSFX_WATER_DISTORTION;
+    Navg += Ripples * 0.5f;
+    Navg *= saturate(0.3f + water_perlin);
+
+    // NLC: footstep and impact rings on top
+    Navg += step_rip * 2.0f + imp_rip;
+
+    // Integrate normal to the mesh normal
+    float3 Nw = normalize(mul(float3x3(I.M1, I.M2, I.M3), float3(Navg, 1.0f)));
 
     float3 v2point = normalize(I.v2point_w);
     float3 vreflect = reflect(v2point, Nw.xyz);
 
-    // Refractions normal ( used by shadows and refraction ), OGSR strength
-    float2 N_Scr = Waves_Normal.xy * G_SSFX_WATER_REFRACTION;
+    // Refractions normal ( used by shadows and refraction ). NLC: OGSR-like strength ( SSS 24: Navg x 0.375 shimmered );
+    // footstep and impact rings at their full pre-24 strength
+    float2 Waves_Normal = Navg * 0.25f + Ripples * 0.2f;
+    float2 N_Scr = (Waves_Normal * 0.4f + step_rip + imp_rip) * G_SSFX_WATER_REFRACTION;
 
     // Discard refractions from things above the water ( like weapons )
     float Refraction_Discard = Pv.z < SSFX_get_depth(PosTc + N_Scr, 0);
@@ -233,20 +271,20 @@ float4 main(vf I) : SV_Target
 
     // Sun colour
     float test_sun = dot(L_sun_color.rgb, 0.5f);
-
-    // Caustics offset anim
-    float4 CausticsT = float4(anim_time * 0.1f, 0.0f, -anim_time * 0.07f, 0.2f);
-
-    // Fake caustics
     float sun_int = smoothstep(0.3f, 1.0f, test_sun);
-    float3 Ca0 = saturate(s_watercaustics.Sample(smp_base, w_p.xz * (0.19f / G_SSFX_WATER_CAUSTICS_SCALE) + CausticsT.xy) - 0.1f);
-    float3 Ca1 = saturate(s_watercaustics.Sample(smp_base, w_p.xz * (0.11f / G_SSFX_WATER_CAUSTICS_SCALE) + CausticsT.zw) - 0.1f);
-    float3 CA = min(Ca0, Ca1) * water_shadows * sun_int * G_SSFX_WATER_CAUSTICS;
 
+    // Caustics ( SSS 24: from the generated waves, $user$ssfx_water_waves_tmp .w )
+    float ca_base = s_ssfx_water_height2.Sample(smp_linear, w_p.xz * (0.4f / G_SSFX_WATER_CAUSTICS_SCALE)).w * 1.55f * saturate(0.3f + water_perlin);
+    // NLC: mostly neutral light ( SSS 24 vibrance( sun, 4 ) turned a warm sun into strong gold streaks )
+    float3 ca_col = lerp(dot(L_sun_color.rgb, 0.3333f).xxx, L_sun_color.rgb, G_SSFX_WATER_CAUSTICS_TINT);
+    float3 CA = ca_base.xxx * ca_col * water_shadows * sun_int * G_SSFX_WATER_CAUSTICS;
+
+    // Specular ( SSS 24: half vector, sharp highlight that widens with the fresnel; flattened normal )
+    float3 Nf = normalize(Nw * float3(1.0f, G_SSFX_WATER_SPECULAR_NORMAL, 1.0f));
 #ifdef NEED_SPECULARS
-    // Specular ( flattened water normal )
-    float3 Nf = normalize(float3(Nw.x, Nw.y * G_SSFX_WATER_SPECULAR_NORMAL, Nw.z));
-    float3 spec = L_sun_color.rgb * pow(abs(dot(normalize(v2point + L_sun_dir_w), Nf)), 512) * saturate(test_sun) * G_SSFX_WATER_SPECULAR;
+    float3 H = normalize(-L_sun_dir_w - v2point);
+    float specular = pow(saturate(dot(H, Nf)), 4096 * clamp(1 - fresnel_amount, 0.15f, 1));
+    float3 spec = L_sun_color.rgb * specular * saturate(test_sun) * G_SSFX_WATER_SPECULAR;
     spec *= 1.0f - nlc_sun_breaks_k(); // .239: no sun glint through a sun-break overcast ( not cloud-shadowed here )
 #else
     float3 spec = 0;
@@ -257,10 +295,10 @@ float4 main(vf I) : SV_Target
     float3 reflection = ssfx_water_reflection(s_ssfx_water_refl, PosTc, refl_offset);
     float3 refle_no_blur = ssfx_water_reflection(s_ssfx_water_sharp, PosTc, refl_offset);
 
-    float water_perlin = s_ssfx_water_perlin.Sample(smp_linear, (w_s.xz + eye_position.xz + Nw.xy * 100) * 0.02f).r;
+    float refl_perlin = s_ssfx_water_perlin.Sample(smp_linear, (w_s.xz + eye_position.xz + Nw.xy * 100) * 0.02f).r;
 
     // Clear <-> blurry
-    reflection = lerp(reflection, refle_no_blur, saturate(water_perlin));
+    reflection = lerp(reflection, refle_no_blur, saturate(refl_perlin));
     reflection = vibrance(reflection, G_SSFX_WATER_VIBRANCE);
 
     // Add everything -------------------------------------------------------------
@@ -287,8 +325,12 @@ float4 main(vf I) : SV_Target
     // Caustics. Fade through water fog
     acc = acc + CA * smoothstep(G_SSFX_WATER_FOG_MAXDEPTH + 0.5f, 0.0f, waterFog) * saturate(waterFog * 3.0f);
 
-    // Specular
-    acc += spec * water_shadows;
+    // Fake subsurface scattering ( SSS 24: wave crests lit through toward the sun; NLC: not in shadow )
+    float DotSun = pow(saturate(dot(v2point, normalize(-L_sun_dir_w + Nf * 2))), 2) * water_perlin;
+    acc += saturate(L_sun_color.rgb * 2 * n_tc.z * DotSun) * water_shadows;
+
+    // Specular ( SSS 24: fades out over the last 0.1 m of depth )
+    acc += spec * water_shadows * saturate(waterDepth * 10);
 
     // Fogging
 #ifdef SSFX_FOG

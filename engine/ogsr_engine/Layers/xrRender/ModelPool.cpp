@@ -13,6 +13,8 @@
 #include "ParticleGroup.h"
 #include "ParticleEffect.h"
 
+#include <chrono> // NLC (Quark port): load hitch timing
+
 void fix_name(const char* name, string_path& low_name)
 {
     VERIFY(xr_strlen(name) < sizeof(low_name));
@@ -20,6 +22,54 @@ void fix_name(const char* name, string_path& low_name)
     _strlwr(low_name);
     if (strext(low_name))
         *strext(low_name) = 0;
+}
+
+// NLC (Quark port): load hitch log, see ModelPool.h.
+int ps_r__load_hitch_log = 1;
+
+namespace
+{
+constexpr float load_hitch_threshold_ms = 4.f;
+thread_local int t_load_hitch_depth = 0; // open model / texture load scopes on this thread
+
+u64 load_hitch_now_us()
+{
+    return static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// NLC (Quark port): play time only. bReady alone is not enough: it is set at the end of IGame_Level::Load, before the
+// client start steps ( object spawns, DeferredUpload of all textures ) that run as g_loading_events, and the precache
+// frames / "press any key" load screen follow them. A worker thread only reads the list size here ( benign ).
+bool load_hitch_in_play()
+{
+    return g_pGameLevel && g_pGameLevel->bReady && g_loading_events.empty() && Device.dwPrecacheFrame == 0 && !load_screen_renderer.IsActive();
+}
+} // namespace
+
+load_hitch_scope::load_hitch_scope(bool is_model, const char* name) : m_name(name), m_is_model(is_model), m_nested(t_load_hitch_depth > 0)
+{
+    ++t_load_hitch_depth;
+    m_armed = ps_r__load_hitch_log && load_hitch_in_play();
+    if (m_armed)
+        m_start_us = load_hitch_now_us();
+}
+
+load_hitch_scope::~load_hitch_scope()
+{
+    --t_load_hitch_depth;
+    if (!m_armed)
+        return;
+
+    const float ms = static_cast<float>(load_hitch_now_us() - m_start_us) * 0.001f;
+    if (ms <= load_hitch_threshold_ms)
+        return;
+
+    // A model inside another load is part of the outer model's time: only the outermost model reports. A texture
+    // reports always, marked when it was created by a model load ( the model line follows it ).
+    if (m_nested && m_is_model)
+        return;
+
+    Msg("! [LOAD HITCH] %s %s %.1f ms%s%s", m_is_model ? "model" : "texture", m_name, ms, m_nested ? " (inside model load)" : "", Device.OnMainThread() ? "" : " (worker thread)");
 }
 
 dxRender_Visual* CModelPool::Instance_Create(u32 type)
@@ -119,14 +169,21 @@ dxRender_Visual* CModelPool::Instance_Load(LPCSTR N, BOOL allow_register)
         Msg("- Uncached model loading: %s", fn);
 #endif // DEBUG
 
-    IReader* data = FS.r_open(fn);
+    IReader* data;
+    {
+        ZoneScopedN("CModelPool::Instance_Load/r_open"); // NLC (Quark port): file read + unpack share of a model load
+        data = FS.r_open(fn);
+    }
 
     dxRender_Visual* V;
 
     ogf_header H;
     data->r_chunk_safe(OGF_HEADER, &H, sizeof(H));
     V = Instance_Create(H.type);
-    V->Load(N, data, 0);
+    {
+        ZoneScopedN("CModelPool::Instance_Load/Load"); // NLC (Quark port): parse, buffers, shaders, textures, motions
+        V->Load(N, data, 0);
+    }
     FS.r_close(data);
 
     g_pGamePersistent->RegisterModel(V);
@@ -295,8 +352,12 @@ dxRender_Visual* CModelPool::Instance_Find(LPCSTR N)
 
 dxRender_Visual* CModelPool::Create(const char* name, IReader* data)
 {
+    ZoneScoped; // NLC (Quark port)
+
     string_path low_name;
     fix_name(name, low_name);
+
+    const load_hitch_scope hitch(true, low_name); // NLC (Quark port): logs a play-time create over 4 ms
 
     dxRender_Visual* Model{};
 
@@ -324,6 +385,9 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data)
 
         if (nullptr == Base)
         {
+            ZoneScopedN("CModelPool::Create/load"); // NLC (Quark port): cache miss, the model is loaded from disk
+            ZoneText(low_name, xr_strlen(low_name));
+
             const bool prefetch = Device.dwPrecacheFrame > 0;
 
             // 2. If not found

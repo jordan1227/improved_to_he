@@ -36,6 +36,11 @@ void CRender::level_Load(IReader* fs)
 
     IReader* chunk;
 
+    // NLC ( SSS 24 ): the terrain shaders of this level record their detail textures again ( height atlas )
+    for (auto& t : ssfx_terrain_tex)
+        t = nullptr;
+    ssfx_terrain_conflict = false;
+
     // Shaders
     g_pGamePersistent->LoadTitle("st_loading_shaders");
     {
@@ -215,6 +220,9 @@ void CRender::level_Unload()
 
     //*** Lights
     Lights.Unload();
+
+    // NLC (Quark port): static-lamp shadow cache, before the level visuals its faces' tree lists point at are released
+    light_smap_cache::shutdown();
 
     //*** Visuals
     for (I = 0; I < Visuals.size(); I++)

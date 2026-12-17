@@ -1,4 +1,7 @@
 #define SSFX_WIND_ISGRASS
+// NLC ( SSS 24 far-grass LOD, docs/SSS24_UPGRADE_DESIGN.md 8.2 ): deffer_grass_lod.vs builds this with NLC_GRASS_LOD for
+// details beyond r__detail_lod_distance: wind and colour variation stay ( no pop at the border ), the bend map and
+// the previous-frame wind are left out ( motion vectors from the camera and this frame's wind only )
 
 #include "common.h"
 #include "check_screenspace.h"
@@ -56,14 +59,18 @@ v2p_grass main(v_detail v)
         float3 wind_result = ssfx_wind_grass(P.xyz, H, wset);
         pos = float4(P.xyz + wind_result.xyz, 1);
 
+#ifdef NLC_GRASS_LOD
+        w_pos_previous = pos;
+#else
         wind_setup wset_old = ssfx_wind_setup(true);
         float3 wind_result_old = ssfx_wind_grass(P.xyz, H, wset_old, true);
         w_pos_previous = float4(P.xyz + wind_result_old.xyz, 1);
 #endif
+#endif
 
     // INTERACTIVE GRASS - SSS Update 15.4
     // https://www.moddb.com/mods/stalker-anomaly/addons/screen-space-shaders/
-#ifdef SSFX_INTER_GRASS
+#if defined(SSFX_INTER_GRASS) && !defined(NLC_GRASS_LOD)
         // The bend map (render_PLAN_bend_map.md B3, the per-vertex loop gone in B5): the push of all benders at once, limited by the blade height
         const bender_push bp = bender_sample(pos.xyz, false);
         pos.xz += bp.xz * 2.0f * bp.height * H;

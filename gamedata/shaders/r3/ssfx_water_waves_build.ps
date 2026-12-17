@@ -1,0 +1,41 @@
+/**
+ * @ Version: SCREEN SPACE SHADERS - UPDATE 24
+ * @ Description: Water - Waves Generation ( normals )
+ * @ Modified time: 2026-03-31 21:07:02
+ * @ Author: https://www.moddb.com/members/ascii1457
+ * @ Mod: https://www.moddb.com/mods/stalker-anomaly/addons/screen-space-shaders
+ * @ NLC 2026-12-16 ( docs/SSS24_UPGRADE_DESIGN.md 8.3 ): $user$ssfx_water_waves_tmp -> $user$ssfx_water_waves ( mips
+ *        generated after ). water_n0 = fx\ssfx_water_normal ( the SSS 24 water_normal ). Wind from wind_params.
+ *        Output: xy = normal of the generated height, zw = the normal map offset by the slow height
+ */
+
+#include "common.h"
+
+uniform float4 wind_params; // x: direction, y: velocity
+
+Texture2D water_waves;
+Texture2D water_n0;
+
+float2 CalculateNormal_Gather(float4 S1, float4 S2)
+{
+    // Gather order ( w = sample ): w z / x y
+    float3 n = 1.0f;
+    n.x = S1.x - S2.z;
+    n.y = S2.x - S1.z;
+    return normalize(n).xy;
+}
+
+float4 main(p_screen I) : SV_Target
+{
+    float2 Proc_N = CalculateNormal_Gather(water_waves.GatherRed(smp_linear, I.tc0.xy, int2(-1, -1)), water_waves.GatherRed(smp_linear, I.tc0.xy, int2(0, 0)));
+    Proc_N = Proc_N * 0.5f + 0.5f;
+
+    float2 Proc_N2 = CalculateNormal_Gather(water_waves.GatherGreen(smp_linear, I.tc0.xy, int2(-1, -1)), water_waves.GatherGreen(smp_linear, I.tc0.xy, int2(0, 0)));
+    float2 Offset2 = Proc_N2; // ( x 0.5 + 0.5 ) * 2 - 1 in SSS 24
+
+    float OffsetAnim = timers.x * clamp(wind_params.y * 0.0002, 0.07, 0.2);
+    float2 N1 = water_n0.Sample(smp_linear, I.tc0.xy * 2.0f + (Offset2 * 0.25f) + float2(OffsetAnim, 0.00)).rg * 0.5;
+    N1 += water_n0.Sample(smp_linear, I.tc0.xy * 2.0f + (Offset2 * 0.25f) - float2(OffsetAnim, 0.33)).rg * 0.5;
+
+    return saturate(float4(Proc_N, N1));
+}

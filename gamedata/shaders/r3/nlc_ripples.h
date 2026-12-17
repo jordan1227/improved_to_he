@@ -3,6 +3,9 @@
  *   - impact rings: bullets on static geometry, physics contacts ( bolts, grenades, bodies ), explosions, footfalls
  *     ( engine nlc_impact_add, binder ssfx_impacts* in Blender_Recorder_StandartBinding.cpp, console ssfx_impact_ripples )
  *   - rain rings whose count follows the rain ( a share of the ring drops per cycle ) instead of only their strength
+ * @ NLC ( SSS 24 ): rain rings from the GPU ripple simulation ( engine phase_ssfx_rain_ripples, 512^2 wave buffer turned
+ *   into a normal map with mips ): real interfering rings without a repeating pattern, drops spawned by the rain amount.
+ *   ssfx_timedelta.w = 1 while it runs ( ssfx_rain_ripples_sim 1 and raining ); otherwise the ring atlas below.
  */
 
 #ifndef NLC_RIPPLES_H
@@ -12,6 +15,23 @@ uniform float4 ssfx_impacts[16]; // xyz: position, w: age s
 uniform float4 ssfx_impacts_p[16]; // x: strength, y: ring front speed m/s, z: wave number 1/m, w: lifetime s
 uniform float4 ssfx_impacts_n; // x: count, y: strength ( ssfx_impact_ripples, 0 = off )
 uniform float4 ssfx_puddle_ripples; // A/B, 1 = old: x level-wide UVs + old base normal, y rain ring density, z rain pass rings on terrain, w no wind streaks
+
+#include "ssfx_timedelta.h"
+Texture2D s_ssfx_rain_sim; // $user$ssfx_rain_ripples: simulated rain rings, xy = normal offset, mips
+
+bool nlc_rain_sim_on() { return ssfx_timedelta.w > 0.5f; }
+
+// Simulated rings at world-space UVs ( uv: world xz x scale, the buffer tiles ), two offset taps as SSS 24, faded out
+// to 15 m like the ring atlas
+float2 nlc_rain_sim(float2 uv, float depth)
+{
+    float Dist = 15.0f - depth;
+    if (Dist < 0)
+        return 0;
+
+    float2 r = s_ssfx_rain_sim.Sample(smp_base, uv).xy + s_ssfx_rain_sim.Sample(smp_base, uv * 0.83f + float2(0.33f, 0.22f)).xy;
+    return clamp(r * (Dist * 0.0666f), -1.0f, 1.0f);
+}
 
 // Expanding ring packets. W: world position, px: metres per pixel ( rings fade when a wavelength gets below ~3 pixels ).
 // Returns a tangent offset ( world x / z ) for the surface normal

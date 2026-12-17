@@ -15,7 +15,8 @@ float4 main(p_screen I) : SV_Target
     float2 tc = I.tc0;
 
     gbuffer_data gbd = gbuffer_load_data(tc, I.hpos.xy);
-    float3 P = gbd.P;
+    float3 P = SSFX_sss_P(gbd.P, tc); // NLC: depth from the 24-bit copy ( ssfx_sss.h )
+    float dz_px = SSFX_sss_dz_px(P); // before the early return ( screen derivatives )
 
     if (P.z <= SKY_EPS)
         return float4(1.0f, 0.0f, 1.0f, 0.0f);
@@ -25,7 +26,7 @@ float4 main(p_screen I) : SV_Target
 
     // Current frame
     float occ_motion;
-    float sss = SSFX_ScreenSpaceShadows_Sun(P, tc, HudMask, occ_motion);
+    float sss = SSFX_ScreenSpaceShadows_Sun(P, dz_px, gbd.mtl, tc, HudMask, occ_motion);
 
     // Reprojection
     float2 prev_tc = tc - mv;
@@ -39,6 +40,7 @@ float4 main(p_screen I) : SV_Target
     // whose depth flickers in the wind; looser far away, where grazing ground changes depth a lot per pixel
     if (abs(gbd.mtl - MAT_FLORA) > 0.04f)
         docc = max(docc, saturate((docc - (0.02f + P.z * 0.002f)) * 20.0f));
+    docc = max(docc, ssfx_docc_plane(P, gbd.N, prev_tc, HudMask)); // SSS 24 plane test ( ssfx_docc_v24 )
 
     float4 prev = sss_image.Sample(smp_rtlinear, prev_tc + ssfx_history_noise(tc, 0.5f * saturate(1.0f - length(mv) * 10.0f)));
 

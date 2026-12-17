@@ -101,7 +101,9 @@ void smapvis::end()
 
             dsgraph.marker++;
             dsgraph.r_dsgraph_insert_static(testQ_V);
-            dsgraph.r_dsgraph_render_graph(0);
+            // NLC (Quark port): static part only. The dynamic casters are still in the graph here: they were drawn inside the query ( adding their
+            // fragments to the static caster's ) and, with the static-lamp shadow cache, into the cache slot. r2_R_lights.cpp draws them right after
+            dsgraph.r_dsgraph_render_graph_static(0);
 
             RImplementation.occq_end(testQ_id, dsgraph.cmd_list.context_id);
             testQ_size = smap_size;
@@ -140,14 +142,8 @@ void smapvis::flush()
 
 void smapvis::finish()
 {
-    if (state == state_waiting)
-    {
-        ZoneScoped;
-
-        const auto fragments = RImplementation.occq_free(testQ_id, true);
-        testQ_id = R_occlusion::iInvalidHandle;
-        handle_occ_result(fragments);
-    }
+    // NLC (Quark port): invalidate() below throws away whatever a pending test would find (invisible list, state), so do not spin for
+    // its result: invalidate() gives the query back without waiting and resets the solver
     invalidate();
 }
 

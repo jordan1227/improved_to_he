@@ -39,6 +39,16 @@ public:
 
     const IRender_Light* smap_light{}; // NLC: spot light of the current PHASE_SMAP_LIGHTS build_subspace (CCustomHUD::Render_SMAP)
 
+    // NLC (Quark port): static-lamp shadow cache ( r2_R_lights.cpp ). While smap_record is set, r_dsgraph_insert_static keeps static trees out of
+    // the graph ( they go to 'trees', drawn every frame ) and flags static content a cached shadow would freeze
+    struct smap_static_record
+    {
+        xr_vector<dxRender_Visual*>* trees{};
+        bool volatile_content{};
+    };
+    smap_static_record* smap_record{};
+    bool smap_skip_static{}; // build_subspace: no static traversal ( the face copies its static casters from the cache )
+
     // NLC: true PiP scope view ( r4_scope_pip.cpp ): LOD distance factor ( 0 = the main view's BASE_FOV / fFOV rule ) and
     // a screen-size factor for SSA ( the scope image's pixels per steradian against the main view's ). Reset per alloc.
     float nlc_fov_k{};
@@ -70,6 +80,17 @@ public:
 
     // NLC: static water surfaces of this frame ( drawn normally, plus the SSS 23 water reflection prepass ). Cleared by the prepass.
     xr_vector<dxRender_Visual*> waterNodes;
+
+    // NLC (Quark port, terrain Z-prepass): the main view's terrain ( ShaderElement::isLandscape ). Not in mapNormalPasses: drawn depth-only
+    // before the scene ( r_dsgraph_render_landscape(0) ) and in colour right after that ( r_dsgraph_render_landscape(1), which clears it ).
+    // Also cleared at the start of the main calculation ( r2_R_calculate.cpp ).
+    struct landscape_node
+    {
+        float ssa;
+        dxRender_Visual* pVisual;
+        ShaderElement* se;
+    };
+    xr_vector<landscape_node> landscapeNodes;
 
     // Runtime structures
     xr_vector<R_dsgraph::_LodItem> lstLODs;
@@ -143,6 +164,7 @@ public:
     void r_dsgraph_render_ui_sorted_emissive();
     void r_dsgraph_prepare_lods();
     void r_dsgraph_render_lods();
+    void r_dsgraph_render_landscape(const u32 pass); // NLC (Quark port): 0 = depth-only pre-pass, 1 = colour ( clears landscapeNodes )
     void r_dsgraph_render_sorted();
     void r_dsgraph_render_scope_sorted(const bool upscaled);
     void r_dsgraph_render_emissive(bool clear);

@@ -9,6 +9,7 @@ function element_0(shader, t_base, t_second, t_detail)
 	shader:dx10texture("s_rimage", "$user$generic_temp")
 	shader:dx10texture("sky_s0", "$user$sky0")
 	shader:dx10texture("sky_s1", "$user$sky1")
+	shader:dx10texture("s_fog_bg", "$user$nlc_sky_bg") -- SSS24 9.17: drawn sky + clouds for the sky reflection
 	shader:dx10texture("s_bluenoise", "fx\\blue_noise")
 	shader:dx10texture("s_ssfx_velocity", "$user$velocity")
 	shader:dx10texture("s_ssfx_zbuffer", "$user$zbuffer")
@@ -40,11 +41,19 @@ function element_2(shader, t_base, t_second, t_detail)
 	shader:dx10sampler("smp_rtlinear")
 end
 
--- Animated wave height ( 512 x 512 ) for the parallax waves
+-- NLC ( SSS 24 ): generated waves into $user$ssfx_water_waves_tmp ( height, caustics; 256 x 256 )
 function element_3(shader, t_base, t_second, t_detail)
 	shader:begin("stub_screen_space", "ssfx_water_waves")
 		:fog(false)
 		:zb(false, false)
-	shader:dx10texture("water_waves", "fx\\ssfx_water_height")
+end
+
+-- NLC ( SSS 24 ): their normals into $user$ssfx_water_waves ( mips generated after ); water_n0 = the SSS 24 water_normal
+function element_4(shader, t_base, t_second, t_detail)
+	shader:begin("stub_screen_space", "ssfx_water_waves_build")
+		:fog(false)
+		:zb(false, false)
+	shader:dx10texture("water_waves", "$user$ssfx_water_waves_tmp")
+	shader:dx10texture("water_n0", "fx\\ssfx_water_normal")
 	shader:dx10sampler("smp_linear")
 end

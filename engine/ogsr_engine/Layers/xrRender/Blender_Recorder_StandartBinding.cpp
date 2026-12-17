@@ -666,6 +666,43 @@ static class nlc_wind_int_old final : public R_constant_setup
 {
     void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, g_pGamePersistent->Environment().nlc_wind_int_old); }
 } nlc_wind_int_old;
+// NLC ( SSS 24 water wind layer ): x = integral of the wind speed ( 0 ~ 1 ) dt, smooth through direction changes
+static class nlc_wind_scroll final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, g_pGamePersistent->Environment().nlc_wind_scroll, 0.f, 0.f, 0.f); }
+} nlc_wind_scroll;
+
+// NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 3.5 / 3.6 ): x = frame time ( s ), y = frame counter ( IGN noise rotation ),
+// z = ssfx_docc_v24 ( plane disocclusion test ), w = 1 while the rain ripple simulation runs this frame
+static class ssfx_timedelta final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        const CRenderTarget* target = RImplementation.Target;
+        cmd_list.set_c(C, Device.fTimeDelta, static_cast<float>(Device.dwFrame), ps_ssfx_docc_v24 ? 1.f : 0.f,
+                       target && target->ssfx_rain_sim_running() ? 1.f : 0.f);
+    }
+} ssfx_timedelta;
+
+// NLC ( SSS 24 ): previous view space -> current view space ( ssfx_temporal.h ssfx_docc_plane )
+static class ssfx_m_prev_to_curr final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        const CRenderTarget* target = RImplementation.Target;
+        cmd_list.set_c(C, target ? target->ssfx_m_prev_to_curr : Fidentity);
+    }
+} ssfx_m_prev_to_curr;
+
+// NLC ( SSS 24, 3.7 ): x 1 = $user$ssfx_terrain_h holds this level's four detail heights ( deffer_terrain_high_flat.ps )
+static class ssfx_terrain_atlas final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        const CRenderTarget* target = RImplementation.Target;
+        cmd_list.set_c(C, target && target->ssfx_terrain_atlas_valid() ? 1.f : 0.f, 0.f, 0.f, 0.f);
+    }
+} ssfx_terrain_atlas;
 
 // NLC: footstep ripples ( ssfx_step_ripples.h ), 8 x float4: xyz feet position, w: movement 0 ~ 1 ( x strength ).
 // Slot 0 is the player ( camera ), the others the nearest moving grass benders ( NPCs, mutants ). Movement is measured
@@ -1340,6 +1377,10 @@ void CBlender_Compile::SetMapping() const
     r_Constant("nlc_cloud_ofs", &nlc_cloud_ofs); // NLC: rain and clouds
     r_Constant("nlc_sun_breaks", &nlc_sun_breaks); // NLC K4
     r_Constant("nlc_wind_int", &nlc_wind_int);
+    r_Constant("nlc_wind_scroll", &nlc_wind_scroll); // NLC ( SSS 24 )
+    r_Constant("ssfx_timedelta", &ssfx_timedelta);
+    r_Constant("m_prev_to_curr", &ssfx_m_prev_to_curr);
+    r_Constant("ssfx_terrain_atlas", &ssfx_terrain_atlas);
     r_Constant("nlc_wind_int_old", &nlc_wind_int_old);
     r_Constant("ssfx_torch", &ssfx_torch); // NLC
     r_Constant("ssfx_extra2", &ssfx_extra2); // NLC

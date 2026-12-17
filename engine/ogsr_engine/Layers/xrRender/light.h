@@ -7,6 +7,8 @@
 
 #define MIN_VIRTUAL_SIZE 0.01f
 
+class dxRender_Visual; // NLC (Quark port): static-lamp shadow cache tree list
+
 class light : public IRender_Light, public ISpatial
 {
 private:
@@ -100,6 +102,33 @@ public:
     } X;
 
     u32 smap_size_frame{}; // frame X.S.size was last computed in (a point light computes it once for its 6 faces)
+
+    // NLC (Quark port): static-lamp shadow cache ( r2_R_lights.cpp, r__light_shadow_cache ). A face that holds still owns a slot of the cache page:
+    // its static casters are drawn there once, each frame the slot is copied into the atlas and only trees and dynamic casters are drawn on top.
+    // Slot fields are written on the main thread only; mode / valid / uncacheable / static_casters / trees by the one worker that renders the face
+    struct smap_cache_t
+    {
+        enum : u8
+        {
+            mode_none = 0, // drawn the usual way this frame
+            mode_build = 1, // static casters drawn into the slot this frame, then copied
+            mode_reuse = 2, // slot copied, static traversal skipped
+        };
+
+        u32 cell{u32(-1)}; // top-left cell of the slot in the page grid, -1 = no slot
+        u32 cells{}; // slot edge in cells
+        u32 x{}, y{}; // slot position in the page, texels
+        u32 size{}; // X.S.size the slot content was keyed with
+        u32 used_frame{};
+        float eff_distance{}; // camera distance * FOV at the last build ( static culling and LOD follow both )
+        Fmatrix combine{}; // X.S.combine the slot content was keyed with
+        bool valid{}; // the slot holds the static casters of combine / size
+        bool uncacheable{}; // the static part has volatile content: drawn the usual way until combine / size change
+        bool static_casters{}; // the slot holds at least one caster ( no copy otherwise )
+        bool svis_open{}; // this frame: smapvis begin() was called, end() is owed
+        u8 mode{mode_none};
+        xr_vector<dxRender_Visual*> trees; // static trees of the face ( drawn every frame: wind and bending ), level visuals
+    } smap_cache;
 
     RayPickAsync FlareRayPick;
 

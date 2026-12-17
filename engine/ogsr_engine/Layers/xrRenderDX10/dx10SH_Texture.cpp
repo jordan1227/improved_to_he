@@ -341,6 +341,9 @@ void CTexture::Load(const char* Name)
     }
 
     ZoneScoped;
+    ZoneText(Name, xr_strlen(Name)); // NLC (Quark port)
+
+    const load_hitch_scope hitch(false, Name); // NLC (Quark port): logs a play-time load over 4 ms
 
     Preload(Name);
 

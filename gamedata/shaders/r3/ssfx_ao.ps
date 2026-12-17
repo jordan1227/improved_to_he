@@ -18,6 +18,9 @@
  *        .210: world pixels sample the position buffer copied before the HUD ( s_ssfx_pos_world, engine nlc-3.589.210,
  *        ssfx_ao_params3.x ): the weapon no longer hides the geometry around it, and the normals are those before the
  *        rain pass bends them. Without the copy ( older exe ) the .209b-d HUD handling stays.
+ *        SSS 24 ( ssfx_ao_radius_fix 2 ): the .209 sample placement with the SSS 24 occlusion term ( angle between the normal
+ *        and the found surface point, faded by squared distance ), its curve ( 1 - occ, pow intensity x 1.6 ) and IGN
+ *        noise rotated per frame. Less aggressive than the old term, no extra darkening from the normal difference.
  *        Output: r = accumulated frames / 32, g = offscreen, b = object motion, a = occlusion ( 1 = none )
  */
 
@@ -57,7 +60,11 @@ float4 main(p_screen I) : SV_Target
         N = gbuf_unpack_normal(s_ssfx_pos_world.SampleLevel(smp_nofilter, tc, 0).xy);
     float HUD_Multiply = clamp(1.0f - WeaponFactor, ssfx_ao_params2.x, 1.0f);
 
+    bool ao_v24 = ssfx_ao_params2.w > 1.5f; // ssfx_ao_radius_fix 2
+
     float3 ao_noise = ssfx_hash33(float3(tc * 100.0f, timers.x * 100.0f));
+    [flatten] if (ao_v24)
+        ao_noise = ssfx_hash33(float3(tc * 100.0f, 0.0f) + ssfx_ign(I.hpos.xy) * 17.0f);
 
     float occ = 0;
     float occ_count = SSFX_AO_QUALITY * 2;
@@ -65,6 +72,9 @@ float4 main(p_screen I) : SV_Target
 
     // Sample radius ( smaller on the HUD )
     float radius = 0.1f * clamp(1.0f - WeaponFactor, 0.1f, 1.0f);
+
+    // SSS 24 term: samples count up to R ( 1.25 x the outer ring at ssfx_ao_radius 2.5 )
+    float InvR2 = 1.0f / max(radius * 5.0f * ssfx_ao_params.z * radius * 5.0f * ssfx_ao_params.z, 0.0001f);
 
     [unroll(SSFX_AO_QUALITY)]
     for (int i = 0; i < SSFX_AO_QUALITY; i++)
@@ -100,15 +110,34 @@ float4 main(p_screen I) : SV_Target
 
                 float3 sample_N = gbuf_unpack_normal(sample_raw.xy);
 
-                float AO = saturate(dot(sample_N, diff) + 0.1f);
-                AO *= 1.0f - saturate(dot(sample_N, N));
+                float AO;
+                [branch] if (ao_v24)
+                {
+                    // SSS 24: angle between the normal and the found surface point ( small bias against self-occlusion ),
+                    // faded by squared distance
+                    float3 V = occ_pos + diff - P;
+                    float VV = dot(V, V);
+                    AO = saturate(dot(N, V) * rsqrt(VV + 0.0001f) - 0.1f);
+                    AO *= saturate(1.0f - VV * InvR2);
 
-                // Flora: distance based, softer
-                bool sample_flora = abs(gbuf_unpack_mtl(sample_raw.w) - MAT_FLORA) <= 0.04f;
-                if (sample_flora || mat_flora)
-                    AO = (1.0f - smoothstep(0.0f, 0.5f, Dist)) * ssfx_ao_params2.y;
+                    // NLC: grass carries the ground normal, so the angle term barely sees it; keep the distance-based
+                    // flora occlusion of modes 0 / 1 ( blades in a clump, ground under grass )
+                    bool sample_flora = abs(gbuf_unpack_mtl(sample_raw.w) - MAT_FLORA) <= 0.04f;
+                    [flatten] if (sample_flora || mat_flora)
+                        AO = max(AO, 1.0f - smoothstep(0.0f, 0.5f, Dist)) * ssfx_ao_params2.y;
+                }
+                else
+                {
+                    AO = saturate(dot(sample_N, diff) + 0.1f);
+                    AO *= 1.0f - saturate(dot(sample_N, N));
 
-                AO *= saturate((1.0f + ssfx_ao_params.z * 0.2f) - Dist);
+                    // Flora: distance based, softer
+                    bool sample_flora = abs(gbuf_unpack_mtl(sample_raw.w) - MAT_FLORA) <= 0.04f;
+                    if (sample_flora || mat_flora)
+                        AO = (1.0f - smoothstep(0.0f, 0.5f, Dist)) * ssfx_ao_params2.y;
+
+                    AO *= saturate((1.0f + ssfx_ao_params.z * 0.2f) - Dist);
+                }
 
                 AO *= !is_sky(sample_z);
 
@@ -127,8 +156,8 @@ float4 main(p_screen I) : SV_Target
     }
 
     occ /= max(occ_count, SSFX_AO_QUALITY * 1.0f); // .209d: at least half the samples ( one retained sample is not an average )
-    occ = saturate(1.0f - occ * 2.0f);
-    occ = pow(max(occ, 0.0001f), max(ssfx_ao_params.y * 10.0f, 0.001f)); // NLC: pow( 0, 0 ) = NaN at intensity 0
+    occ = saturate(1.0f - occ * (ao_v24 ? 1.0f : 2.0f));
+    occ = pow(max(occ, 0.0001f), max(ssfx_ao_params.y * (ao_v24 ? 1.6f : 10.0f), 0.001f)); // NLC: pow( 0, 0 ) = NaN at intensity 0
 
     // Distance fade
     occ = saturate(occ + smoothstep(ssfx_ao_params.w * 0.7f, ssfx_ao_params.w, P.z));
@@ -156,6 +185,7 @@ float4 main(p_screen I) : SV_Target
 
     // NLC: a depth step above ~2% ( looser far away ) is another surface: drop the history. Not on flora
     float docc_reset = mat_flora ? docc : max(docc, saturate((docc - (0.02f + P.z * 0.002f)) * 20.0f));
+    docc_reset = max(docc_reset, ssfx_docc_plane(P, N, Rep_Tc, WeaponFactor)); // SSS 24 plane test ( ssfx_docc_v24 )
 
     // .209f: nothing of another surface's history is kept ( not on flora: its depth flickers in the wind )
     float same = mat_flora ? 1.0f : 1.0f - saturate(docc_reset * 2.0f);

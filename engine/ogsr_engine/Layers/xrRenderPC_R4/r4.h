@@ -316,6 +316,13 @@ public:
     virtual void level_Load(IReader*);
     virtual void level_Unload();
 
+    // NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 3.7 ): detail textures of the level terrain ( Blender_BmmD::Compile ), for
+    // the height atlas ( r4_rendertarget_phase_ssfx.cpp )
+    void ssfx_terrain_record(LPCSTR r, LPCSTR g, LPCSTR b, LPCSTR a);
+    shared_str ssfx_terrain_tex[4];
+    u32 ssfx_terrain_gen{}; // bumped when the set changes ( the atlas is rebuilt ), 0 = none yet
+    bool ssfx_terrain_conflict{}; // two different sets on this level: no atlas, the shader reads each layer
+
     static ID3DBaseTexture* texture_load(LPCSTR fRName, u32& ret_msize);
 
     virtual HRESULT shader_compile(LPCSTR name, DWORD const* pSrcData, UINT SrcDataLen, LPCSTR pFunctionName, LPCSTR pTarget, DWORD Flags, void*& result);
@@ -567,3 +574,12 @@ public:
 void fix_texture_name(const char* fn);
 
 extern CRender RImplementation;
+
+// NLC (Quark port): static-lamp shadow cache ( r2_R_lights.cpp ). Console r__light_shadow_cache, default off, live toggle
+extern int ps_r__light_shadow_cache;
+
+namespace light_smap_cache
+{
+void forget(light* L); // the light is destroyed: give its slot back
+void shutdown(); // level unload, device reset / destroy: drop every slot and free the page ( created again on first use )
+} // namespace light_smap_cache

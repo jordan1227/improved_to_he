@@ -171,8 +171,19 @@ float ps_ssfx_ssr_blur{0.5f};
 float ps_ssfx_ssr_forward{1.0f};
 int ps_ssfx_ssr_terrain{1};
 int ps_ssfx_ssr_quality{2};
-int ps_ssfx_ao_radius_fix{0};
+int ps_ssfx_ao_radius_fix{2}; // NLC ( SSS 24 ): 2 = SSS 24 occlusion term on the .209 placement
 float ps_ssfx_ao_flora{1.0f};
+// NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 8.1 ): every change behind a switch for the A/B test round
+int ps_ssfx_sss_v24{1}; // contact-shadow ray: 1 = SSS 24 per-material ray, 0 = the SSS 22 ray, live
+int ps_ssfx_sss_lights_all{0}; // lamp contact shadows on every lit surface ( High+ ), live
+int ps_ssfx_docc_v24{1}; // SSS 24 plane disocclusion test in AO / SSS / light SSS, live
+int ps_ssfx_rain_ripples_sim{1}; // SSS 24 rain ripple simulation ( 0 = ring atlas ), live
+Fvector ps_ssfx_cascades_delay{1.f, 1.f, 1.f}; // sun cascades near / mid / far: render every n frames ( 1 = every frame ), live
+int ps_r__trees_branches_cull_none{0}; // tree branches drawn two-sided ( SSS 24 ), shader restart
+float ps_r__detail_lod_distance{0.f}; // grass beyond this distance ( m ) uses the LOD vertex shader, 0 = off, live
+float ps_r__detail_lod_layers{0.f}; // grass thinning: blade layers kept along the view ray beyond 15 m, 0 = off, live ( slot refresh )
+int ps_r__detail_mt_decompress{1}; // NLC (Quark port): a grass backlog over 32 slots is decompressed on all cores at once ( DetailManager_CACHE.cpp )
+int ps_r2_terrain_z_prepass{0}; // NLC (Quark port): terrain depth-only pre-pass, colour pass ZFUNC EQUAL right after it ( Blender_BmmD.cpp ), shader compile. Off by default: +0.45 ms in A/B ( docs/QUARK_PERF_PORT_DESIGN.md 5.5 )
 
 // NLC: SSS 23 Build C
 float ps_ssfx_wind_gusts{0.5f};
@@ -396,7 +407,7 @@ Fvector4 ps_ssfx_wind_grass{9.5f, 1.4f, 1.5f, 0.4f}; // Anim Speed, Turbulence, 
 Fvector4 ps_ssfx_wind_trees{11.0f, 0.15f, 0.5f, 0.1f}; // Branches Speed, Trunk Speed, Bending, Min Wind Speed
 
 Fvector4 ps_ssfx_florafixes_1{0.1f, 0.2f, 0.2f, 0.3f}; // Specular value when the grass is dry, Specular value when the grass is wet, Specular when trees and bushes are dry, Specular when trees and bushes are wet
-Fvector4 ps_ssfx_florafixes_2{2.0f, 1.0f, 0.0f, 0.0f}; // Intensity of the flora SubSurface Scattering, How much sun color is added to the flora SubSurface Scattering (1.0 is 100% sun color)
+Fvector4 ps_ssfx_florafixes_2{2.0f, 1.0f, 0.0f, 0.0f}; // x = foliage translucency strength ( NLC common_brdf.h SSS(): x 0.1 = peak glow in albedo ), y = unused since NLC 2026-12-16 ( was the sun tint )
 
 int ps_ssfx_is_underground{};
 
@@ -1387,7 +1398,21 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "ssfx_ssr_forward", &ps_ssfx_ssr_forward, 0.f, 1.f); // live
     CMD4(CCC_Integer, "ssfx_ssr_terrain", &ps_ssfx_ssr_terrain, 0, 1); // live
     CMD4(CCC_Integer, "ssfx_ssr_quality", &ps_ssfx_ssr_quality, 1, 3); // game restart
-    CMD4(CCC_Integer, "ssfx_ao_radius_fix", &ps_ssfx_ao_radius_fix, 0, 1); // live
+    CMD4(CCC_Integer, "ssfx_ao_radius_fix", &ps_ssfx_ao_radius_fix, 0, 2); // live; 2 = SSS 24 term
+    // NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 8.1 )
+    CMD4(CCC_Integer, "ssfx_sss_v24", &ps_ssfx_sss_v24, 0, 1); // live
+    CMD4(CCC_Integer, "ssfx_sss_lights_all", &ps_ssfx_sss_lights_all, 0, 1); // live ( needs ssfx_sss_lights 1 )
+    CMD4(CCC_Integer, "ssfx_docc_v24", &ps_ssfx_docc_v24, 0, 1); // live
+    CMD4(CCC_Integer, "ssfx_rain_ripples_sim", &ps_ssfx_rain_ripples_sim, 0, 1); // live
+    CMD4(CCC_Vector3, "ssfx_cascades_delay", &ps_ssfx_cascades_delay, (Fvector{1.f, 1.f, 1.f}), (Fvector{4.f, 4.f, 8.f})); // live
+    CMD4(CCC_Integer, "r__trees_branches_cull_none", &ps_r__trees_branches_cull_none, 0, 1); // shader restart
+    CMD4(CCC_Float, "r__detail_lod_distance", &ps_r__detail_lod_distance, 0.f, 150.f); // live, 0 = off
+    CMD4(CCC_Float, "r__detail_lod_layers", &ps_r__detail_lod_layers, 0.f, 64.f); // live, 0 = off
+    CMD4(CCC_Integer, "r__detail_mt_decompress", &ps_r__detail_mt_decompress, 0, 1); // live
+    CMD4(CCC_Integer, "r__detail_occlusion", &ps_r__detail_occlusion, 0, 1); // NLC (Quark port): grass tile occlusion predication, live
+    CMD4(CCC_Integer, "r2_terrain_z_prepass", &ps_r2_terrain_z_prepass, 0, 1); // shader compile: needs a game restart ( a same-level reload keeps the shaders )
+    CMD4(CCC_Integer, "r__load_hitch_log", &ps_r__load_hitch_log, 0, 1); // NLC (Quark port): log play-time model/texture loads over 4 ms
+    CMD4(CCC_Integer, "r__light_shadow_cache", &ps_r__light_shadow_cache, 0, 1); // NLC (Quark port): static-lamp shadow cache, live, default off
     CMD4(CCC_Float, "ssfx_ao_flora", &ps_ssfx_ao_flora, 0.f, 1.f); // live
 
     // NLC: SSS 23 Build C. Gusts and sun fog: turning them on from 0 needs a game restart ( shader macros ).

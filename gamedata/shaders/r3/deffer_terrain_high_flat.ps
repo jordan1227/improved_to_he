@@ -1,9 +1,18 @@
 /**
- * @ Version: SCREEN SPACE SHADERS - UPDATE 20
+ * @ Version: SCREEN SPACE SHADERS - UPDATE 24
  * @ Description: Terrain Shader - HIGH ( Texture Splatting, POM & Puddles )
- * @ Modified time: 2024-11-12 11:02
+ * @ Modified time: 2026-12-07 13:56:34
  * @ Author: https://www.moddb.com/members/ascii1457
  * @ Mod: https://www.moddb.com/mods/stalker-anomaly/addons/screen-space-shaders
+ * @ NLC 2026-12-16 ( docs/SSS24_UPGRADE_DESIGN.md 3.7 ): rebased on the SSS 24 file. From 24: one parallax loop over the
+ *   terrain height atlas ( s_terrain_h, the four detail heights in one texture, engine phase_ssfx_build_terrain ) with
+ *   the splat mask interpolated along the ray, SampleGrad ( proper mips ), tangents rebuilt from screen derivatives
+ *   ( bad terrain normals on Rostok-type geometry ), POM depth pushed into the position and the motion vectors ( less
+ *   TAA / DLSS smear ). Without the atlas ( ssfx_terrain_atlas.x 0: older exe or not built yet ) the heights come from
+ *   the detail textures' alpha as before. Replayed NLC edits: soft-ground and puddle-amount tables ( .212f / .213b /
+ *   .215 ), strict puddle slope ( now from the faceted normal on flat faces ), mixed old-style puddles, world-space
+ *   ripple UVs, rain ring density and the SSS 24 ripple simulation ( nlc_ripples.h ), wind streaks, footstep and impact
+ *   rings, mud / damp / wet-asphalt gloss, NLC 3.612 splat gloss.
  */
 
 #define USE_TDETAIL // Keep this here, used by "common_iostructs"
@@ -22,12 +31,13 @@
 #ifdef SSFX_STEP_RIPPLES
 #include "ssfx_step_ripples.h"
 #endif
-#include "nlc_ripples.h" // NLC .216: impact rings, rain ring density, A/B ssfx_puddle_ripples
+#include "nlc_ripples.h" // NLC .216: impact rings, rain ring density, A/B ssfx_puddle_ripples; SSS 24 ripple simulation
 
 uniform float4 wind_params; // NLC .216: x direction, y velocity ( wind streaks on puddles )
 
 uniform float4 ssfx_terrain_soft; // NLC .212f: softness + 1 per splat channel ( r g b a ), 0 = unknown ( Blender_BmmD.cpp )
 uniform float4 ssfx_terrain_puddle; // NLC .213b: puddle amount + 1 per splat channel, 0 = unknown ( full )
+uniform float4 ssfx_terrain_atlas; // NLC ( SSS 24 ): x 1 = s_terrain_h holds this level's four detail heights
 
 // Puddles textures
 #ifdef SSFX_PUDDLES
@@ -36,6 +46,9 @@ Texture2D s_puddles_mask;
 Texture2D s_rainsplash;
 Texture2D s_puddles_perlin;
 #endif
+
+// Height Textures
+Texture2D s_terrain_h; // R, G, B, A = height of each terrain layer ( $user$ssfx_terrain_h )
 
 uniform float4 ssfx_terrain_pom; // Samples, Range, Height, Water Limit
 uniform float4 ssfx_terrain_offset;
@@ -47,39 +60,66 @@ struct surface
     float gloss;
     float mask;
     float height;
+    float depth;
     float AO;
     float2 tc;
 };
 
-surface Terrain_InitSurfaces(Texture2D height_tex, float2 tc, float mask, int idx)
+float4 Terrain_SampleHeights(float2 tc, float4 dU)
+{
+    float4 h;
+    [branch] if (ssfx_terrain_atlas.x > 0.5f)
+        h = s_terrain_h.SampleGrad(smp_base, tc, dU.xy, dU.zw);
+    else // NLC: no atlas, the detail textures' alpha ( 4 fetches )
+        h = float4(s_dt_r.SampleGrad(smp_base, tc, dU.xy, dU.zw).a, s_dt_g.SampleGrad(smp_base, tc, dU.xy, dU.zw).a,
+                   s_dt_b.SampleGrad(smp_base, tc, dU.xy, dU.zw).a, s_dt_a.SampleGrad(smp_base, tc, dU.xy, dU.zw).a);
+    return saturate(h + ssfx_terrain_offset);
+}
+
+float4 Terrain_SampleMask(float2 tc_mask, float4 dM)
+{
+    float4 m = s_mask.SampleGrad(smp_base, tc_mask, dM.xy, dM.zw);
+    return m / max(dot(m, 1.0f), 1e-5f);
+}
+
+surface Terrain_SetupSurface(float height, float AO, float depth, float mask, float2 tc)
 {
     surface S;
 
     S.base = 0;
     S.gloss = 0;
     S.normal = 0;
-
-    S.height = saturate(height_tex.Sample(smp_base, tc).a + ssfx_terrain_offset[idx]);
-
-    S.AO = TERRAIN_POM_AO - S.height * S.height * TERRAIN_POM_AO; // Use the height as AO
+    S.height = height;
+    S.depth = depth;
+    S.AO = AO;
     S.mask = mask;
     S.tc = tc;
 
     return S;
 }
 
-// For future improvements...
-void HeightBlending(float4 heights, inout float4 weights)
+void Terrain_InitSurfaces(float2 tc, float4 dU, float4 mask, out surface Sr, out surface Sg, out surface Sb, out surface Sa)
 {
-    // Texture height + splatting weight
-    float4 H = heights + weights;
-    float H_weights = max(max(H.x, H.y), max(H.z, H.w)) - 1.01f;
+    // All 4 heights in one call
+    float4 H = Terrain_SampleHeights(tc, dU);
 
-    // Cut
-    heights = max(heights - H_weights, 0.0f) * weights;
+    // Combined depth. Fallback when the parallax is skipped ( Same for all layers )
+    float depth = max(TERRAIN_POM_PLANE - dot(H, mask), 0.0f);
 
-    // Normalize
-    weights.rgba = heights / dot(heights, 1.0f);
+    // Use the height as AO
+    float4 AO = TERRAIN_POM_AO - H * H * TERRAIN_POM_AO;
+
+    Sr = Terrain_SetupSurface(H.x, AO.x, depth, mask.x, tc);
+    Sg = Terrain_SetupSurface(H.y, AO.y, depth, mask.y, tc);
+    Sb = Terrain_SetupSurface(H.z, AO.z, depth, mask.z, tc);
+    Sa = Terrain_SetupSurface(H.w, AO.w, depth, mask.w, tc);
+}
+
+void Terrain_SetHit(inout surface S, float2 tc, float depth, float height)
+{
+    S.tc = tc;
+    S.depth = depth;
+    S.height = height;
 }
 
 void ApplyWeights(inout surface Sr, inout surface Sg, inout surface Sb, inout surface Sa, float4 weights)
@@ -102,68 +142,79 @@ void ApplyWeights(inout surface Sr, inout surface Sg, inout surface Sb, inout su
     Sa.gloss *= weights.a;
 }
 
-void TerrainParallax(float2 tc_step, float _step, inout surface S, inout p_bumped p, Texture2D height_tex, int idx)
+void TerrainParallax(float2 tc_step, float4 dU, float _step, inout float4 mask, inout surface Sr, inout surface Sg, inout surface Sb, inout surface Sa, inout p_bumped p)
 {
-    if (S.mask <= 0)
-        return;
-
     if (p.position.z >= ssfx_terrain_pom.y)
         return;
 
+    // Mask gradients from the detail UV gradients ( tcdh = tcdbump / dt_params.xy ).
+    float4 dM = dU / dt_params.xyxy;
+
     // Init vars to store steps
-    float curr_step = 0;
-    float2 parallax_tc = p.tcdbump;
+    float curr_step = -_step;
+    float2 parallax_tc = p.tcdbump + tc_step;
 
-    // Store the previous & current sample to do the POM calc and Contact Refinement if needed.
+    float2 mask_step = tc_step / dt_params.xy; // tcdbump -> tcdh
+    float2 mask_tc = p.tcdh.xy + mask_step;
+
+    // Combined height
+    float4 prev_Sam = 0;
+    float4 curr_Sam = float4(Sr.height, Sg.height, Sb.height, Sa.height);
+
+    // Splatting mask along the ray
+    float4 prev_Mask = 0;
+    float4 curr_Mask = mask;
+
     float prev_Height = 0;
-    float curr_Height = TERRAIN_POM_PLANE - S.height * S.mask; // Apply the splatting weight and limit
+    float curr_Height = TERRAIN_POM_PLANE - dot(curr_Sam, curr_Mask);
 
-    float prev_Sam = 0;
-    float curr_Sam = S.height;
-
-    do // Basic Step Parallax
+    [loop] do // Basic Step Parallax
     {
-        // Save previous data
         prev_Height = curr_Height;
         prev_Sam = curr_Sam;
+        prev_Mask = curr_Mask;
 
-        // Step TexCoor
         parallax_tc -= tc_step;
+        mask_tc -= mask_step;
         curr_step += _step;
 
-        // Sample
-        curr_Sam = saturate(height_tex.SampleLevel(smp_base, parallax_tc, 0).a + ssfx_terrain_offset[idx]);
-        curr_Height = TERRAIN_POM_PLANE - curr_Sam * S.mask; // Apply the splatting weight and limit
+        curr_Sam = Terrain_SampleHeights(parallax_tc, dU);
+        curr_Mask = Terrain_SampleMask(mask_tc, dM);
+
+        curr_Height = TERRAIN_POM_PLANE - dot(curr_Sam, curr_Mask);
 
     } while (curr_Height > curr_step);
 
 #ifdef SSFX_TERRA_POM_REFINE
 
+    // Mask delta per refine step, interpolated between the last 2
+    float4 mask_delta = (curr_Mask - prev_Mask) / 3;
+
     // Step back
     parallax_tc += tc_step;
     curr_step -= _step;
 
-    // Previous height ( Step back )
     curr_Height = prev_Height;
+    curr_Sam = prev_Sam;
+    curr_Mask = prev_Mask;
 
-    // Increase precision ( 3 times seems like a good balance )
+    // Increase precision
     _step /= 3;
     tc_step /= 3;
 
-    do // Step
+    [loop] do
     {
-        // Save previous data ( Used for interpolation )
         prev_Height = curr_Height;
         prev_Sam = curr_Sam;
+        prev_Mask = curr_Mask;
 
-        // Step TexCoor
         parallax_tc -= tc_step;
         curr_step += _step;
 
-        // Sample
-        curr_Sam = saturate(height_tex.SampleLevel(smp_base, parallax_tc, 0).a + ssfx_terrain_offset[idx]);
+        curr_Sam = Terrain_SampleHeights(parallax_tc, dU);
+        curr_Mask += mask_delta;
 
-        curr_Height = TERRAIN_POM_PLANE - curr_Sam * S.mask; // Apply the splatting weight and limit
+        curr_Height = TERRAIN_POM_PLANE - dot(curr_Sam, curr_Mask);
 
     } while (curr_Height >= curr_step);
 
@@ -173,11 +224,24 @@ void TerrainParallax(float2 tc_step, float _step, inout surface S, inout p_bumpe
     float currentDiff = curr_Height - curr_step;
     float ratio = currentDiff / (currentDiff - saturate(prev_Height - curr_step + _step));
 
-    // Final TexCoor
-    S.tc = lerp(parallax_tc, parallax_tc + tc_step, ratio);
+    float hit_depth = max(curr_step - _step * ratio, 0.0f);
+    float2 hit_tc = p.tcdbump - tc_step * (hit_depth / _step);
 
-    // Get height
-    S.height = lerp(curr_Sam, prev_Sam, ratio);
+    // Per layer height and splatting mask
+    float4 hit_H = lerp(curr_Sam, prev_Sam, ratio);
+    mask = lerp(curr_Mask, prev_Mask, ratio);
+
+    // Update POM height --
+    Terrain_SetHit(Sr, hit_tc, hit_depth, hit_H.x);
+    Terrain_SetHit(Sg, hit_tc, hit_depth, hit_H.y);
+    Terrain_SetHit(Sb, hit_tc, hit_depth, hit_H.z);
+    Terrain_SetHit(Sa, hit_tc, hit_depth, hit_H.w);
+
+    // Mask with POM
+    Sr.mask = mask.x;
+    Sg.mask = mask.y;
+    Sb.mask = mask.z;
+    Sa.mask = mask.w;
 }
 
 void TerrainTextures(inout surface S, Texture2D s_base_det, Texture2D s_bump_det, float2 offset)
@@ -188,7 +252,7 @@ void TerrainTextures(inout surface S, Texture2D s_base_det, Texture2D s_bump_det
     S.base = s_base_det.Sample(smp_base, S.tc + offset);
     S.normal = s_bump_det.Sample(smp_base, S.tc + offset);
     S.gloss = S.normal.x;
-    S.normal.rgb = S.normal.wzy * 2.0f - 1.0f; //- 0.5;
+    S.normal.rgb = S.normal.wzy * 2.0f - 1.0f;
 
     // Apply ambient occlusion
     S.base.rgb *= (1.0 - S.AO);
@@ -200,7 +264,6 @@ f_deffer main(p_bumped I)
 
     // Normal & Eye Vector
     float3 Nw = normalize(float3(I.M1.z, I.M2.z, I.M3.z));
-    float3 eyeVec = normalize(I.position.xyz);
 
     // Refraction UV
     float2 N_refra = 0;
@@ -210,23 +273,52 @@ f_deffer main(p_bumped I)
 
     // Splatting Mask
     float4 mask = s_mask.Sample(smp_base, I.tcdh.xy);
-    mask /= dot(mask, 1.0);
+    mask /= max(dot(mask, 1.0f), 1e-5f);
+
+    // NLC: world position and the view vector in world space ( SSS 24 passes w_pos - eye from its VS; OGSR's p_bumped
+    // has no spare slot, the view-space position gives the same )
+    float3 Wpos = mul(m_inv_V, float4(I.position.xyz, 1.0f)).xyz;
+    float3 Wview = Wpos - eye_position;
+
+    // -----------------------------------
+    // This is a workaround to temporary fix the terrain geometry issues. ( Principally Rostok, Dead City, etc. )
+    // Rebuild N, T, B from derivatives to get clean normals.
+    // -----------------------------------
+    float3 dp1 = ddx(Wview);
+    float3 dp2 = ddy(Wview);
+    float3 F_N = normalize(cross(dp1, dp2)); // Faceted normal
+    if (any(isnan(F_N))) // NLC: degenerate derivatives ( triangle edges ) would poison the slope mask and the POM step
+        F_N = float3(0.0f, 1.0f, 0.0f);
+
+    // UV directions on the face ( Rotated terrains... )
+    float2 duv1 = ddx(I.tcdbump);
+    float2 duv2 = ddy(I.tcdbump);
+    float2 p2 = cross(dp2, F_N).xz;
+    float2 p1 = cross(F_N, dp1).xz;
+    float2 uvU = p2 * duv1.x + p1 * duv2.x;
+    float2 uvV = p2 * duv1.y + p1 * duv2.y;
+
+    // Snap to the nearest world axis (X or Z)
+    float3 axisU = abs(uvU.x) > abs(uvU.y) ? float3(uvU.x >= 0 ? 1 : -1, 0, 0) : float3(0, 0, uvU.y >= 0 ? 1 : -1);
+    float3 axisV = abs(uvV.x) > abs(uvV.y) ? float3(uvV.x >= 0 ? 1 : -1, 0, 0) : float3(0, 0, uvV.y >= 0 ? 1 : -1);
+
+    // Tangent and Binormal
+    float3 T = axisU - F_N * dot(F_N, axisU);
+    float3 B = axisV - F_N * dot(F_N, axisV);
 
     // Init Surfaces --------------------------------------------------
-    surface Sr = Terrain_InitSurfaces(s_dt_r, I.tcdbump.xy, mask.x, 0);
-    surface Sg = Terrain_InitSurfaces(s_dt_g, I.tcdbump.xy, mask.y, 1);
-    surface Sb = Terrain_InitSurfaces(s_dt_b, I.tcdbump.xy, mask.z, 2);
-    surface Sa = Terrain_InitSurfaces(s_dt_a, I.tcdbump.xy, mask.w, 3);
 
-    // Texture splatting ( TODO: Improve Texture Splatting )
-    // HeightBlending(float4(Sr.height, Sg.height, Sb.height, Sa.height), mask);
+    float4 dU = float4(duv1, duv2);
+
+    surface Sr, Sg, Sb, Sa;
+    Terrain_InitSurfaces(I.tcdbump, dU, mask, Sr, Sg, Sb, Sa);
 
     // Parallax -------------------------------------------------------
 
     // Distance attenuation
     float dist_att = 1.0 - smoothstep(TERRAIN_POM_RANGE * 0.8f, TERRAIN_POM_RANGE, I.position.z);
 
-    float3 eye = normalize(mul(float3x3(I.M1.x, I.M2.x, I.M3.x, I.M1.y, I.M2.y, I.M3.y, I.M1.z, I.M2.z, I.M3.z), -I.position));
+    float3 eye = normalize(mul(float3x3(T, B, F_N), -Wview));
 
     float view_angle = abs(dot(float3(0.0, 0.0, 1.0), eye));
 
@@ -235,16 +327,13 @@ f_deffer main(p_bumped I)
     _step *= TERRAIN_POM_PLANE; // We are working with 0.0 ~ 0.5
 
     // View direction + bias to try to minimize issues with some slopes.
-    float2 viewdir = eye.xy / (abs(eye.z) + 0.41f);
+    float2 viewdir = eye.xy / (abs(eye.z) + 0.1f);
 
     // Offset direction
     float2 tc_step = _step * viewdir * ssfx_terrain_pom.z * dist_att;
 
     // Do Parallax
-    TerrainParallax(tc_step, _step, Sr, I, s_dt_r, 0);
-    TerrainParallax(tc_step, _step, Sg, I, s_dt_g, 1);
-    TerrainParallax(tc_step, _step, Sb, I, s_dt_b, 2);
-    TerrainParallax(tc_step, _step, Sa, I, s_dt_a, 3);
+    TerrainParallax(tc_step, dU, _step, mask, Sr, Sg, Sb, Sa, I);
 
     // Calculate height using splatting mask
     float PixelHeight = dot(float4(Sr.height, Sg.height, Sb.height, Sa.height), mask);
@@ -252,12 +341,15 @@ f_deffer main(p_bumped I)
 // Puddles slope mask and height ----------------------------------
 #ifdef SSFX_PUDDLES
     float puddles = 0.0f;
+    float height_str = 0.0f;
     float soft_t = 0.0f; // NLC .215: softness from the wet table ( channels without an entry: 0 ), for the early shaping
     float3 ripplesNormal = 0;
+    float px_m = I.position.z * 2.0f / (screen_res.y * m_P._22); // NLC .216: metres per pixel ( impact ring anti-aliasing )
+    bool rip_old = ssfx_puddle_ripples.x > 0.5f;
 
     // Wetness factor
 #ifdef G_PUDDLES_ALLWAYS
-// Always render puddles if G_PUDDLES_ALLWAYS is defined
+    // Always render puddles if G_PUDDLES_ALLWAYS is defined
     float wetness_f = 1.0f;
 #else
     float wetness_f = saturate(rain_params.y) * ssfx_terrain_pom.w;
@@ -267,16 +359,17 @@ f_deffer main(p_bumped I)
     if (need_render_puddles)
     {
 
-    float height_str = saturate(wetness_f * TERRAIN_POM_PLANE - PixelHeight);
+    height_str = saturate(wetness_f * TERRAIN_POM_PLANE - PixelHeight);
     puddles = saturate(height_str * 4.0f);
 
     // Texture mask
     float PuddlesMask = 1.0f - s_puddles_mask.Sample(smp_base, I.tcdh).r;
 
-    // Transform space to create a slope mask
+    // Slope mask. NLC: our strict threshold ( ~1.3 deg, accepted puddle look ); SSS 24's switch to the faceted normal on
+    // flat faces, where the vertex normal of broken terrain meshes ( Rostok ) is wrong
     float3 N = mul(m_inv_V, Nw);
-
-    // Slope mask
+    float isFlat = smoothstep(0.9999f, 1.0f, F_N.y); // ~0.8 degrees threshold
+    N = lerp(N, F_N, isFlat);
     float SlopeMask = 1.0f - max(abs(N.x), abs(N.z));
 
     // Slope adjustements... Some magic numbers
@@ -333,11 +426,6 @@ f_deffer main(p_bumped I)
 
     // Puddles Ripples ------------------------------------------------
 
-    // NLC .216: world position ( ripple UVs, steps, impacts ) and metres per pixel ( impact ring anti-aliasing )
-    float3 Wpos = mul(m_inv_V, float4(I.position.xyz, 1.0f)).xyz;
-    float px_m = I.position.z * 2.0f / (screen_res.y * m_P._22);
-    bool rip_old = ssfx_puddle_ripples.x > 0.5f;
-
 #ifdef G_PUDDLES_RIPPLES
     if (rain_params.x > 0.0f && I.position.z < TERRAIN_PUDDLES_RIPPLES_RANGE)
     {
@@ -357,28 +445,37 @@ f_deffer main(p_bumped I)
     float3 WN1 = s_puddles_normal.Sample(smp_base, rip_uv - float2(0.33f, ripples_anim));
     // .216: unpacked before the normalize ( packed 0 ~ 1 values gave a constant tilt )
     if (rip_old)
-        ripplesNormal = normalize(float3(WN0.xy + WN1.xy, WN0.z * WN1.z)) * 2.0f - 1.0f; //((WN0 + WN1) * 0.5f) * 2.0f - 1.0f;
+        ripplesNormal = normalize(float3(WN0.xy + WN1.xy, WN0.z * WN1.z)) * 2.0f - 1.0f;
     else
     {
         float3 n0 = WN0 * 2.0f - 1.0f, n1 = WN1 * 2.0f - 1.0f;
         ripplesNormal = normalize(float3(n0.xy + n1.xy, n0.z * n1.z));
     }
 
-    // Rain Ripples
-    float2 ripplesUV = rip_uv * 1.3f / G_PUDDLES_RAIN_RIPPLES_SCALE;
-    // .216: light rain gives fewer rings, not only fainter ones ( ssfx_puddle_ripples.y 1 = all rings, strength by rain )
-    bool dens_old = ssfx_puddle_ripples.y > 0.5f;
-    float ring_density = dens_old ? 1.0f : saturate(0.15f + rain_params.x * 1.1f);
-    float2 rainRipples = nlc_rain_ripples(s_rainsplash, ripplesUV, float3(0.85f, 1.0f, 10.0f), I.position.z, ring_density);
-
-    // Rain ripples intensity... ( Rain intensity * Depth fadeout * Intensity )
-    rainRipples *= (dens_old ? rain_params.x : saturate(0.5f + rain_params.x * 0.5f)) * G_PUDDLES_RAIN_RIPPLES_INTENSITY;
-
     // Base ripples Intensity
     ripplesNormal *= saturate(0.05f + rain_int * G_PUDDLES_RIPPLES_RAINING_INT * G_PUDDLES_RIPPLES_INTENSITY);
 
+    // Rain Ripples
+    float2 rainRipples;
+    [branch] if (nlc_rain_sim_on())
+    {
+        // SSS 24 simulation: drop count and damping follow the rain in the engine pass ( ~4 m tile )
+        rainRipples = nlc_rain_sim(Wpos.xz * (0.25f / G_PUDDLES_RAIN_RIPPLES_SCALE), I.position.z) * (1.333f * G_PUDDLES_RAIN_RIPPLES_INTENSITY);
+    }
+    else
+    {
+        float2 ripplesUV = rip_uv * 1.3f / G_PUDDLES_RAIN_RIPPLES_SCALE;
+        // .216: light rain gives fewer rings, not only fainter ones ( ssfx_puddle_ripples.y 1 = all rings, strength by rain )
+        bool dens_old = ssfx_puddle_ripples.y > 0.5f;
+        float ring_density = dens_old ? 1.0f : saturate(0.15f + rain_params.x * 1.1f);
+        rainRipples = nlc_rain_ripples(s_rainsplash, ripplesUV, float3(0.85f, 1.0f, 10.0f), I.position.z, ring_density);
+
+        // Rain ripples intensity... ( Rain intensity * Depth fadeout * Intensity )
+        rainRipples *= (dens_old ? rain_params.x : saturate(0.5f + rain_params.x * 0.5f)) * G_PUDDLES_RAIN_RIPPLES_INTENSITY * 0.333f;
+    }
+
     // Mix ripples
-    ripplesNormal = ripplesNormal * 0.666f + float3(rainRipples * 0.333f, 0);
+    ripplesNormal = ripplesNormal * 0.666f + float3(rainRipples, 0);
 
     }
 #endif
@@ -416,6 +513,7 @@ f_deffer main(p_bumped I)
 
     // Adjust refraction intensity based on wetness and puddle height
     N_refra *= 0.15f * smoothstep(0.6f, 0.8f, puddles) * G_PUDDLES_REFRACTION_INTENSITY;
+
 
     }
 #endif
@@ -477,6 +575,10 @@ f_deffer main(p_bumped I)
     puddles *= lerp(1.0f, saturate(1.0f - PixelHeight * 3.0f), soft_u);
     puddles = lerp(puddles, smoothstep(0.05f, 0.35f, puddles), soft_u);
 
+    // SSS 24: puddle surface level for the depth offset below, faded with the visible puddle ( after the NLC amount and
+    // the soft cut ) so the offset has no step at the puddle border
+    height_str *= smoothstep(0.0f, 0.1f, puddles);
+
     // Normal Up and ripples for puddles
     float3 PuddlesNormal = mul(m_V, float3(ripplesNormal.x, 1, ripplesNormal.y));
 
@@ -509,18 +611,38 @@ f_deffer main(p_bumped I)
     }
 #endif
 
-    // Depth Offset ---------------------------------------------------
+    // Depth Offset ( SSS 24 ) ----------------------------------------
 
-    float d1 = dot(Nw, Nw * (1.0 - PixelHeight * 1.5) * -0.11f); // Exaggerate shadows? ( 1.5f )
-    float d2 = dot(eyeVec, Nw);
+    // POM depth
+    float depth = dot(float4(Sr.depth, Sg.depth, Sb.depth, Sa.depth), mask);
 
-    float3 offset_pos = I.position.xyz + eyeVec * (d1 / min(d2, -0.3f));
+#ifdef SSFX_PUDDLES
+    // Raise the depth offset to the puddles level
+    depth = max(depth - height_str, 0.0f);
+#endif
+
+    // UV units -> World units
+    float3 dPx = ddx(I.position.xyz);
+    float3 dPy = ddy(I.position.xyz);
+    float uv_to_world = sqrt((dot(dPx, dPx) + dot(dPy, dPy)) / max(dot(dU, dU), 1e-12f));
+
+    // POM depth -> distance along the view ray ( same bias as the Parallax to match both )
+    float ray_len = depth * ssfx_terrain_pom.z / (abs(eye.z) + 0.1f);
+
+    // Push position along the view ray
+    float offset_len = ray_len * uv_to_world;
+    float3 offset_pos = I.position.xyz + normalize(I.position.xyz) * offset_len;
+
+    // Fix motion vectors to match the depth offset ( world space offset; terrain is drawn without a world transform )
+    float4 offset_world = float4(normalize(Wview) * offset_len, 0.0f);
+    float4 hpos_curr_pom = I.hpos_curr + mul(m_VP, offset_world);
+    float4 hpos_old_pom = I.hpos_old + mul(m_VP_old, offset_world);
 
     // Send Pack ------------------------------------------------------
 
     f_deffer O = pack_gbuffer(float4(Ne, C.w), float4(offset_pos, 0.95f), float4(C.rgb, G));
 
-    O.Velocity = get_motion_vector(I.hpos_curr, I.hpos_old);
+    O.Velocity = get_motion_vector(hpos_curr_pom, hpos_old_pom);
 
     return O;
 }

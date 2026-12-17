@@ -113,7 +113,11 @@
 #define r2_RT_ssfx_water "$user$ssfx_water" // Water reflection history ( unblurred, reduced res )
 #define r2_RT_ssfx_water_a "$user$ssfx_water_a" // Water reflection, blurred result
 #define r2_RT_ssfx_water_b "$user$ssfx_water_b"
-#define r2_RT_ssfx_water_waves "$user$ssfx_water_waves" // Animated wave height ( 512 x 512 )
+#define r2_RT_ssfx_water_waves "$user$ssfx_water_waves" // SSS 24 generated wave normals ( 256 x 256, mips )
+#define r2_RT_ssfx_water_waves_tmp "$user$ssfx_water_waves_tmp" // SSS 24 generated wave height ( z ) and caustics ( w ), 256 x 256
+#define r2_RT_ssfx_rain_ripples "$user$ssfx_rain_ripples" // SSS 24 rain ripple simulation: normal ( 512 x 512, mips ), simulation step A
+#define r2_RT_ssfx_rain_ripples_prev "$user$ssfx_rain_ripples_prev" // SSS 24 rain ripple simulation state ( velocity, height )
+#define r2_RT_ssfx_terrain_h "$user$ssfx_terrain_h" // SSS 24 terrain height atlas: the 4 detail heights of the level ( 2048 x 2048, mips )
 #define r2_RT_ssfx_fog_4 "$user$ssfx_fog_4" // Fog scattering blur, 1/4 res
 #define r2_RT_ssfx_fog_2 "$user$ssfx_fog_2" // Fog scattering blur, 1/2 res
 #define r2_RT_nlc_sky_bg "$user$nlc_sky_bg" // NLC .237: sky + clouds before combine_1, 80 x 45, the fog colour behind the scene

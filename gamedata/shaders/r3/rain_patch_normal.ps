@@ -19,7 +19,7 @@
 
 uniform float4 ssfx_wetsurfaces_1; // Ripples [ Size, Speed, Min Speed, Int ]
 uniform float4 ssfx_wetsurfaces_2; // FallWater [ Size, Speed, Min Speed, Int ]
-uniform float4 ssfx_puddle_ripples; // NLC .216 A/B: z 1 = rain rings on terrain too ( old )
+#include "nlc_ripples.h" // ssfx_puddle_ripples ( NLC .216 A/B: z 1 = rain rings on terrain too, old ); SSS 24 ripple simulation
 
 // NLC .216: the rain depth map as plain depth ( rain.s ), for the height of the cover ( soft dry edge )
 uniform float4 ssfx_fog_map; // y: map depth per metre, w: map valid
@@ -204,7 +204,11 @@ float4 main(float2 tc : TEXCOORD0, float2 tcJ : TEXCOORD1, float4 Color : COLOR,
     float3 waterSplash = 0;
     if (p_len < TERRAIN_PUDDLES_RIPPLES_RANGE)
     {
-        waterSplash.xy = ssfx_rain_ripples(s_water, WorldP.xz * ssfx_wetsurfaces_1.x, float3(RainInt, ssfx_wetsurfaces_1.w, 6), _P.z); // 0.9
+        // NLC ( SSS 24 ): simulated rings while the simulation runs ( same ~4 m tile as the terrain puddles )
+        [branch] if (nlc_rain_sim_on())
+            waterSplash.xy = nlc_rain_sim(WorldP.xz * 0.25f, _P.z) * (saturate(RainInt) * ssfx_wetsurfaces_1.w);
+        else
+            waterSplash.xy = ssfx_rain_ripples(s_water, WorldP.xz * ssfx_wetsurfaces_1.x, float3(RainInt, ssfx_wetsurfaces_1.w, 6), _P.z); // 0.9
     }
 
     // Blending weights ( We don't want splashes or fall water on FLORA )

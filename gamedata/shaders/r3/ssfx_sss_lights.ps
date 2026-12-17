@@ -5,6 +5,8 @@
  *        targets read directly by accum_base.ps ( no half-width combine atlas ).
  *        Like SSS, it only adds contact shadows to grass, terrain and the HUD; other surfaces
  *        already get them from the light shadow maps.
+ * @ NLC ( SSS 24 ): ssfx_sss.z ( ssfx_sss_lights_all, High+ ) traces every lit surface, with the short and thin scene
+ *        row of the SSS 24 table ( contact shadow only, no second copy of the shadow-map shadow ).
  */
 
 #include "common.h"
@@ -19,14 +21,16 @@ float4 main(p_screen I) : SV_Target
     float2 tc = I.tc0;
 
     gbuffer_data gbd = gbuffer_load_data(tc, I.hpos.xy);
-    float3 P = gbd.P;
+    float3 P = SSFX_sss_P(gbd.P, tc); // NLC: depth from the 24-bit copy ( ssfx_sss.h )
+    float dz_px = SSFX_sss_dz_px(P); // before the early return ( screen derivatives )
 
     float HudMask = ssfx_hud_mask(tc);
 
     bool mat_flora = abs(gbd.mtl - MAT_FLORA) <= 0.04f;
     bool mat_terrain = abs(gbd.mtl - 0.95f) <= 0.04f;
+    bool extra_surface = !mat_flora && !mat_terrain && HudMask <= 0; // traced only with ssfx_sss.z ( all surfaces )
 
-    if (P.z <= SKY_EPS || (!mat_flora && !mat_terrain && HudMask <= 0))
+    if (P.z <= SKY_EPS || (!mat_flora && !mat_terrain && HudMask <= 0 && ssfx_sss.z < 0.5f))
         return 1;
 
     float4 sss;
@@ -41,9 +45,11 @@ float4 main(p_screen I) : SV_Target
         float fade = w - 2.0f * fresh[x] - 4.0f * light_moved;
 
         float occ_motion = 0;
-        // NLC .84: empty or fully faded slots ( w = 1 ) skip the trace
-        [branch] if (fade < 0.999f)
-            sss[x] = saturate(SSFX_ScreenSpaceShadows_Light(P, gbd.mtl, tc, ssfx_lights_data[x].xyz, HudMask, occ_motion) + fade);
+        // NLC .84: empty or fully faded slots ( w = 1 ) skip the trace. NLC ( SSS 24 ): on the extra surfaces also lights
+        // within 1.5 m of the eye ( the torch ): their contact shadow lies behind the occluder as seen from the camera
+        bool at_eye = extra_surface && dot(ssfx_lights_data[x].xyz, ssfx_lights_data[x].xyz) < 2.25f;
+        [branch] if (fade < 0.999f && !at_eye)
+            sss[x] = saturate(SSFX_ScreenSpaceShadows_Light(P, dz_px, gbd.mtl, tc, ssfx_lights_data[x].xyz, HudMask, occ_motion) + fade);
         else
             sss[x] = 1.0f;
 
@@ -56,6 +62,7 @@ float4 main(p_screen I) : SV_Target
 
     float vel = HudMask > 0 ? (abs(mv.x) + abs(mv.y)) * 50.0f : 0.0f;
     float docc = ssfx_disocclusion(P.z, prev_tc) * 2.5f * (1.0f + 10.0f * HudMask);
+    docc = max(docc, ssfx_docc_plane(P, gbd.N, prev_tc, HudMask)); // SSS 24 plane test ( ssfx_docc_v24 )
     float outoffsrc = ssfx_offscreen(prev_tc);
 
     float4 prev = sss_image.Sample(smp_rtlinear, prev_tc + ssfx_history_noise(tc, 0.25f));

@@ -11,7 +11,7 @@ float3 mblur(float2 UV, float3 pos, float3 c_original) { return c_original; }
 ////////////////////////////////////////
 float4x4 m_current; // Current projection matrix
 float4x4 m_previous; // Previous projection matrix
-float2 m_blur;
+float4 m_blur; // NLC: float4 - set_c passes four floats ( engines before nlc-3.612.48 wrote all four into the buffer )
 ////////////////////////////////////////
 
 #ifdef SSFX_MBLUR_OBJECTS
@@ -38,9 +38,9 @@ float3 mblur(float2 UV, float3 pos, float3 img)
 
     // Get velocity (multiplied with motion blur intensity)
 #ifdef SSFX_MBLUR_OBJECTS
-    float2 p_velocity = s_mblur_velocity.SampleLevel(smp_nofilter, UV, 0) * m_blur;
+    float2 p_velocity = s_mblur_velocity.SampleLevel(smp_nofilter, UV, 0) * m_blur.xy;
 #else
-    float2 p_velocity = (current_tc - previous_tc) * m_blur;
+    float2 p_velocity = (current_tc - previous_tc) * m_blur.xy;
 #endif
 
     return SLB_MBlur(UV, pos, img, p_velocity, 0);

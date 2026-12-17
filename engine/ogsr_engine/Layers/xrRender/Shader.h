@@ -124,6 +124,7 @@ public:
         u32 bTreeBranch : 1 {};
         u32 bTreeTrunk : 1 {}; // NLC .215: tree trunk / bark shadow element ( Blender_tree.cpp ), left out of the rain map
         u32 isWater : 1 {}; // NLC: SSS 23 water reflection prepass ( effects_water*.s, not puddles )
+        u32 isLandscape : 1 {}; // NLC (Quark port): terrain with a depth-only pass 0 and an EQUAL colour pass 1 ( Blender_BmmD.cpp )
     };
 
 public:

@@ -98,3 +98,26 @@ public:
     CInifile* omf_override_ini = nullptr;
     CInifile* userdata_override_ini = nullptr;
 };
+
+// NLC (Quark port): load hitch log. A model ( CModelPool::Create ) or texture ( CTexture::Load ) load that takes over
+// 4 ms while the level is in play ( no loading events, precache over, no load screen ) writes one
+// "! [LOAD HITCH] ..." line. Nested loads ( the textures a model creates ) are marked, so a slow model
+// is reported once as a model. Console: r__load_hitch_log 0/1, live.
+extern int ps_r__load_hitch_log;
+
+class load_hitch_scope
+{
+public:
+    load_hitch_scope(bool is_model, const char* name); // name must outlive the scope
+    ~load_hitch_scope();
+
+    load_hitch_scope(const load_hitch_scope&) = delete;
+    load_hitch_scope& operator=(const load_hitch_scope&) = delete;
+
+private:
+    const char* m_name;
+    u64 m_start_us{};
+    bool m_is_model;
+    bool m_nested;
+    bool m_armed;
+};

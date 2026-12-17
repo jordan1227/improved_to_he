@@ -32,7 +32,9 @@ shader:dx10texture  ("s_rainsplash", tex_rainsplash)
 shader:dx10texture  ("s_watercaustics", tex_caustics)	
 
 -- NLC: SSS 23 water ( used by ssfx_water.ps when SSFX_WATER_PASS is on, skipped otherwise )
-shader:dx10texture  ("s_ssfx_water_nmap", "fx\\ssfx_water_normal")
+-- NLC ( SSS 24 ): generated height ( z ) and caustics ( w ); simulated rain rings
+shader:dx10texture  ("s_ssfx_water_height2", "$user$ssfx_water_waves_tmp")
+shader:dx10texture  ("s_ssfx_rain_sim", "$user$ssfx_rain_ripples")
 shader:dx10texture  ("s_ssfx_water_wind", "fx\\ssfx_water_wind")
 shader:dx10texture  ("s_ssfx_water_perlin", "water\\ssfx_water_perlin")
 shader:dx10texture  ("s_ssfx_water_refl", "$user$ssfx_water_a")

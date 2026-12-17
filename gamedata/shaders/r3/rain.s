@@ -20,6 +20,7 @@ function element_1(shader, t_base, t_second, t_detail)
 	
 	shader:dx10texture("s_water", "fx\\water_sbumpvolume") -- NLC .209i: the 2D ripple atlas of the terrain / water ( was water\\water_SBumpVolume )
 	shader:dx10texture("s_waterFall", "water\\water_flowing_nmap")
+	shader:dx10texture("s_ssfx_rain_sim", "$user$ssfx_rain_ripples") -- NLC ( SSS 24 ): simulated rain rings ( nlc_ripples.h )
 end
 
 function element_2(shader, t_base, t_second, t_detail)

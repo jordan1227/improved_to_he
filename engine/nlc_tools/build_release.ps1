@@ -5,7 +5,14 @@
 # dependencies from nlc_tools\fetch_deps.ps1.
 #
 # Usage:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File nlc_tools\build_release.ps1 [-Rebuild]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File nlc_tools\build_release.ps1 [-Rebuild] [-Tracy]
+#
+# -Tracy: Tracy profiling build (CONFIGURATION_GA=ReleaseTracyProfiler: TRACY_ENABLE,
+#   TRACY_ON_DEMAND, TRACY_NO_FRAME_IMAGE). Built into bin_x64_Tracy with its own
+#   _TEMP / _LIB folders (Release_Tracy), so the release exe in bin_x64 and its
+#   objects are untouched. Archived as builds\<time>_tracy_<hash>. Connect with the
+#   Tracy viewer matching 3rd_party\Src\tracy\tracy (0.14.2, protocol 83 = official
+#   viewer v0.15.0); console r_tracy_gpu_zones 1 adds per-pass GPU zones.
 #
 # Build environment notes:
 # - The projects compile with /source-charset:utf-8 and /we4566, so narrow string
@@ -21,7 +28,7 @@
 #   nlc_tools\builds\<yyyyMMdd_HHmmss>_<sha256 prefix 8>\ (git-ignored; the
 #   timestamp is the exe's write time), so every exe keeps its matching PDB.
 
-param([switch]$Rebuild)
+param([switch]$Rebuild, [switch]$Tracy)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -30,14 +37,17 @@ if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found: $vcvars" }
 
 $logDir = Join-Path $root 'nlc_tools\logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-$log = Join-Path $logDir ('build_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.log')
-$exe = Join-Path $root 'bin_x64\xrEngine.exe'
+$flavor = if ($Tracy) { '_tracy' } else { '' }
+$log = Join-Path $logDir ('build' + $flavor + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.log')
+$exe = Join-Path $root $(if ($Tracy) { 'bin_x64_Tracy\xrEngine.exe' } else { 'bin_x64\xrEngine.exe' })
+# Engine_properties.props / Engine_lib_properties.props key the Tracy folders on this property
+$tracyProp = if ($Tracy) { ' /p:CONFIGURATION_GA=ReleaseTracyProfiler' } else { '' }
 $start = Get-Date
 
 $target = if ($Rebuild) { '/t:Rebuild' } else { '/t:Build' }
 $cmd = 'set NoDefaultCurrentDirectoryInExePath=&& set CL=/execution-charset:windows-1251&& ' +
        'call "' + $vcvars + '" >nul && cd /d "' + $root + '" && ' +
-       'msbuild Engine.sln ' + $target + ' /m /nologo /v:m /p:Configuration=Release /p:Platform=x64 > "' + $log + '" 2>&1'
+       'msbuild Engine.sln ' + $target + ' /m /nologo /v:m /p:Configuration=Release /p:Platform=x64' + $tracyProp + ' > "' + $log + '" 2>&1'
 cmd.exe /d /c $cmd
 $code = $LASTEXITCODE
 
@@ -62,13 +72,13 @@ if (-not $linked) { Write-Host 'Note: xrEngine.exe was already up to date (not r
 $pdb = [System.IO.Path]::ChangeExtension($exe, '.pdb')
 $builds = Join-Path $root 'nlc_tools\builds'
 $prefix = $hash.Substring(0, 8).ToLowerInvariant()
-$archived = @(Get-ChildItem -Path $builds -Directory -Filter "*_$prefix" -ErrorAction SilentlyContinue)
+$archived = @(Get-ChildItem -Path $builds -Directory -Filter "*$($flavor)_$prefix" -ErrorAction SilentlyContinue)
 if ($archived.Count -gt 0) {
     Write-Host "Archive: already in $($archived[0].FullName)"
 } elseif (-not (Test-Path $pdb) -or (Get-Item $pdb).LastWriteTime -lt $item.LastWriteTime.AddMinutes(-5)) {
     Write-Host 'Warning: no xrEngine.pdb from this link next to the exe; build not archived.'
 } else {
-    $dest = Join-Path $builds ($item.LastWriteTime.ToString('yyyyMMdd_HHmmss') + '_' + $prefix)
+    $dest = Join-Path $builds ($item.LastWriteTime.ToString('yyyyMMdd_HHmmss') + $flavor + '_' + $prefix)
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     Copy-Item -LiteralPath $exe, $pdb -Destination $dest
     Write-Host "Archive: $dest"

@@ -30,6 +30,42 @@ const Fcolor ssfx_clear_ao{0.f, 0.f, 0.f, 1.f}; // w: occlusion 1 = none
 const Fcolor ssfx_clear_zero{0.f, 0.f, 0.f, 0.f};
 
 constexpr u32 ssfx_light_slots = 8;
+
+// NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 3.7 ): terrain height atlas. The four detail textures come in as the shader's
+// texture list ( RImplementation.ssfx_terrain_tex ), so one blender serves every level
+class CBlender_ssfx_terrain_build final : public IBlender
+{
+public:
+    LPCSTR getComment() override { return "NLC: SSS 24 terrain height atlas"; }
+
+    void Compile(CBlender_Compile& C) override
+    {
+        IBlender::Compile(C);
+
+        if (C.L_textures.size() < 4) // CRender::ssfx_terrain_record only accepts four names; guard anyway
+            return;
+
+        C.r_Pass("stub_screen_space", "ssfx_terrain_build", FALSE, FALSE, FALSE);
+        C.r_dx10Texture("s_height1", C.L_textures[0]);
+        C.r_dx10Texture("s_height2", C.L_textures[1]);
+        C.r_dx10Texture("s_height3", C.L_textures[2]);
+        C.r_dx10Texture("s_height4", C.L_textures[3]);
+        C.r_dx10Sampler("smp_base");
+        C.r_End();
+    }
+};
+CBlender_ssfx_terrain_build ssfx_terrain_blender; // stateless
+
+constexpr u32 ssfx_mips(u32 size)
+{
+    u32 n = 1;
+    while (size > 1)
+    {
+        size >>= 1;
+        ++n;
+    }
+    return n;
+}
 light* ssfx_light_slot[ssfx_light_slots]{}; // compared only, never dereferenced unless found in this frame's package
 u32 ssfx_light_uid[ssfx_light_slots]{}; // .85: light::ssfx_uid of the slot ( pointer + uid identify the light )
 Fvector ssfx_light_last_pos[ssfx_light_slots]{}; // NLC .150: world position of the slot's light last frame ( moving torches )
@@ -106,9 +142,28 @@ void CRenderTarget::ssfx_create_targets(const u32 w, const u32 h)
         rt_ssfx_water.create(r2_RT_ssfx_water, ww, wh, DXGI_FORMAT_R16G16B16A16_FLOAT);
         rt_ssfx_water_a.create(r2_RT_ssfx_water_a, ww, wh, DXGI_FORMAT_R16G16B16A16_FLOAT);
         rt_ssfx_water_b.create(r2_RT_ssfx_water_b, ww, wh, DXGI_FORMAT_R16G16B16A16_FLOAT);
-        rt_ssfx_water_waves.create(r2_RT_ssfx_water_waves, 512, 512, DXGI_FORMAT_R8G8B8A8_UNORM);
+        // NLC ( SSS 24 ): generated waves. _tmp = height ( x, y, z ) + caustics ( w ), the main one = normals with mips
+        rt_ssfx_water_waves_tmp.create(r2_RT_ssfx_water_waves_tmp, 256, 256, DXGI_FORMAT_R8G8B8A8_UNORM);
+        rt_ssfx_water_waves.create(r2_RT_ssfx_water_waves, 256, 256, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, {}, ssfx_mips(256));
 
         s_ssfx_water.create("ssfx_water_pass");
+    }
+
+    // NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 3.6 ): rain ripple simulation ( run live while it rains )
+    if (ssfx_features().rain_sim)
+    {
+        rt_ssfx_rain_ripples_prev.create(r2_RT_ssfx_rain_ripples_prev, 512, 512, DXGI_FORMAT_R16G16_FLOAT);
+        rt_ssfx_rain_ripples.create(r2_RT_ssfx_rain_ripples, 512, 512, DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1, {}, ssfx_mips(512));
+        s_ssfx_rain_sim.create("ssfx_rain_sim");
+        ssfx_rain_sim_frame = 0;
+        ssfx_rain_sim_settle = 0.f;
+    }
+
+    // NLC ( SSS 24, 3.7 ): terrain height atlas, rebuilt after a target reset ( contents lost )
+    if (ssfx_features().terrain_atlas)
+    {
+        rt_ssfx_terrain_h.create(r2_RT_ssfx_terrain_h, 2048, 2048, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, {}, ssfx_mips(2048));
+        ssfx_terrain_built_gen = 0;
     }
 
     if (ssfx_features().cloud_shadows)
@@ -194,6 +249,11 @@ void CRenderTarget::ssfx_begin_frame()
         ssfx_m_previous.mul(saved_viewproj, Device.mInvView);
         ssfx_m_current.set(Device.mProject);
         saved_viewproj.set(Device.mFullTransform);
+
+        // NLC ( SSS 24 ): previous view space -> world -> current view space ( m_prev_to_curr, ssfx_docc_plane )
+        static Fmatrix saved_inv_view{};
+        ssfx_m_prev_to_curr.mul(Device.mView, saved_inv_view);
+        saved_inv_view.set(Device.mInvView);
     }
 
     if (!ssfx_history_valid)
@@ -242,6 +302,13 @@ void CRenderTarget::ssfx_begin_frame()
             cmd_list.ClearRT(rt_ssfx_water, ssfx_clear_zero); // alpha 0: no history
             cmd_list.ClearRT(rt_ssfx_water_a, ssfx_clear_zero);
             cmd_list.ClearRT(rt_ssfx_water_waves, ssfx_clear_zero);
+            cmd_list.ClearRT(rt_ssfx_water_waves_tmp, ssfx_clear_zero);
+        }
+        if (rt_ssfx_rain_ripples)
+        {
+            cmd_list.ClearRT(rt_ssfx_rain_ripples, ssfx_clear_zero);
+            cmd_list.ClearRT(rt_ssfx_rain_ripples_prev, ssfx_clear_zero);
+            ssfx_rain_sim_frame = 0;
         }
         if (rt_ssfx_ssr_hist)
             cmd_list.ClearRT(rt_ssfx_ssr_hist, ssfx_clear_zero);
@@ -296,7 +363,8 @@ void CRenderTarget::phase_ssfx_sss(CBackend& cmd_list)
         cmd_list.ClearRT(rt_ssfx_sss, ssfx_clear_sss);  // NLC: pass skipped ( night, compare ): history is from another scene
     ssfx_sss_frame = Device.dwFrame;
 
-    const Fvector4 setup{ps_ssfx_sss_length, ps_ssfx_sss_length, 0.f, 0.f};
+    // NLC ( SSS 24 ): z = lamp SSS on every surface ( light pass only ), w = SSS 24 ray
+    const Fvector4 setup{ps_ssfx_sss_length, ps_ssfx_sss_length, 0.f, ps_ssfx_sss_v24 ? 1.f : 0.f};
 
     // Trace + temporal accumulation ( reads history rt_ssfx_sss )
     RenderScreenTriangle(cmd_list, rt_ssfx_sss_a, s_ssfx_sss->E[0], [&]() {
@@ -405,7 +473,7 @@ void CRenderTarget::phase_ssfx_sss_lights(CBackend& cmd_list, light_Package& LP)
         data[s].set(pos.x, pos.y, pos.z, fresh ? fade + 2.f : (moved ? fade + 4.f : fade));
     }
 
-    const Fvector4 setup{ps_ssfx_sss_length, ps_ssfx_sss_length, 0.f, 0.f};
+    const Fvector4 setup{ps_ssfx_sss_length, ps_ssfx_sss_length, ps_ssfx_sss_lights_all ? 1.f : 0.f, ps_ssfx_sss_v24 ? 1.f : 0.f}; // NLC ( SSS 24 )
 
     // Slots 0-3 -> rt_ssfx_sss_ext, slots 4-7 -> rt_ssfx_sss_ext2. Each pass reads its own history.
     for (u32 pass = 0; pass < 2; ++pass)
@@ -463,7 +531,7 @@ void CRenderTarget::draw_ssfx_ao(CBackend& cmd_list, const Fmatrix& m_current, c
     const float aw = static_cast<float>(rt_ssfx_ao->dwWidth), ah = static_cast<float>(rt_ssfx_ao->dwHeight);
 
     const Fvector4 params{res, 5.f * ps_ssfx_ao_intensity, ps_ssfx_ao_radius, 150.f}; // res, intensity, radius, distance
-    const Fvector4 params2{1.f, ps_ssfx_ao_flora, 0.f, ps_ssfx_ao_radius_fix ? 1.f : 0.f}; // HUD int, flora int, max occlusion, radius fix
+    const Fvector4 params2{1.f, ps_ssfx_ao_flora, 0.f, static_cast<float>(std::clamp(ps_ssfx_ao_radius_fix, 0, 2))}; // HUD int, flora int, max occlusion, radius fix ( 2 = SSS 24 term )
 
     RenderScreenTriangle(cmd_list, rt_ssfx_ao_a, s_ssfx_ao->E[0], [&]() {
         cmd_list.set_c("m_current", m_current);
@@ -473,6 +541,9 @@ void CRenderTarget::draw_ssfx_ao(CBackend& cmd_list, const Fmatrix& m_current, c
         // NLC .210: x = the world copy of this frame exists ( samples see through the weapon, normals before the rain pass )
         // y = NLC B2.4: scope view ( motion from the camera matrices )
         cmd_list.set_c("ssfx_ao_params3", !scope && rt_ssfx_pos_world && ssfx_pos_world_frame == Device.dwFrame ? 1.f : 0.f, camera_motion ? 1.f : 0.f, scope ? 1.f : 0.f, 0.f);
+        // NLC ( SSS 24 ): the scope view has its own camera, m_prev_to_curr is the main view's: no plane test there
+        if (scope)
+            cmd_list.set_c("ssfx_timedelta", Device.fTimeDelta, static_cast<float>(Device.dwFrame), 0.f, ssfx_rain_sim_running() ? 1.f : 0.f);
     });
 
     // Unblurred, accumulated AO is the history
@@ -947,12 +1018,11 @@ void CRenderTarget::phase_ssfx_water(CBackend& cmd_list)
     RenderScreenTriangle(cmd_list, rt_ssfx_water_b, s_ssfx_water->E[1], [&]() { cmd_list.set_c("blur_setup", step / ww, 0.f, blur, 0.f); });
     RenderScreenTriangle(cmd_list, rt_ssfx_water_a, s_ssfx_water->E[2], [&]() { cmd_list.set_c("blur_setup", 0.f, step / wh, blur, 0.f); });
 
-    // Animated wave height for the parallax waves
-    if (ssfx_features().water_parallax > 0)
-    {
-        const float wind = g_pGamePersistent->Environment().CurrentEnv->wind_velocity;
-        RenderScreenTriangle(cmd_list, rt_ssfx_water_waves, s_ssfx_water->E[3], [&]() { cmd_list.set_c("ssfx_waves_setup", Device.fTimeGlobal, wind, 0.f, 0.f); });
-    }
+    // NLC ( SSS 24 ): generated waves ( height, caustics ), then their normals with mips. The water reads them for its
+    // normals, caustics and ( with parallax ) height, so they run whenever water is drawn
+    RenderScreenTriangle(cmd_list, rt_ssfx_water_waves_tmp, s_ssfx_water->E[3]);
+    RenderScreenTriangle(cmd_list, rt_ssfx_water_waves, s_ssfx_water->E[4]);
+    HW.get_context(cmd_list.context_id)->GenerateMips(rt_ssfx_water_waves->pTexture->get_SRView());
 
     // Reduced-size pass: restore the full render-size viewport for the forward pass
     cmd_list.SetViewport({0.f, 0.f, static_cast<float>(GetRenderWidth()), static_cast<float>(GetRenderHeight()), 0.f, 1.f});
@@ -1299,4 +1369,103 @@ void CRenderTarget::phase_ssfx_rain(CBackend& cmd_list)
     });
 
     ssfx_volumetric_restore_viewport(cmd_list);
+}
+
+// NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 3.6 / 3.7 ): before the G-buffer, so the terrain, puddles and water of this
+// frame read this frame's results. Terrain height atlas once per level ( the four detail heights in one texture );
+// rain ripple simulation while it rains and a few seconds after ( drops die out, the buffer settles flat ).
+void CRenderTarget::phase_ssfx_pre_gbuffer(CBackend& cmd_list)
+{
+    bool drawn = false;
+
+    if (rt_ssfx_terrain_h && RImplementation.ssfx_terrain_gen != ssfx_terrain_built_gen && !RImplementation.ssfx_terrain_conflict &&
+        RImplementation.ssfx_terrain_tex[0].size())
+    {
+        PIX_EVENT_CTX(cmd_list, ssfx_terrain_build);
+
+        const auto& t = RImplementation.ssfx_terrain_tex;
+        string1024 list;
+        xr_sprintf(list, "%s,%s,%s,%s", t[0].c_str(), t[1].c_str(), t[2].c_str(), t[3].c_str());
+
+        // kept as a member: CBackend caches raw pointers to the bound pass state until the next set_Element
+        s_ssfx_terrain_build.create(&ssfx_terrain_blender, "ssfx_terrain_build", list);
+        if (s_ssfx_terrain_build->E[0] && !s_ssfx_terrain_build->E[0]->passes.empty())
+        {
+            RenderScreenTriangle(cmd_list, rt_ssfx_terrain_h, s_ssfx_terrain_build->E[0]);
+            HW.get_context(cmd_list.context_id)->GenerateMips(rt_ssfx_terrain_h->pTexture->get_SRView());
+        }
+
+        ssfx_terrain_built_gen = RImplementation.ssfx_terrain_gen;
+        drawn = true;
+        Msg("* [SSFX] terrain height atlas built: %s", list);
+    }
+
+    if (rt_ssfx_rain_ripples && ps_ssfx_rain_ripples_sim && !ps_ssfx_compare && g_pGamePersistent && g_pGamePersistent->Environment().CurrentEnv)
+    {
+        if (g_pGamePersistent->Environment().CurrentEnv->rain_density > EPS_L)
+            ssfx_rain_sim_settle = 4.f; // s after the rain
+        else
+            ssfx_rain_sim_settle -= Device.fTimeDelta;
+
+        if (ssfx_rain_sim_settle > 0.f)
+        {
+            PIX_EVENT_CTX(cmd_list, ssfx_rain_sim);
+
+            if (ssfx_rain_sim_frame + 1 != Device.dwFrame) // ( re )started: from a flat buffer
+            {
+                cmd_list.ClearRT(rt_ssfx_rain_ripples, ssfx_clear_zero);
+                cmd_list.ClearRT(rt_ssfx_rain_ripples_prev, ssfx_clear_zero);
+            }
+
+            // Two simulation steps ( ping-pong ), then the normal map with mips
+            RenderScreenTriangle(cmd_list, rt_ssfx_rain_ripples, s_ssfx_rain_sim->E[0]);
+            RenderScreenTriangle(cmd_list, rt_ssfx_rain_ripples_prev, s_ssfx_rain_sim->E[1]);
+            RenderScreenTriangle(cmd_list, rt_ssfx_rain_ripples, s_ssfx_rain_sim->E[2]);
+            HW.get_context(cmd_list.context_id)->GenerateMips(rt_ssfx_rain_ripples->pTexture->get_SRView());
+
+            ssfx_rain_sim_frame = Device.dwFrame;
+            drawn = true;
+        }
+    }
+
+    if (drawn) // the passes above set small viewports
+        cmd_list.SetViewport({0.f, 0.f, static_cast<float>(GetRenderWidth()), static_cast<float>(GetRenderHeight()), 0.f, 1.f});
+}
+
+bool CRenderTarget::ssfx_terrain_atlas_valid() const
+{
+    return rt_ssfx_terrain_h && ssfx_terrain_built_gen != 0 && ssfx_terrain_built_gen == RImplementation.ssfx_terrain_gen && !RImplementation.ssfx_terrain_conflict;
+}
+
+// Blender_BmmD::Compile ( under the resource lock ): one terrain texture set per level, else no atlas
+void CRender::ssfx_terrain_record(LPCSTR r, LPCSTR g, LPCSTR b, LPCSTR a)
+{
+    const LPCSTR n[4]{r, g, b, a};
+
+    for (const LPCSTR name : n)
+        if (!name || !name[0]) // a set without four detail textures: no atlas on this level
+        {
+            if (!ssfx_terrain_conflict)
+                Msg("~ [SSFX] terrain height atlas off on this level: terrain shader without four detail textures");
+            ssfx_terrain_conflict = true;
+            return;
+        }
+
+    if (!ssfx_terrain_tex[0].size())
+    {
+        for (u32 i = 0; i < 4; ++i)
+            ssfx_terrain_tex[i] = n[i];
+        ++ssfx_terrain_gen;
+        return;
+    }
+
+    for (u32 i = 0; i < 4; ++i)
+        if (xr_strcmp(ssfx_terrain_tex[i].c_str(), n[i]) != 0)
+        {
+            if (!ssfx_terrain_conflict)
+                Msg("~ [SSFX] terrain height atlas off on this level: two terrain texture sets ( %s / %s ), heights read per layer",
+                    ssfx_terrain_tex[i].c_str(), n[i]);
+            ssfx_terrain_conflict = true;
+            return;
+        }
 }

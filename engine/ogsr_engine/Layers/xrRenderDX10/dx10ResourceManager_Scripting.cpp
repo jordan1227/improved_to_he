@@ -688,7 +688,15 @@ Shader* CResourceManager::_lua_Create(LPCSTR d_shader, LPCSTR s_textures)
             }
 
             // Compile element	(LOD1)
-            if (object(s_shader, "normal", LUA_TFUNCTION))
+            // NLC ( SSS 24 far-grass LOD ): a blender with "normal_lod" ( details_blend.s ) gets it here; CDetailManager draws
+            // details beyond r__detail_lod_distance with E[1]
+            if (object(s_shader, "normal_lod", LUA_TFUNCTION))
+            {
+                C.iElement = 1;
+                C.bDetail = dxRenderDeviceRender::Instance().Resources->m_textures_description.GetDetailTexture(C.L_textures[0], C.detail_texture);
+                S.E[1] = C._lua_Compile(s_shader, "normal_lod");
+            }
+            else if (object(s_shader, "normal", LUA_TFUNCTION))
             {
                 C.iElement = 1;
                 C.bDetail = dxRenderDeviceRender::Instance().Resources->m_textures_description.GetDetailTexture(C.L_textures[0], C.detail_texture);

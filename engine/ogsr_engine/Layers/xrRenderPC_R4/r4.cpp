@@ -150,6 +150,7 @@ void CRender::destroy()
 
     HWOCC.occq_destroy();
     UIModels.destroy();
+    light_smap_cache::shutdown(); // NLC (Quark port): static-lamp shadow cache
     xr_delete(Models);
     xr_delete(Target);
     PSLibrary.OnDestroy();
@@ -167,6 +168,8 @@ void CRender::reset_begin()
     r_rain.sync();
 
     light_pool.wait_for_tasks();
+
+    light_smap_cache::shutdown(); // NLC (Quark port): static-lamp shadow cache, the page is created again on first use
 
     // Update incremental shadowmap-visibility solver
     // BUG-ID: 10646

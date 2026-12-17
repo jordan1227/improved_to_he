@@ -6,6 +6,34 @@
 #define CBUF_ASSERT __noop
 #endif
 
+// NLC ( xray-monolith PR #736 / Quark 1.5.0, docs/SSS24_UPGRADE_DESIGN.md 9.11 ): write no more than the shader declared.
+// HLSL packs the next small constant into the rest of a 16-byte register, so a float4 written into a float / float2 /
+// float3 constant overwrote its neighbour ( CBUF_ASSERT is __noop in release ).
+IC u32 nlc_cbuf_cls_bytes(const u16 cls, const u32 type_bytes)
+{
+    switch (cls)
+    {
+    case RC_1x1: return std::min(type_bytes, 4u);
+    case RC_1x2: return std::min(type_bytes, 8u);
+    case RC_1x3: return std::min(type_bytes, 12u);
+    default: return type_bytes;
+    }
+}
+
+// NLC: release builds skip CBUF_ASSERT; a write past the buffer is dropped and logged once instead of corrupting memory
+IC bool nlc_cbuf_fits(const R_constant* C, const u32 end, const u32 buffer_size)
+{
+    if (end <= buffer_size)
+        return true;
+    static bool logged{};
+    if (!logged)
+    {
+        logged = true;
+        Msg("! [cbuffer] write of '%s' ends at %u, buffer is %u bytes: dropped ( further cases not logged )", C->name.c_str(), end, buffer_size);
+    }
+    return false;
+}
+
 template <class T>
 IC T* dx10ConstantBuffer::Access(const u32 offset)
 {
@@ -64,12 +92,15 @@ IC void dx10ConstantBuffer::set(R_constant* C, R_constant_load& L, const T& A)
         else if constexpr (std::is_same_v<T, Fvector4>)
             CBUF_ASSERT(RC_1x4 == L.cls || RC_1x3 == L.cls || RC_1x2 == L.cls);
 
-        CBUF_ASSERT(static_cast<u32>(L.index + sizeof(T)) <= m_uiBufferSize);
+        const u32 bytes = nlc_cbuf_cls_bytes(L.cls, sizeof(T));
+        CBUF_ASSERT(static_cast<u32>(L.index + bytes) <= m_uiBufferSize);
+        if (!nlc_cbuf_fits(C, static_cast<u32>(L.index) + bytes, m_uiBufferSize))
+            return;
 
-        T* it = Access<T>(L.index);
-        if (m_bChanged || memcmp(it, &A, sizeof(T)))
+        BYTE* it = Access<BYTE>(L.index);
+        if (m_bChanged || memcmp(it, &A, bytes))
         {
-            *it = A;
+            CopyMemory(it, &A, bytes);
             m_bChanged = true;
         }
     }
@@ -119,12 +150,15 @@ IC void dx10ConstantBuffer::seta(R_constant* C, R_constant_load& L, const u32 e,
             CBUF_ASSERT(RC_1x4 == L.cls || RC_1x3 == L.cls || RC_1x2 == L.cls);
 
         const u32 base = L.index + sizeof(Fvector4) * e; //Буфер выровнен по 16 байт, потому здесь смещение на sizeof(Fvector4)
-        CBUF_ASSERT((base + sizeof(T)) <= m_uiBufferSize);
+        const u32 bytes = nlc_cbuf_cls_bytes(L.cls, sizeof(T));
+        CBUF_ASSERT((base + bytes) <= m_uiBufferSize);
+        if (!nlc_cbuf_fits(C, base + bytes, m_uiBufferSize))
+            return;
 
-        T* it = Access<T>(base);
-        if (m_bChanged || memcmp(it, &A, sizeof(T)))
+        BYTE* it = Access<BYTE>(base);
+        if (m_bChanged || memcmp(it, &A, bytes))
         {
-            *it = A;
+            CopyMemory(it, &A, bytes);
             m_bChanged = true;
         }
     }

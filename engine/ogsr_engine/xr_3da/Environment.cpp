@@ -635,6 +635,8 @@ void CEnvironment::nlc_clouds_update()
         nlc_wind_acc[1] += std::sin(wd) * fdt;
         nlc_wind_acc[2] += std::cos(wd) * wv * fdt;
         nlc_wind_acc[3] += std::sin(wd) * wv * fdt;
+        nlc_wind_scroll_acc = std::fmod(nlc_wind_scroll_acc + wv * fdt, 65536.0); // NLC ( SSS 24 ): along the wind, any direction
+        nlc_wind_scroll = float(nlc_wind_scroll_acc);
         // wrapped at 2^16 s: the shaders scale it by <= 4 x 0.032 / m, a jump once in ~18 h of play
         for (double& a : nlc_wind_acc)
             a = std::fmod(a, 65536.0);

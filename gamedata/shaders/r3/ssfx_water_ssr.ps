@@ -14,9 +14,13 @@
 #include "settings_screenspace_SSFX_WATER.h"
 #include "ssfx_temporal.h"
 #include "ssfx_scene_prev.h" // NLC .209: hits read last frame's finished scene ( haze, particles, beams )
-#ifdef SSFX_FOG
-#include "ssfx_fog_atmo.h" // NLC .205b: fade by the gated fog ( docs/FOG_DESIGN.md 14, finding 7 )
-#endif
+// NLC .205b: fade by the gated fog ( docs/FOG_DESIGN.md 14, finding 7 ). SSS24 9.17: always included for the drawn sky
+// + clouds ( s_fog_bg ): the sky cube has no clouds, so under an overcast the water mirrored a sky brighter than the one
+// on screen. The pass already binds the sky cubes as sky_s0 / sky_s1
+#define SSFX_FOG_SKY0 sky_s0
+#define SSFX_FOG_SKY1 sky_s1
+#define SSFX_FOG_BG
+#include "ssfx_fog_atmo.h"
 
 struct vf
 {
@@ -163,7 +167,8 @@ float4 main(vf I) : SV_Target
     if (edgeFade > 0.0f)
         ssr_hit_uv = ssfx_water_trace(Pv, wreflect, blue_noise, HitDepth, PosTc);
 
-    float3 refl_skybox = SSFX_calc_sky(vreflect) * G_SSFX_WATER_SKY_REFLECTION * !ssfx_is_underground.x;
+    // SSS24 9.17: the sky as drawn this frame, with its clouds ( was SSFX_calc_sky: the cloudless cube x sky colour x 3 )
+    float3 refl_skybox = ssfx_fog_bg_colour(vreflect) * G_SSFX_WATER_SKY_REFLECTION * !ssfx_is_underground.x;
     float3 reflection = refl_skybox;
     float object_motion = 0;
 

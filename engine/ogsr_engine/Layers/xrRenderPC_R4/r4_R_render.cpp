@@ -355,6 +355,9 @@ void CRender::Render()
       // Before every pass that bends grass or bushes: the shadow passes on deferred contexts run after this one (render_PLAN_bend_map.md 2.3)
     Target->phase_benders_map(cmd_list);
 
+    // NLC ( SSS 24 ): terrain height atlas ( once per level ) and rain ripple simulation, read by this frame's G-buffer
+    Target->phase_ssfx_pre_gbuffer(cmd_list);
+
     Target->phase_scene_prepare();
 
     {
@@ -366,6 +369,10 @@ void CRender::Render()
         r_main.calculate_dynamic();
 
         Target->phase_scene_begin(cmd_list);
+        dsgraph.r_dsgraph_render_landscape(0); // NLC (Quark port): terrain depth first ( empty without the Z-prepass )
+        // NLC: terrain colour right after its depth, ZFUNC EQUAL: one shade per terrain pixel. Drawn after the grass it cost
+        // 0.2-1.15 ms ( 2026-12-17 A/B, docs/QUARK_PERF_PORT_DESIGN.md 5.2 ); here it sits where terrain was drawn before the pre-pass
+        dsgraph.r_dsgraph_render_landscape(1);
         dsgraph.r_dsgraph_render_graph_static(0);
 
         r_main.wait_dynamic();

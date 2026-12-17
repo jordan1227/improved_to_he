@@ -397,6 +397,19 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
     if (!pmask[sh->flags.iPriority / 2])
         return;
 
+    // NLC (Quark port): static-lamp shadow cache. Trees sway ( wind ) in the vertex shader: kept out of the cached part and drawn every frame.
+    // Any other static whose shadow shader animates ( tree flags on a non-tree visual ) makes the face uncacheable
+    if (smap_record)
+    {
+        if (pVisual->base_crc || pVisual->Type == MT_TREE_ST || pVisual->Type == MT_TREE_PM)
+        {
+            smap_record->trees->push_back(pVisual);
+            return;
+        }
+        if (sh->flags.bTreeBranch || sh->flags.bTreeTrunk || pVisual->Type == MT_SKELETON_GEOMDEF_ST || pVisual->Type == MT_SKELETON_GEOMDEF_PM)
+            smap_record->volatile_content = true;
+    }
+
     // NLC: SSS 23 water reflection prepass ( the surface itself still renders in the normal graph )
     if (sh->flags.isWater && phase == CRender::PHASE_NORMAL)
         waterNodes.push_back(pVisual);
@@ -427,6 +440,13 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
         val_feedback->feedback_callback(pVisual);
 
     counter_S++;
+
+    // NLC (Quark port): main-view terrain goes to its own list, drawn depth-only before the scene and in colour after grass
+    if (sh->flags.isLandscape && main_pass && phase == CRender::PHASE_NORMAL && !pVisual->base_crc && sh->passes.size() == 2)
+    {
+        landscapeNodes.push_back({SSA, pVisual, sh});
+        return;
+    }
 
     {
         //ZoneScopedN("mapNormalPasses");
@@ -725,7 +745,11 @@ void R_dsgraph_structure::build_subspace(const IRender_Sector::sector_id_t& star
         PortalTraverser.traverse(root_sector, frustum, camera_position, xform, 0);
     }
 
-    if (true)
+    if (smap_skip_static)
+    {
+        // NLC (Quark port): static-lamp shadow cache, the face's static casters come from its cache slot ( r2_R_lights.cpp )
+    }
+    else if (true)
     {
         for (const auto& sector : sector_portals_structure.Sectors)
         {
@@ -847,6 +871,7 @@ void R_dsgraph_structure::reset()
     lods_prepared = false;
     lstRenderables.clear();
     waterNodes.clear();
+    landscapeNodes.clear();
 
     for (int i = 0; i < SHADER_PASSES_MAX; ++i)
     {
@@ -877,6 +902,8 @@ void R_dsgraph_structure::reset()
     cmd_list.Invalidate();
 
     main_pass = false;
+    smap_record = nullptr; // NLC (Quark port): static-lamp shadow cache
+    smap_skip_static = false;
     max_render_distance = -1.f;
     nlc_fov_k = 0.f;
     nlc_ssa_k = 1.f;

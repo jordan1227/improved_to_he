@@ -5,6 +5,51 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.51 (2026-12-17)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0E21EF44B9AA9DD156F1B03CAC6948BD70BDD6DB5F655155108BEE619FA0E2DA` (archived with its PDB in `nlc_tools/builds/20261217_220046_0e21ef44`).
+- **Status:** runtime pending. Release build for testers after the Quark A/B (`docs/QUARK_PERF_PORT_DESIGN.md` 5.4-5.5).
+- **Terrain pre-pass and grass tile occlusion off by default.** In the A/B both cost 0.3-0.45 ms per frame instead of saving time, also with maximum grass. The switches stay (`r2_terrain_z_prepass`, needs a game restart; `r__detail_occlusion`, live).
+
+## nlc-3.612.50 (2026-12-17)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `F62DB3F0EE1DDC568387FB4E9077568D32C7A6147D7C827A8F0B882D73F20B95` (archived with its PDB in `nlc_tools/builds/20261217_141442_f62db3f0`); Tracy build `734E7233FA8661BB9DFD7A5BFC5DD334E9786F437F07CE443ED18BBB46085303` (`nlc_tools/builds/20261217_142303_tracy_734e7233`).
+- **Status:** experimental, runtime pending. Follow-up to the 3.612.49 A/B (`docs/QUARK_PERF_PORT_DESIGN.md` 5.2-5.3).
+- **Terrain colour pass moved before the grass.** With the terrain depth pre-pass on, the terrain colour pass now draws right after the terrain depth pass, before the other static geometry and the grass (where terrain was drawn before the pre-pass). Drawn after the grass it cost 0.2-1.15 ms per frame depending on the view (`r4_R_render.cpp`).
+
+## nlc-3.612.49 (2026-12-16)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `12E142BD87190FFFB08463FB2DD240255919494C2F17380566114689F755E484` (archived with its PDB in `nlc_tools/builds/20261216_195556_12e142bd`); Tracy build `E9511E3FA4FFAEE63BB7CA300A71D02419CEC19600977D8E58574AA586D6D637` (`nlc_tools/builds/20261216_200000_tracy_e9511e3f`).
+- **Status:** experimental, runtime pending. Quark performance batch 1 (`docs/QUARK_PERF_PORT_DESIGN.md` 5.1); every item has its own switch for A/B.
+- Terrain Z-prepass (`r2_terrain_z_prepass`, default 1, applies at level load / `vid_restart`): HQ terrain gets a depth-only pass with its own vertex shader before the scene and its colour pass (ZFUNC EQUAL) after grass, so the terrain pixel shader runs only on visible terrain. Fixes an upstream double colour pass of parallax terrain (the terrain pixel shader ran twice per pixel, also with the prepass off).
+- Grass tile occlusion predication (`r__detail_occlusion`, default 1, live): 16 m grass tiles behind terrain / buildings are skipped by the GPU through occlusion predicates (no CPU wait); Tracy plots `grass tiles*`.
+- Grass backlog over two cache rows (load, teleport) decompressed on all cores (`r__detail_mt_decompress`, default 1).
+- Light occlusion queries are given back without spinning on the GPU when a light dies or the renderer resets.
+- Static-lamp shadow cache (`r__light_shadow_cache`, default 0, live; 32 MB page while on): static casters of still lamp faces drawn once into a cache cell, copied each frame, dynamic casters and trees on top; Tracy plots `smap cache*`. Lamp shadow visibility tests now count static casters only (dynamic casters drawn right after, same shadow map).
+- Play-time load timing: `! [LOAD HITCH] model|texture <name> <ms>` for single loads over 4 ms during play (`r__load_hitch_log`, default 1); Tracy zones on model create (file read / build) and texture load.
+
+## nlc-3.612.48 (2026-12-16)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `CC88EF28C2DB6E6D895FA2C532A2AB8476B83E4EFE53BB6CBC84D6E9560D7096` (archived with its PDB in `nlc_tools/builds/20261216_155145_cc88ef28`).
+- **Status:** experimental, runtime pending. SSS 24 pass 2 (`docs/SSS24_UPGRADE_DESIGN.md` 9.12-9.14).
+- Constant buffers: a constant is written with its declared size (`float` / `float2` / `float3` no longer overwrite the next packed constant, from xray-monolith PR #736); writes past the buffer are dropped and logged once in release.
+- Sun cascade delay: the skip decision runs before the fit, each cascade tests its own limits (before, the near cascade forced every cascade every frame), a skipped cascade hands its stored exit rays on, a chained cascade is redrawn with a redrawn nearer one when the view moved (no lit seam); skip ratio logged while a delay is set.
+- Grass thinning by view angle (`r__detail_lod_layers`, 0 = off, from Quark 1.5.2-1.5.3): beyond 15 m only the share of blades needed for that many layers along the view ray is kept, chosen by a fixed per-blade rank; dropped blades fade out; small far blades fade before the discard cut.
+- Required game data: `ssfx_sss.h` / `ssfx_sss.ps` / `ssfx_sss_lights.ps` (rays on the 24-bit depth), `mblur.h`, `screenspace_dof.h`, presets and the Shaders menu row (lamp shadows on all surfaces off).
+
+## nlc-3.612.47 (2026-12-16)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `6E54D7E2E29BC1EC83D0D4E1E9D2AD1B7942E553A6F13349DA84F16E2D81EFC5` (archived with its PDB in `nlc_tools/builds/20261216_135109_6e54d7e2`).
+- **Status:** experimental, runtime pending. Screen Space Shaders 24 update (`docs/SSS24_UPGRADE_DESIGN.md` 8-9).
+- SSFX: rain ripple GPU simulation and terrain height atlas before the G-buffer (`phase_ssfx_pre_gbuffer`); SSS 24 water waves (height + caustics, normals with mips); colour targets with mips get `GENERATE_MIPS`; new shader constants `ssfx_timedelta`, `m_prev_to_curr`, `ssfx_terrain_atlas`, `nlc_wind_scroll`.
+- New switches: `ssfx_ao_radius_fix` 0-2 (2 = SSS 24 AO term, default), `ssfx_sss_v24`, `ssfx_sss_lights_all` (Shaders menu row), `ssfx_docc_v24`, `ssfx_rain_ripples_sim`, `ssfx_cascades_delay` (per-cascade sun shadow refresh, 1,1,1 = off), `r__detail_lod_distance` (far-grass LOD vertex shader, 0 = off; Lua `normal_lod` element), `r__trees_branches_cull_none` (two-sided branches, restart).
+- Required game data: the SSS 24 shader set in `gamedata/shaders/r3` (new `ssfx_rain_sim.s`, `ssfx_rain_ripples*.ps`, `ssfx_terrain_build.ps`, `ssfx_water_waves_build.ps`, `ssfx_timedelta.h`, `common_brdf.h`, `sload.h`, `deffer_grass_lod.vs`, `shadow_direct_terrain.vs` and the edited water / terrain / SSS / AO files), three `ssfx_water_*` textures, the Shaders menu row and presets.
+
 ## nlc-3.612.46 (2026-12-15)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

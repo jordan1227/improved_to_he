@@ -71,9 +71,13 @@ light::~light()
         }
     }
 
+    // NLC (Quark port): give back the shadow cache slot ( r2_R_lights.cpp )
+    light_smap_cache::forget(this);
+
     if (vis.pending)
     {
-        RImplementation.occq_free(vis.query_id, true);
+        // NLC (Quark port): the result is not used, so give the query back without spinning until the GPU has it
+        RImplementation.occq_free(vis.query_id);
     }
 
     FlareRayPick.Discard();

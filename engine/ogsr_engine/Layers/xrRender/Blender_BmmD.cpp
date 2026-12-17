@@ -111,6 +111,41 @@ nlc_terrain_wet_pair nlc_terrain_soft_get(LPCSTR r, LPCSTR g, LPCSTR b, LPCSTR a
 }
 } // namespace
 
+// NLC (Quark / xray-monolith port, docs/QUARK_PERF_PORT_DESIGN.md item 1): terrain Z-prepass. The HQ terrain element gets a depth-only pass
+// ( pass 0: the colour pass' own vertex shader, null pixel shader, no colour writes ) and its colour pass ( pass 1 ) tests ZFUNC EQUAL with
+// no depth writes. The main view draws pass 0 and then pass 1 before the rest of the scene ( R_dsgraph_structure::landscapeNodes ), so the heavy
+// terrain pixel shader runs only where terrain is still visible. Any other view draws both passes in the static graph, pass 0 first.
+// Read at shader compile ( level load, vid_restart ). Not with tessellation ( its depth comes from the HS / DS ) or a skinning variant.
+static bool nlc_terrain_zprepass_begin(CBlender_Compile& C)
+{
+    if (!ps_r2_terrain_z_prepass)
+        return false;
+    if (RImplementation.o.dx11_enable_tessellation && C.TessMethod != 0)
+        return false;
+    if (Render->shader_option_skinning() >= 0) // _CreateVS would add a suffix to the name taken from the colour pass
+        return false;
+
+    // EQUAL needs the same depth bits in both passes: same VS, same constants, and the terrain PS has no discard / SV_Depth
+    C.RS.SetRS(D3DRS_ZFUNC, D3DCMP_EQUAL);
+    C.RS.SetRS(D3DRS_ZWRITEENABLE, FALSE);
+    return true;
+}
+
+// After the colour pass' r_End: add the depth-only pass and move it in front
+static void nlc_terrain_zprepass_end(CBlender_Compile& C)
+{
+    R_ASSERT(C.SH->passes.size() == 1);
+    const shared_str vs = C.SH->passes[0]->vs->cName;
+    C.r_Pass(vs.c_str(), "null", "null", false, TRUE, TRUE, FALSE);
+    // PassSET_ZB turns depth writes off for every pass after the first ( Pass() != 0 ): this one must write depth, LESSEQUAL as usual
+    C.RS.SetRS(D3DRS_ZWRITEENABLE, TRUE);
+    C.RS.SetRS(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+    C.r_ColorWriteEnable(false, false, false, false);
+    C.r_End();
+    std::swap(C.SH->passes[0], C.SH->passes[1]);
+    C.SH->flags.isLandscape = TRUE;
+}
+
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
@@ -205,7 +240,9 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
         string256 mask;
         strconcat(sizeof(mask), mask, C.L_textures[0].c_str(), "_mask");
 
-        uber_deffer(C, true, "terrain", "terrain_high", false, oT2_Name[0] ? oT2_Name : 0);
+        // NLC (Quark port review): DO_NOT_FINISH = true. Without it uber_deffer ended a first colour pass itself and the r_End below added a second
+        // one, so the terrain PS ran twice per pixel ( upstream OGSR bug, as old as this blender ); CompileOLD already passes true
+        uber_deffer(C, true, "terrain", "terrain_high", false, oT2_Name[0] ? oT2_Name : 0, true);
 
         C.r_dx10Texture("s_mask", mask);
         C.r_dx10Texture("s_dt_r", oR_Name);
@@ -225,13 +262,26 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
             C.r_Constant("ssfx_terrain_soft", wet.soft);
             C.r_Constant("ssfx_terrain_puddle", wet.puddles);
         }
+        // NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 3.6 / 3.7 ): the height atlas built from these four detail textures
+        // ( phase_ssfx_pre_gbuffer ) and the simulated rain rings
+        C.r_dx10Texture("s_terrain_h", r2_RT_ssfx_terrain_h);
+        C.r_dx10Texture("s_ssfx_rain_sim", r2_RT_ssfx_rain_ripples);
+        {
+            std::scoped_lock lock(nlc_terrain_soft_lock);
+            RImplementation.ssfx_terrain_record(oR_Name, oG_Name, oB_Name, oA_Name);
+        }
 
         C.r_dx10Sampler("smp_base");
         C.r_dx10Sampler("smp_linear");
 
         C.r_Stencil(TRUE, D3DCMP_ALWAYS, 0xff, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
         C.r_StencilRef(0x01);
-        C.r_End();
+        {
+            const bool z_prepass = nlc_terrain_zprepass_begin(C);
+            C.r_End();
+            if (z_prepass)
+                nlc_terrain_zprepass_end(C);
+        }
         break;
     case SE_R2_NORMAL_LQ: // deffer
         uber_deffer(C, false, "base", "impl", false, oT2_Name[0] ? oT2_Name : nullptr, true);
@@ -298,7 +348,12 @@ void CBlender_BmmD::CompileOLD(CBlender_Compile& C)
         C.r_Stencil(TRUE, D3DCMP_ALWAYS, 0xff, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
         C.r_StencilRef(0x01);
 
-        C.r_End();
+        {
+            const bool z_prepass = nlc_terrain_zprepass_begin(C);
+            C.r_End();
+            if (z_prepass)
+                nlc_terrain_zprepass_end(C);
+        }
         break;
     case SE_R2_NORMAL_LQ: // deffer
         uber_deffer(C, false, "base", "impl", false, oT2_Name[0] ? oT2_Name : nullptr, true);

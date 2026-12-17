@@ -5,6 +5,9 @@
 #include "stdafx.h"
 #include "DetailManager.h"
 
+// NLC (Quark port): grass tile occlusion predication ( console r__detail_occlusion ), 1 = on, live
+int ps_r__detail_occlusion{0}; // NLC: off by default, cost ~0.3 ms with max grass ( docs/QUARK_PERF_PORT_DESIGN.md 5.4 )
+
 //--------------------------------------------------- Decompression
 constexpr int magic4x4[4][4] = {{0, 14, 3, 13}, {11, 5, 8, 6}, {12, 2, 15, 1}, {7, 9, 4, 10}};
 
@@ -67,6 +70,8 @@ CDetailManager::CDetailManager()
 
 CDetailManager::~CDetailManager()
 {
+    release_grass_tiles(); // NLC (Quark port)
+
     if (dtFS)
     {
         FS.r_close(dtFS);
@@ -230,11 +235,36 @@ void CDetailManager::Unload()
     for (auto& vec : m_visibles)
         vec.clear();
 
+    release_grass_tiles(); // NLC (Quark port): predicates, box geometry and shader die with the level / device reset
+
     FS.r_close(dtFS);
     dtFS = nullptr;
 }
 
 extern ECORE_API float r_ssaDISCARD;
+
+// NLC ( grass thinning, from Quark 1.5.2 / 1.5.3, docs/SSS24_UPGRADE_DESIGN.md 9.12 ): beyond 15 m a slot is seen through
+// about cover x 0.3 / sin( view-to-ground angle ) blade layers ( many at grazing angles, few looking down ). Above
+// r__detail_lod_layers only that share of the blades is kept, chosen by a fixed per-blade rank ( no flicker ); dropped
+// blades fade out. Ramped in over 15-25 m. Small far blades also fade by rank before the r_ssaDISCARD cut instead of
+// stopping at it. 0 = off ( as before ).
+static float nlc_detail_lod_keep(const Fvector& eye, const Fvector& P, const float dist_sqr, const float cover, const Fvector& ground)
+{
+    constexpr float start = 15.f, full = 25.f;
+    if (ps_r__detail_lod_layers <= 0.f || dist_sqr <= _sqr(start) || cover <= 0.f)
+        return 1.f;
+
+    const float dist = _sqrt(dist_sqr);
+    Fvector v;
+    v.sub(P, eye).div(dist);
+    const float layers = cover * 0.3f / std::max(_abs(v.dotproduct(ground)), 0.01f);
+    if (layers <= ps_r__detail_lod_layers)
+        return 1.f;
+
+    const float t = std::clamp((dist - start) / (full - start), 0.f, 1.f);
+    const float ramp = t * t * (3.f - 2.f * t);
+    return 1.f + (ps_r__detail_lod_layers / layers - 1.f) * ramp;
+}
 extern BOOL ps_no_scale_on_fade;
 
 static float go_to_target(float& current, const float target)
@@ -258,6 +288,11 @@ void CDetailManager::UpdateVisibleM()
     // Clean up
     for (auto& vec : m_visibles)
         vec.clear();
+
+    // NLC (Quark port): grass tiles of this frame, rebuilt with the lists ( off: none, the main pass draws as before )
+    const bool tiles_on = ps_r__detail_occlusion != 0;
+    m_tiles.clear();
+    m_tile_map.clear();
 
     const Fvector& EYE = Device.vCameraPositionSaved;
 
@@ -336,6 +371,10 @@ void CDetailManager::UpdateVisibleM()
                     const float alpha_i = 1.f - alpha;
                     const float dist_sq_rcp = 1.f / dist_sqr;
 
+                    const bool lod_on = ps_r__detail_lod_layers > 0.f;
+                    const float lod_keep = nlc_detail_lod_keep(EYE, S.vis.sphere.P, dist_sqr, S.lod_cover, S.lod_ground);
+                    const bool was_hidden = S.hidden; // stale alphas: thinned blades of a hidden slot are not faded out
+
                     for (auto& sp : S.G)
                     {
                         if (sp.id == DetailSlot::ID_Empty)
@@ -374,7 +413,21 @@ void CDetailManager::UpdateVisibleM()
                                 // not inside the car the actor drives (through its floor and cabin)
                                 const bool should_add = !vehicle_cabin.contains(M.c);
 
-                                if (should_add)
+                                // NLC ( grass thinning ): keep share from the view angle, times a soft fade of small far
+                                // blades ( ssa 4x to 1x the discard size ) instead of the hard cut alone
+                                float keep = lod_keep;
+                                if (lod_on && !ps_no_scale_on_fade && ssa < 4.f * r_ssaDISCARD)
+                                    keep *= _sqrt(std::clamp((ssa - r_ssaDISCARD) / (3.f * r_ssaDISCARD), 0.f, 1.f));
+
+                                if (should_add && Item.lod_rank >= keep)
+                                {
+                                    Item.alpha_target = 0;
+                                    if (was_hidden)
+                                        Item.alpha = 0.f; // stale alpha: a later keep fades in from 0
+                                    else if (Item.alpha > 0.f)
+                                        sp.r_items.push_back(&Item); // fades out ( render skips alpha 0 )
+                                }
+                                else if (should_add)
                                 {
                                     if (S.hidden)
                                     {
@@ -395,6 +448,7 @@ void CDetailManager::UpdateVisibleM()
                     }
                 }
 
+                u32 tile = u32(-1);
                 for (auto& sp : S.G)
                 {
                     if (sp.id == DetailSlot::ID_Empty)
@@ -402,12 +456,24 @@ void CDetailManager::UpdateVisibleM()
 
                     if (!sp.r_items.empty())
                     {
-                        m_visibles[sp.id].push_back(&sp.r_items);
+                        auto& vis = m_visibles[sp.id];
+                        vis.push_back(&sp.r_items);
+
+                        if (tiles_on) // NLC (Quark port): the entry's tile
+                        {
+                            if (tile == u32(-1))
+                                tile = grass_tile_index(S);
+                            m_tiles[tile].indices += static_cast<u32>(sp.r_items.size()) * objects.at(sp.id).number_indices;
+                            vis.tiles.push_back(tile);
+                        }
                     }
                 }
             }
         }
     }
+    if (tiles_on)
+        sort_grass_tiles(EYE);
+
     Device.Statistic->RenderDUMP_DT_VIS.End();
 
     // update alpha. it takes time but still much faster than update during render
@@ -434,6 +500,88 @@ void CDetailManager::UpdateVisibleM()
 
         vec.instance_count = cnt;
     }
+}
+
+// NLC (Quark port): the slot's tile, created on its first slot of the frame; the tile box grows by the slot's box
+u32 CDetailManager::grass_tile_index(const Slot& S)
+{
+    const u32 key = grass_tile_key(S);
+    u32 index;
+    if (const auto it = m_tile_map.find(key); it != m_tile_map.end())
+        index = it->second;
+    else
+    {
+        index = static_cast<u32>(m_tiles.size());
+        m_tile_map.emplace(key, index);
+        auto& tile = m_tiles.emplace_back();
+        tile.key = key;
+        tile.box.invalidate();
+    }
+    m_tiles[index].box.merge(S.vis.box);
+    return index;
+}
+
+// NLC (Quark port): each list tile by tile ( one predicate switch, so one batch split, per tile and list ), nearer tiles
+// first ( the near grass then rejects the farther by depth ). Only with tile occlusion on; the order is otherwise unchanged.
+void CDetailManager::sort_grass_tiles(const Fvector& eye)
+{
+    ZoneScopedN("sort_grass_tiles");
+
+    const u32 count = static_cast<u32>(m_tiles.size());
+    if (!count)
+        return;
+
+    m_tile_order.resize(count);
+    for (u32 i{}; i < count; ++i)
+        m_tile_order[i] = i;
+
+    std::sort(m_tile_order.begin(), m_tile_order.end(), [&](const u32 a, const u32 b) {
+        Fvector ca, cb;
+        m_tiles[a].box.getcenter(ca);
+        m_tiles[b].box.getcenter(cb);
+        const float da = eye.distance_to_sqr(ca), db = eye.distance_to_sqr(cb);
+        return da != db ? da < db : m_tiles[a].key < m_tiles[b].key;
+    });
+
+    m_tile_rank.resize(count);
+    for (u32 r{}; r < count; ++r)
+        m_tile_rank[m_tile_order[r]] = r;
+
+    for (auto& vis : m_visibles)
+    {
+        if (vis.size() < 2 || vis.tiles.size() != vis.size())
+            continue;
+
+        m_tile_sort.clear();
+        for (size_t i{}; i < vis.size(); ++i)
+            m_tile_sort.emplace_back(m_tile_rank[vis.tiles[i]], vis[i]);
+
+        std::stable_sort(m_tile_sort.begin(), m_tile_sort.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+        for (size_t i{}; i < vis.size(); ++i)
+        {
+            vis[i] = m_tile_sort[i].second;
+            vis.tiles[i] = m_tile_order[m_tile_sort[i].first];
+        }
+    }
+}
+
+void CDetailManager::release_grass_tiles()
+{
+    for (auto& pool : m_tile_predicates)
+    {
+        for (auto* predicate : pool)
+            _RELEASE(predicate);
+        pool.clear();
+    }
+    for (auto& queries : m_tile_queries)
+        queries.clear();
+    m_tile_failed = false;
+    m_tile_pred.clear();
+    m_tiles.clear();
+    m_tile_map.clear();
+    m_tile_geom.destroy();
+    m_tile_shader.destroy();
 }
 
 void CDetailManager::Render(CBackend& cmd_list, const bool shadows, light* L)

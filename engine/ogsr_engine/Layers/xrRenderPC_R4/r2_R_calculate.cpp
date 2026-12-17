@@ -29,6 +29,7 @@ void render_main::calculate_static()
         auto& dsgraph_main = RImplementation.get_imm_context();
         dsgraph_main.lstLODs.clear(); // left over if the last frame did not render (r_dsgraph_render_lods clears it)
         dsgraph_main.lods_prepared = false;
+        dsgraph_main.landscapeNodes.clear(); // left over if the last frame did not render ( r_dsgraph_render_landscape(1) clears it )
 
         Device.Statistic->RenderCALC.Begin();
         dsgraph_main.r_pmask(true, true, true); // enable priority "0,1",+ capture wmarks

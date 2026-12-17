@@ -16,4 +16,9 @@ uniform float4 ssfx_florafixes_2;
 #define G_FLORA_GRASS_LUSH_TINT float3(0.86f, 0.98f, 0.88f) // Albedo multiplier of the lushest patches ( deeper green ).
 #define G_FLORA_GRASS_BRIGHTNESS 0.05f // Random brightness per grass instance. [ 0.05f = +-5% ]
 
+// [ NLC ] Foliage translucency ( common_brdf.h SSS() ). Strength stays live in ssfx_florafixes_2.x.
+#define G_FLORA_SSS_POWER 4.0f // Width of the glow around the light's direction. Higher = only right toward the light.
+#define G_FLORA_SSS_DISTORTION 0.2f // How much the surface normal bends the glow ( the old term used 1.0 ).
+#define G_FLORA_SSS_SCALE 0.1f // ssfx_florafixes_2.x x this = peak glow in units of albedo ( preset 4 -> 0.4 ).
+
 #endif

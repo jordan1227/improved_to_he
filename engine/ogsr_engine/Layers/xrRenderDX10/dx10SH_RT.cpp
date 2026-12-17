@@ -98,6 +98,11 @@ void CRT::create(LPCSTR Name, u32 w, u32 h, DXGI_FORMAT f, u32 SampleCount /*= 1
         desc.Usage = D3D_USAGE_DEFAULT;
         desc.BindFlags = D3D_BIND_SHADER_RESOURCE | (bUseAsDepth ? D3D_BIND_DEPTH_STENCIL : D3D_BIND_RENDER_TARGET);
 
+        // NLC ( SSS 24 ): a colour target with a mip chain and no UAV gets it filled by GenerateMips ( rain ripples,
+        // water waves, terrain height atlas; CRT::generate_mips )
+        if (n_mips != 1 && !bUseAsDepth && !flags.test(CreateUAV))
+            desc.MiscFlags |= D3D11_RESOURCE_MISC_GENERATE_MIPS;
+
         if (SampleCount > 1)
         {
             // For feature level 10.0 and lower we can't have both SRV and DSV for a texture

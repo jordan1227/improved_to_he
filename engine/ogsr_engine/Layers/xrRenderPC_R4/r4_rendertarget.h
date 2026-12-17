@@ -143,6 +143,16 @@ public:
     ref_shader s_ssfx_sss, s_ssfx_ao, s_ssfx_il;
     // Build B
     ref_rt rt_ssfx_water, rt_ssfx_water_a, rt_ssfx_water_b, rt_ssfx_water_waves;
+    // NLC ( SSS 24, docs/SSS24_UPGRADE_DESIGN.md 3.6 - 3.8 )
+    ref_rt rt_ssfx_water_waves_tmp; // generated wave height + caustics
+    ref_rt rt_ssfx_rain_ripples, rt_ssfx_rain_ripples_prev; // rain ripple simulation ( ping-pong ) and its normal map
+    ref_rt rt_ssfx_terrain_h; // terrain height atlas
+    ref_shader s_ssfx_rain_sim; // ssfx_rain_sim.s
+    ref_shader s_ssfx_terrain_build; // CBlender_ssfx_terrain_build for the level's detail textures ( rebuilt per level )
+    u32 ssfx_rain_sim_frame{}; // frame the simulation ran ( ssfx_timedelta.w ), 0 = never
+    float ssfx_rain_sim_settle{}; // seconds the simulation keeps running after the rain ( buffer settles flat )
+    u32 ssfx_terrain_built_gen{}; // RImplementation.ssfx_terrain_gen the atlas was built for, 0 = none
+    Fmatrix ssfx_m_prev_to_curr{}; // previous view space -> current view space ( m_prev_to_curr )
     ref_rt rt_ssfx_fog_4, rt_ssfx_fog_2;
     ref_rt rt_nlc_sky_bg; // NLC .237: blurred sky + clouds as drawn this frame ( ssfx_fog_atmo.h SSFX_FOG_BG )
     ref_rt rt_ssfx_vol_sun; // reduced-size volumetric target, sun + spot ( ssfx_volumetric_resolution > 1 )
@@ -369,6 +379,9 @@ public:
     void phase_ssfx_il_snapshot(CBackend& cmd_list, const light_Package& LP); // NLC: copy the accumulator before the point / spot lights, pick the IL lights
     void ssfx_end_frame(CBackend& cmd_list); // save position buffer for the next frame
     void phase_ssfx_water(CBackend& cmd_list); // water reflection prepass ( before the forward pass )
+    void phase_ssfx_pre_gbuffer(CBackend& cmd_list); // NLC ( SSS 24 ): terrain height atlas ( once per level ) + rain ripple simulation
+    bool ssfx_terrain_atlas_valid() const; // the atlas holds this level's detail heights ( ssfx_terrain_atlas.x )
+    bool ssfx_rain_sim_running() const { return ssfx_rain_sim_frame != 0 && ssfx_rain_sim_frame == Device.dwFrame; }
     void phase_ssfx_rain(CBackend& cmd_list); // NLC .85: rain refraction buffer ( before the forward pass )
     void phase_ssfx_fog_scattering(CBackend& cmd_list); // HDR, after volumetrics, before bloom
     ref_shader s_ssfx_haze; // NLC anomaly haze ( docs/ANOMALY_HAZE_DESIGN.md )

@@ -109,6 +109,10 @@ void CBlender_Tree::Compile(CBlender_Compile& C)
         C.r_dx10Texture("s_waves", "fx\\wind_wave");
         bind_benders_map(C);
         C.r_dx10Sampler("smp_linear2");
+        // NLC ( SSS 24, experimental ): branch cards drawn two-sided ( fuller crowns, more overdraw ). The branch shader
+        // lights with a fake up normal, so back faces need no flip. r__trees_branches_cull_none, shader restart
+        if (ps_r__trees_branches_cull_none && oBlend.value && !oNotAnTree.value)
+            C.r_CullMode(D3DCULL_NONE);
         C.r_End();
 
         break;
@@ -117,6 +121,8 @@ void CBlender_Tree::Compile(CBlender_Compile& C)
         uber_deffer(C, false, tvs, "base", oBlend.value, nullptr, true);
         C.r_Stencil(TRUE, D3DCMP_ALWAYS, 0xff, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
         C.r_StencilRef(0x01);
+        if (ps_r__trees_branches_cull_none && oBlend.value && !oNotAnTree.value) // NLC ( SSS 24 ), as above
+            C.r_CullMode(D3DCULL_NONE);
         //	Need only for ATOC to emulate stencil test
         C.r_End();
         break;
@@ -143,6 +149,8 @@ void CBlender_Tree::Compile(CBlender_Compile& C)
         bind_benders_map(C);
         C.r_dx10Sampler("smp_linear2");
         C.r_ColorWriteEnable(false, false, false, false);
+        if (ps_r__trees_branches_cull_none && oBlend.value && !oNotAnTree.value) // NLC ( SSS 24 ): shadows match the crowns
+            C.r_CullMode(D3DCULL_NONE);
         C.r_End();
         break;
     }

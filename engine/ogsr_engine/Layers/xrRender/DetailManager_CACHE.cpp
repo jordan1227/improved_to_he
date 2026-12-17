@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "DetailManager.h"
 
+#include <execution>
+
 void CDetailManager::cache_Initialize()
 {
     // Centroid
@@ -141,7 +143,21 @@ void CDetailManager::cache_Update(int v_x, int v_z, const Fvector& view)
     }
 
     // Task performer
-    if (cache_task.size() == dm_cache_size) // full unpack, first time
+    // NLC (Quark port): a big backlog (the whole cache after a load or a teleport, a fast jump over several slots) is decompressed at once on all
+    // cores instead of nearest-first a few slots per frame. One row ( dm_cache_line slots, a normal slot crossing ) stays on the old spread-out
+    // path: the renderer waits for this task, so a row at once would stall the frame on few cores. cache_Decompress touches only its own slot (per-slot seed, thread_local
+    // collider in xrXRC), so the slots can run in any order on any thread. Runs on the std parallel pool, not TTAPI: we are inside a TTAPI task here.
+    if (ps_r__detail_mt_decompress && cache_task.size() > 2 * dm_cache_line)
+    {
+        const u32 count = cache_task.size();
+        const auto started = std::chrono::steady_clock::now();
+        std::for_each(std::execution::par, cache_task.begin(), cache_task.end(), [this](Slot* S) { cache_Decompress(S); });
+        cache_task.clear();
+        if (count > 1024)
+            Msg("* [DETAILS] %u grass slots decompressed in %.1f ms", count,
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+    }
+    else if (cache_task.size() == dm_cache_size) // full unpack, first time
     {
         while (!cache_task.empty())
         {

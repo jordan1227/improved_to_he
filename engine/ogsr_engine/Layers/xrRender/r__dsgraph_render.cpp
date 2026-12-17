@@ -128,6 +128,50 @@ void R_dsgraph_structure::r_dsgraph_render_graph_static(const u32 _priority, con
     }
 }
 
+// NLC (Quark / xray-monolith port, terrain Z-prepass): pass 0 = depth only, before the scene; pass 1 = colour with ZFUNC EQUAL, right after pass 0.
+// Same order, LOD and world matrix in both passes, so the depth written by pass 0 is the depth pass 1 is tested against.
+void R_dsgraph_structure::r_dsgraph_render_landscape(const u32 pass)
+{
+    if (landscapeNodes.empty())
+        return;
+
+    ZoneScopedN("dsgraph_render_landscape");
+
+    if (pass == 0)
+    {
+        // by element ( state changes ), then nearest first ( early Z within the pass )
+        std::ranges::sort(landscapeNodes, [](const landscape_node& a, const landscape_node& b) { return a.se != b.se ? a.se < b.se : a.ssa > b.ssa; });
+    }
+
+    cmd_list.set_xform_world(Fidentity);
+    cmd_list.set_xform_world_old(Fidentity); // static: no motion of its own ( velocity buffer )
+
+    const auto draw = [&] {
+        for (const auto& node : landscapeNodes)
+        {
+            cmd_list.set_Element(node.se, pass);
+            cmd_list.apply_lmaterial();
+            const float lod = calcLOD(node.ssa);
+            cmd_list.lod.set_lod(lod);
+            node.pVisual->Render(cmd_list, clampr(1.f - (1.f - lod) * ps_r__LOD_k, 0.01f, 1.f), false);
+        }
+    };
+
+    if (pass == 0)
+    {
+        PIX_EVENT_CTX(cmd_list, terrain_z_prepass);
+        draw();
+    }
+    else
+    {
+        PIX_EVENT_CTX(cmd_list, terrain_colour);
+        draw();
+    }
+
+    if (pass == 1)
+        landscapeNodes.clear();
+}
+
 void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
 {
     // **************************************************** MATRIX

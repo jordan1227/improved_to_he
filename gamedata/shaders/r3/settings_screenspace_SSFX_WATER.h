@@ -9,12 +9,15 @@
 #define G_SSFX_WATER_REFRACTION 0.4f // Refraction offset, fraction of the wave normal ( OGSR water ~ 0.4 )
 #define G_SSFX_WATER_REFL_DISTORTION 0.35f // Reflection offset, fraction of the wave normal
 #define G_SSFX_WATER_PARALLAX_HEIGHT 0.05f // Parallax wave height
+#define G_SSFX_WATER_WIND_CHOP 0.8f // NLC ( SSS 24 without flow data ): wind strength x this = calm ~ turbulent wave mix
 #define G_SSFX_WATER_PARALLAX_DISTANCE 25.0f // Max distance of the parallax waves
 #define G_SSFX_WATER_REFLECTION 0.8f // Reflection intensity, scaled by ssfx_water_reflection
 #define G_SSFX_WATER_SPECULAR 6.0f // Sun / moon specular intensity
 #define G_SSFX_WATER_SPECULAR_NORMAL 0.2f // Specular normal intensity
-#define G_SSFX_WATER_CAUSTICS 0.3f // Caustics intensity
+#define G_SSFX_WATER_CAUSTICS 0.15f // Caustics intensity ( NLC SSS 24: 0.3 with the brighter 24 pattern was too strong )
 #define G_SSFX_WATER_CAUSTICS_SCALE 1.0f // Caustics size
+#define G_SSFX_WATER_CAUSTICS_TINT 0.35f // Sun colour in the caustics ( 0 = neutral ~ 1 = full sun colour; SSS 24: x4 vibrance )
+#define G_SSFX_WATER_CAUSTICS_SPEED 0.45f // Caustics animation speed, fraction of the wave speed ( ssfx_water_waves.ps )
 #define G_SSFX_WATER_RIPPLES 0.5f // Rain ripples intensity
 #define G_SSFX_WATER_FOG_MAXDEPTH 2.0f // Maximum visibility under water
 #define G_SSFX_WATER_VIBRANCE 0.9f // Reflection colour vibrance ( 0 = grey ~ 1 = full colour; SSS 23: 0.6f )

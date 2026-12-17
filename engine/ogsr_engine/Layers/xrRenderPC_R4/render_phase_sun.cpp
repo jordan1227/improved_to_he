@@ -72,6 +72,8 @@ void render_sun::calculate()
     // Also compute virtual light position and sector it is inside
     xr_vector<Fplane> cull_planes;
 
+    nlc_cascade_delay_select(L_dir); // NLC ( SSS 24 cascade delay ): before the fit, for the ray hand-off
+
     CFrustum cull_frustum[R__NUM_SUN_CASCADES];
     Fvector3 cull_COP[R__NUM_SUN_CASCADES];
     Fmatrix cull_xform[R__NUM_SUN_CASCADES];
@@ -153,9 +155,12 @@ void render_sun::calculate()
         Fvector lightXZshift;
         light_cuboid.compute_caster_model_fixed(cull_planes, lightXZshift, m_sun_cascades[cascade_ind].size, m_sun_cascades[cascade_ind].reset_chain);
 
-        // Initialize rays for the next cascade
+        // Initialize rays for the next cascade. NLC ( cascade delay ): a skipped cascade hands on the exit rays of its stored
+        // map, so a redrawn next cascade starts where that map ends
+        if (!nlc_skip[cascade_ind])
+            nlc_rays_out[cascade_ind] = light_cuboid.view_frustum_rays;
         if (cascade_ind < R__NUM_SUN_CASCADES - 1)
-            m_sun_cascades[cascade_ind + 1].rays = light_cuboid.view_frustum_rays;
+            m_sun_cascades[cascade_ind + 1].rays = nlc_skip[cascade_ind] ? nlc_rays_out[cascade_ind] : light_cuboid.view_frustum_rays;
 
 #ifdef DEBUG
         static bool draw_debug = false;
@@ -225,7 +230,13 @@ void render_sun::calculate()
         sun->X.D[cascade_ind].combine = cull_xform[cascade_ind];
     }
 
+    // NLC ( SSS 24 ): delayed cascades keep their stored map and transforms ( decided before the fit loop )
+    nlc_cascade_delay_apply();
+
     const auto process_cascade = [&](const u32 cascade_ind) {
+        if (nlc_skip[cascade_ind])
+            return;
+
         // Begin SMAP-render
         auto& dsgraph = RImplementation.get_context(contexts_ids[cascade_ind]);
         {
@@ -257,6 +268,94 @@ void render_sun::calculate()
     }
 }
 
+// NLC ( SSS 24 cascade delay ): cascade i is redrawn when ( frame + i ) % delay == 0 ( ssfx_cascades_delay, staggered so
+// the cascades do not refresh on the same frame ), and always after a skipped frame ( load, sun off, menu ), a sun turn
+// over ~0.1 degrees, a camera move over 5 % of the cascade, a camera turn over ~2.5 degrees or a FOV change, a cascade
+// size or chain mode change, or while the delay is 1.
+// Seams ( docs/SSS24_UPGRADE_DESIGN.md 9.12 / 9.14 ): a chained cascade starts exactly where the nearer one ends, and it
+// shades only pixels outside the nearer cascade's box. So a stale cascade hands its stored exit rays to the next one
+// ( calculate() ), and a chained cascade is also redrawn when the nearer one was redrawn and the view moved at all since
+// its own map ( otherwise a lit band opens between them ). The first version carried "forced" down the whole chain, and
+// the always-redrawn near cascade forced all of them: nothing was ever skipped.
+// Decided before the fit loop ( it uses nlc_skip for the ray hand-off ); nlc_cascade_delay_apply() runs after it.
+void render_sun::nlc_cascade_delay_select(const Fvector& L_dir)
+{
+    const float delay[R__NUM_SUN_CASCADES]{ps_ssfx_cascades_delay.x, ps_ssfx_cascades_delay.y, ps_ssfx_cascades_delay.z};
+
+    const bool chain = nlc_last_frame + 1 == Device.dwFrame;
+    const bool sun_turn = !chain || nlc_sun_dir.dotproduct(L_dir) < 0.9999985f;
+
+    bool any_delay = false;
+    for (u32 i = 0; i < R__NUM_SUN_CASCADES; ++i)
+    {
+        const u32 n = static_cast<u32>(std::clamp(iFloor(delay[i] + 0.5f), 1, 8));
+        const float size = m_sun_cascades[i].size;
+        const bool chain_mode = m_sun_cascades[i].reset_chain;
+        const float moved_sqr = nlc_cam[i].distance_to_sqr(Device.vCameraPosition);
+        const float turned = nlc_cam_dir[i].dotproduct(Device.vCameraDirection);
+        const bool fov_change = !fsimilar(nlc_fov[i], Device.fFOV, 0.01f);
+
+        any_delay = any_delay || n > 1;
+        bool forced = n == 1 || sun_turn || Device.dwPrecacheFrame || !fsimilar(nlc_size[i], size) || nlc_chain[i] != chain_mode ||
+            moved_sqr > _sqr(size * 0.05f) || turned < 0.999f || fov_change;
+
+        // chained to a redrawn nearer cascade: its boundary moved with the view
+        if (i > 0 && !chain_mode && !nlc_skip[i - 1] && (moved_sqr > _sqr(size * 0.005f) || turned < 0.99995f))
+            forced = true;
+
+        const bool refresh = forced || (Device.dwFrame + i) % n == 0;
+
+        if (refresh)
+        {
+            nlc_cam[i] = Device.vCameraPosition;
+            nlc_cam_dir[i] = Device.vCameraDirection;
+            nlc_fov[i] = Device.fFOV;
+            nlc_size[i] = size;
+            nlc_chain[i] = chain_mode;
+        }
+
+        nlc_skip[i] = !refresh;
+        nlc_skip_count[i] += nlc_skip[i] ? 1 : 0;
+    }
+
+    // Skip ratio for tuning ( only while a delay above 1 is set ): share of frames each cascade reused its map
+    if (any_delay && ++nlc_skip_frames >= 1800)
+    {
+        Msg("~ [SSFX] sun cascade skips over %u frames: %.0f%% / %.0f%% / %.0f%% ( ssfx_cascades_delay %.0f, %.0f, %.0f )", nlc_skip_frames,
+            100.f * nlc_skip_count[0] / nlc_skip_frames, 100.f * nlc_skip_count[1] / nlc_skip_frames, 100.f * nlc_skip_count[2] / nlc_skip_frames, delay[0],
+            delay[1], delay[2]);
+        nlc_skip_frames = 0;
+        std::fill(std::begin(nlc_skip_count), std::end(nlc_skip_count), 0u);
+    }
+    else if (!any_delay && nlc_skip_frames)
+    {
+        nlc_skip_frames = 0;
+        std::fill(std::begin(nlc_skip_count), std::end(nlc_skip_count), 0u);
+    }
+
+    if (sun_turn)
+        nlc_sun_dir = L_dir;
+    nlc_last_frame = Device.dwFrame;
+}
+
+// After the fit: redrawn cascades store this frame's transforms, skipped ones get their stored map's transforms back
+void render_sun::nlc_cascade_delay_apply()
+{
+    for (u32 i = 0; i < R__NUM_SUN_CASCADES; ++i)
+    {
+        if (nlc_skip[i])
+        {
+            m_sun_cascades[i].cull_xform = nlc_xform[i];
+            sun->X.D[i].combine = nlc_combine[i];
+        }
+        else
+        {
+            nlc_xform[i] = m_sun_cascades[i].cull_xform;
+            nlc_combine[i] = sun->X.D[i].combine;
+        }
+    }
+}
+
 constexpr const char* gpu_zone_sun[]{"SUN_CASCADE_0", "SUN_CASCADE_1", "SUN_CASCADE_2"};
 
 void render_sun::render()
@@ -269,6 +368,9 @@ void render_sun::render()
 
     // Render shadow-map
     const auto render_cascade = [&](const u32 cascade_ind) {
+        if (nlc_skip[cascade_ind]) // NLC ( SSS 24 cascade delay ): the map from an earlier frame stays
+            return;
+
         auto& dsgraph = RImplementation.get_context(contexts_ids[cascade_ind]);
 
         const bool bNormal = dsgraph.mapNormalCount > 0 || dsgraph.mapMatrixCount > 0;

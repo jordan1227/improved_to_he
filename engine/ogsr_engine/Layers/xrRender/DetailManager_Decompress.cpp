@@ -70,6 +70,8 @@ void CDetailManager::cache_Decompress(Slot* S)
     VERIFY(S);
     Slot& D = *S;
     D.type = stReady;
+    D.lod_cover = 0.f;
+    D.lod_ground.set(0.f, 1.f, 0.f);
     if (D.empty)
         return;
 
@@ -83,7 +85,8 @@ void CDetailManager::cache_Decompress(Slot* S)
     Fvector bC, bD;
     D.vis.box.get_CD(bC, bD);
 
-    xrc.box_query(CDB::OPT_FULL_TEST, g_pGameLevel->ObjectSpace.GetStaticModel(), bC, bD);
+    // NLC (Quark port): straight to the collider (thread_local, xrXRC.cpp), without the shared cdb_clBOX stat timer: this runs on many threads at once
+    xrc.collider()->box_query(CDB::OPT_FULL_TEST, g_pGameLevel->ObjectSpace.GetStaticModel(), bC, bD);
     u32 triCount = xrc.r_count();
     CDB::TRI* tris = g_pGameLevel->ObjectSpace.GetStaticTris();
     Fvector* verts = g_pGameLevel->ObjectSpace.GetStaticVerts();
@@ -110,6 +113,10 @@ void CDetailManager::cache_Decompress(Slot* S)
     // Prepare to actual-bounds-calculations
     Fbox Bounds;
     Bounds.invalidate();
+
+    // NLC ( grass thinning, docs/SSS24_UPGRADE_DESIGN.md 9.12 ): cover and mean ground normal of the slot
+    float lod_cover = 0.f;
+    Fvector lod_ground{};
 
     // Decompressing itself
     for (u32 z = 0; z <= d_size; z++)
@@ -192,6 +199,22 @@ void CDetailManager::cache_Decompress(Slot* S)
             Item.scale = rng.randF(Dobj.m_fMinScale * 0.5f, Dobj.m_fMaxScale * 0.9f);
 
             Item.scale *= ps_current_detail_scale;
+
+            // NLC ( grass thinning ): rank from the position hash, no draw from rng ( placement stays as before )
+            {
+                u32 hx, hz;
+                std::memcpy(&hx, &Item_P.x, sizeof(hx));
+                std::memcpy(&hz, &Item_P.z, sizeof(hz));
+                u32 h = hx * 0x9E3779B1u ^ hz * 0x85EBCA77u;
+                h ^= h >> 15;
+                h *= 0x2C1B3C6Du;
+                h ^= h >> 12;
+                h *= 0x297A2D39u;
+                h ^= h >> 15;
+                Item.lod_rank = static_cast<float>(h >> 8) * (1.f / 16777216.f);
+            }
+            lod_cover += _sqr(Item.scale * Dobj.bv_sphere.R);
+            lod_ground.add(terrain_normal);
             // X-Form BBox
             Fmatrix mScale, mXform;
             Fbox ItemBB;
@@ -252,6 +275,10 @@ void CDetailManager::cache_Decompress(Slot* S)
                          0.f};
         }
     }
+
+    D.lod_cover = lod_cover;
+    if (lod_ground.square_magnitude() > EPS)
+        D.lod_ground.normalize(lod_ground);
 
     // Update bounds to more tight and real ones
     D.vis.clear();
