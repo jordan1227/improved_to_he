@@ -427,32 +427,39 @@ end
 -- it is let go, so the engine sends it there.
 local strays_for = nil
 
-local function release_strays()
-	local sim = alife()
-	local n, by_level = 0, {}
-	for id in pairs(spawned_ids) do
-		local se = sim:object(id)
-		local conds = se and IsMonster(se) and se:alive() and not se.online and se.smart_terrain_conditions
-		local sid = conds and not conds.none and se:smart_terrain_id()
-		local smart = sid and sid ~= BAD_OBJ_ID and sim:object(sid)
-		if smart and conds[smart:name()] == nil then
-			local own = nil
-			for name in pairs(conds) do
-				local s = sim:object(name)
-				if s and s.enabled and s:enabled(se) then own = name break end
+-- [sivol 2026-12-17] release_strays as steps of the update pass (olr_budget): a snapshot of the ids at its start, each
+-- one looked up again on its turn (spawn_squad, seed_at, adopt and the counts write spawned_ids meanwhile); strays_for
+-- is set once the walk is done.
+local function stray_one(sim, pass, id)
+	if not spawned_ids[id] then return false end
+	local se = sim:object(id)
+	local conds = se and IsMonster(se) and se:alive() and not se.online and se.smart_terrain_conditions
+	local sid = conds and not conds.none and se:smart_terrain_id()
+	local smart = sid and sid ~= BAD_OBJ_ID and sim:object(sid)
+	if smart and conds[smart:name()] == nil then
+		local own = nil
+		for name in pairs(conds) do
+			local s = sim:object(name)
+			if s and s.enabled and s:enabled(se) then own = name break end
+		end
+		if own then
+			if smart.npc_info and smart.npc_info[se.id] and smart.unregister_npc then
+				smart:unregister_npc(se)
+			else
+				se:clear_smart_terrain()
 			end
-			if own then
-				if smart.npc_info and smart.npc_info[se.id] and smart.unregister_npc then
-					smart:unregister_npc(se)
-				else
-					se:clear_smart_terrain()
-				end
-				n = n + 1
-				local lvl = olr_smart_index.object_level(se) or "?"
-				by_level[lvl] = ( by_level[lvl] or 0 ) + 1
-			end
+			pass.strays = pass.strays + 1
+			local lvl = olr_smart_index.object_level(se) or "?"
+			pass.by_level[lvl] = ( pass.by_level[lvl] or 0 ) + 1
+			return true
 		end
 	end
+	return false
+end
+
+local function strays_done(pass)
+	strays_for = pass.actor
+	local n, by_level = pass.strays, pass.by_level
 	if n > 0 and olr_cfg.log_census() then
 		local list = {}
 		for l, k in pairs(by_level) do table.insert(list, l .. "=" .. k) end
@@ -461,66 +468,127 @@ local function release_strays()
 	end
 end
 
-function update()
-	if not db.actor then return end
-	if device().precache_frame > 1 then return end
-	if strays_for ~= db.actor then
-		strays_for = db.actor
+-- [sivol 2026-12-17] the update as a pass (olr_budget, 9-25 ms in one call before): the strays walk, then a spawn tick
+-- that stops only between the count phases and between spawn tries; each count function and each spawn_squad runs
+-- whole. A load or level change drops it.
+local tick = nil -- { actor, lvl, step, keys, k, strays, by_level, alive, max_total, i, waves }
+
+-- one step; done (the pass is over), heavy (look at the clock now)
+local function tick_step(pass)
+	local s = pass.step
+	if s == "strays" then
+		local id = pass.keys[pass.k]
+		if not id then
+			strays_done(pass)
+			pass.step = "gates"
+			return false, true
+		end
+		pass.k = pass.k + 1
+		return false, stray_one(alife(), pass, id)
+	elseif s == "gates" then
+		if olr_cfg.sleep_paused() then return true end
+		-- [HE-PORT] a loaded save must not add a batch by itself
+		if time_next_spawn == 0 and olr_cfg.on("delay_first_tick") then
+			time_next_spawn = time_global() + olr_cfg.get("monster_tick") * 1000
+			return true
+		end
+		if time_global() < time_next_spawn then return true end
+		local sim = g_sim or alife()
+		if not sim then return true end
 		load_ids()
-		release_strays()
-	end
-	if olr_cfg.sleep_paused() then return end
-	-- [HE-PORT] a loaded save must not add a batch by itself
-	if time_next_spawn == 0 and olr_cfg.on("delay_first_tick") then
-		time_next_spawn = time_global() + olr_cfg.get("monster_tick") * 1000
-		return
-	end
-	if time_global() < time_next_spawn then return end
-
-	local sim = g_sim or alife()
-	if not sim then return end
-	load_ids()
-
-	-- [HE-PORT]
-	-- [HE-PORT] budgets: one group per tick, a level at a time
-	if olr_cfg.on("budgets") then
-		time_next_spawn = time_global() + olr_cfg.get("monster_tick") * 1000
+		-- [HE-PORT]
+		-- [HE-PORT] budgets: one group per tick, a level at a time
+		if olr_cfg.on("budgets") then
+			time_next_spawn = time_global() + olr_cfg.get("monster_tick") * 1000
+			pass.step = "budget_spawn"
+		else
+			pass.step = "count"
+		end
+	elseif s == "budget_spawn" then
 		if olr_smart_index.ensure() then
 			spawn_squad(math.random(1, 100) <= REGION_SHARE)
 		end
 		store_ids()
-		return
-	end
-	local alive = count_alive()
-	local max_total = olr_cfg.get("monster_cap")
-	if count_in_region() < olr_cfg.get("monster_region_target") then
-		time_next_spawn = time_global() + olr_cfg.get("monster_tick_low") * 1000
-		if alive >= max_total then
-			recycle_far(alive - max_total + RECYCLE_BATCH)
-			alive = count_alive()
+		return true, true
+	elseif s == "count" then
+		pass.alive = count_alive()
+		pass.max_total = olr_cfg.get("monster_cap")
+		pass.step = "region"
+	elseif s == "region" then
+		pass.step = "cap"
+		if count_in_region() < olr_cfg.get("monster_region_target") then
+			time_next_spawn = time_global() + olr_cfg.get("monster_tick_low") * 1000
+			if pass.alive >= pass.max_total then pass.step = "recycle" end
+		else
+			time_next_spawn = time_global() + olr_cfg.get("monster_tick") * 1000
 		end
-	else
-		time_next_spawn = time_global() + olr_cfg.get("monster_tick") * 1000
-	end
-	if alive >= max_total then
+	elseif s == "recycle" then
+		recycle_far(pass.alive - pass.max_total + RECYCLE_BATCH)
+		pass.step = "recount"
+	elseif s == "recount" then
+		pass.alive = count_alive()
+		pass.step = "cap"
+	elseif s == "cap" then
+		if pass.alive >= pass.max_total then
+			store_ids()
+			return true, true
+		end
+		if not olr_smart_index.ensure() then return true, true end
+		if is_night() then
+			pass.waves = math.random(1, 3)
+		else
+			pass.waves = math.random(1, 2)
+		end
+		pass.i = 0
+		pass.step = "wave"
+	elseif s == "wave" then
+		pass.i = pass.i + 1
+		if pass.i > pass.waves or count_alive() >= pass.max_total then
+			store_ids()
+			return true, true
+		end
+		-- [sivol 2026-12-17] cap check, spawn and tracking in one step, as in one HEAD tick: nothing can add ids
+		-- between the check and the spawn, and no save can fall between the spawn and the store
+		spawn_squad(math.random(1, 100) <= REGION_SHARE) -- [HE-PORT]
 		store_ids()
+	end
+	return false, true
+end
+
+-- true while the pass is open (olr_init calls again on the next frame)
+function update()
+	local pass = tick
+	if pass and ( db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() ) then
+		tick = nil -- [sivol 2026-12-17] a load or level change: the rest is dropped
 		return
 	end
-	if not olr_smart_index.ensure() then return end
-
-	local waves
-	if is_night() then
-		waves = math.random(1, 3)
-	else
-		waves = math.random(1, 2)
+	if not pass then
+		if not db.actor then return end
+		if device().precache_frame > 1 then return end
+		if not alife() then return end
+		pass = { actor = db.actor, lvl = level.name(), step = "gates" }
+		if strays_for ~= db.actor then
+			load_ids()
+			local keys = {}
+			for id in pairs(spawned_ids) do keys[#keys + 1] = id end
+			pass.step, pass.keys, pass.k, pass.strays, pass.by_level = "strays", keys, 1, 0, {}
+		end
+		tick = pass
 	end
-
-	for i = 1, waves do
-		if count_alive() >= max_total then break end
-		spawn_squad(math.random(1, 100) <= REGION_SHARE) -- [HE-PORT]
+	local clock = olr_budget.clock() -- [sivol 2026-12-17]
+	local light = 0
+	while true do
+		local done, heavy = tick_step(pass)
+		if done then
+			tick = nil
+			return
+		end
+		light = light + 1
+		if heavy or light >= 16 then -- the strays walk: every 16 ids, and after each one let go
+			light = 0
+			if olr_budget.out(clock) then return true end
+		end
 	end
-
-	store_ids()
 end
 
 function get_status()
@@ -542,6 +610,7 @@ function known_ids()
 end
 
 function debug_tick()
+	tick = nil -- [sivol 2026-12-17] a new tick, whole (the console)
 	time_next_spawn = 1
-	update()
+	while update() == true do end
 end

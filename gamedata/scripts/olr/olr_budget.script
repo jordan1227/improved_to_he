@@ -1,0 +1,99 @@
+-- [sivol 2026-12-17] One OLR frame budget (docs/OLR_FRAME_BUDGET_DESIGN.md, revision 2).
+--
+-- Every OLR call is charged to one account per frame (olr_init.timed). A budgeted sub-update starts or continues its
+-- pass only while the account has time left, or once it has waited STARVE_FRAMES frames (no module starves). A pass
+-- keeps its position (a cursor, a snapshot list of ids or keys) in its own module between calls and returns true
+-- while it is open; module locals are wiped on load and on level change (the engine restarts the Lua VM for both), so
+-- no pass outlives its game state and nothing has to be finished before a save.
+--
+-- No coroutines: see the design doc, section 2, for why (luabind state, engine iterators, first runtime use).
+--
+-- In a pass:
+--   local clock = olr_budget.clock()           -- at the start of the call
+--   ... one unit of work ...
+--   if olr_budget.out(clock) then <keep position>; return true end
+-- At least one unit runs per call. Read the clock every few light iterations (it is an engine call).
+
+BUDGET_MS = 3
+
+local STARVE_FRAMES = 3 -- a deferred module runs anyway after this many frames
+local MIN_STEP_MS = 0.5 -- a pass always gets at least this much when it does run
+
+local budget_ms = BUDGET_MS
+local frame = -1
+local spent = 0
+local waits = {} -- name -> frame it was first deferred
+
+local function sync()
+	local f = device().frame
+	if f ~= frame then
+		frame = f
+		spent = 0
+	end
+end
+
+-- ms of OLR work done this frame (called by olr_init.timed for every OLR call)
+function charge(ms)
+	sync()
+	spent = spent + ms
+end
+
+function spent_ms()
+	sync()
+	return spent
+end
+
+-- ms left this frame, >= 0
+function left()
+	sync()
+	local l = budget_ms - spent
+	if l < 0 then return 0 end
+	return l
+end
+
+-- the budget for one call of a pass: what is left, at least MIN_STEP_MS
+function step_ms()
+	local l = left()
+	if l < MIN_STEP_MS then return MIN_STEP_MS end
+	return l
+end
+
+-- may this sub-update run now? Defers while the frame's budget is spent, but never more than STARVE_FRAMES frames
+function may_start(name)
+	sync()
+	if spent < budget_ms then
+		waits[name] = nil
+		return true
+	end
+	local w = waits[name]
+	if not w then
+		waits[name] = frame
+		return false
+	end
+	if frame - w >= STARVE_FRAMES then
+		waits[name] = nil
+		return true
+	end
+	return false
+end
+
+-- a running clock for one call of a pass, with this call's budget
+function clock()
+	local t = profile_timer()
+	t:start()
+	return { t = t, ms = step_ms() }
+end
+
+-- true once this call's budget is used (the clock keeps running otherwise)
+function out(c)
+	c.t:stop()
+	local done = c.t:time() / 1000 >= c.ms
+	if not done then c.t:start() end
+	return done
+end
+
+-- console, for tests: fl olr_budget.set_ms(2)
+function set_ms(ms)
+	budget_ms = tonumber(ms) or BUDGET_MS
+	log2("[olr_budget] frame budget %.1f ms", budget_ms)
+end

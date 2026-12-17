@@ -155,12 +155,12 @@ end
 local function start(st, lvl, kind, forced)
 	local c = config()
 	local sim = alife()
-	-- a free bandit of that level, and his camp mates
+	-- a free bandit of that level, and his camp mates ([sivol 2026-12-17] olr_budget rule 2: ids, fetched again)
 	local leaders = {}
 	for comm in pairs(ROBBERS) do
 		for _, id in ipairs(olr_offline_task.cached_stalkers(comm)) do
 			local se = sim:object(id)
-			if free_bandit(se) and olr_smart_index.object_level(se) == lvl then table.insert(leaders, se) end
+			if free_bandit(se) and olr_smart_index.object_level(se) == lvl then table.insert(leaders, id) end
 		end
 	end
 	if #leaders == 0 then
@@ -168,13 +168,14 @@ local function start(st, lvl, kind, forced)
 		if forced then wlog("force: no free bandit on %s", lvl) end
 		return false
 	end
-	local leader = leaders[math.random(#leaders)]
+	local leader = sim:object(leaders[math.random(#leaders)])
 	local a, b = range("watch_size")
 	local want = math.random(a, b)
 	local group = { leader }
-	for _, se in ipairs(leaders) do
+	for _, id in ipairs(leaders) do
 		if #group >= want then break end
-		if se.id ~= leader.id and se:community() == leader:community() and se.position:distance_to(leader.position) <= c.watch_group_radius then
+		local se = sim:object(id)
+		if se and se.id ~= leader.id and se:community() == leader:community() and se.position:distance_to(leader.position) <= c.watch_group_radius then
 			table.insert(group, se)
 		end
 	end
@@ -230,36 +231,71 @@ local function stop(st, i, why)
 	table.remove(st.w, i)
 end
 
+-- [sivol 2026-12-17] olr_budget (docs/OLR_FRAME_BUDGET_DESIGN.md): the bandit scan for a new watch is a pass, one id
+-- a unit, then start() whole in a call of its own; true while it is open. The pass holds comm names, the published
+-- id list and level names only. Ending watches stays whole at the start of a call.
+local pass = nil
+
 function update()
-	if not active() or olr_cfg.sleep_paused() or olr_cfg.grace_active() then return end
-	local c = config()
-	local st = state()
-	if not next(watcher) and #st.w > 0 then rebuild_watchers(st) end
-	local h = level.get_time_hours()
-	local day = h >= c.watch_start_h and h < c.watch_end_h
-	local changed = false
-	for i = #st.w, 1, -1 do
-		if now() >= st.w[i].until_t or not day then
-			stop(st, i, day and "time is up" or "evening")
-			changed = true
-		end
+	if pass and ( db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() ) then
+		pass = nil
+		return
 	end
-	if day and #st.w < c.watch_max and now() >= ( st.next or 0 ) then
-		st.next = now() + c.watch_every_h * 3600
-		changed = true
-		-- a level of the region with free bandits, else any level with them
-		local lv = {}
-		for comm in pairs(ROBBERS) do
-			for _, id in ipairs(olr_offline_task.cached_stalkers(comm)) do
-				local se = alife():object(id)
-				if free_bandit(se) then lv[olr_smart_index.object_level(se)] = true end
+	local st
+	if not pass then
+		if not active() or olr_cfg.sleep_paused() or olr_cfg.grace_active() then return end
+		local c = config()
+		st = state()
+		if not next(watcher) and #st.w > 0 then rebuild_watchers(st) end
+		local h = level.get_time_hours()
+		local day = h >= c.watch_start_h and h < c.watch_end_h
+		local changed = false
+		for i = #st.w, 1, -1 do
+			if now() >= st.w[i].until_t or not day then
+				stop(st, i, day and "time is up" or "evening")
+				changed = true
 			end
 		end
-		local list = {}
-		for l in pairs(lv) do table.insert(list, l) end
-		if #list > 0 then start(st, list[math.random(#list)]) else note("no_bandits") end
+		if not ( day and #st.w < c.watch_max and now() >= ( st.next or 0 ) ) then
+			if changed then olr_store.put(KEY, st) end
+			return
+		end
+		st.next = now() + c.watch_every_h * 3600
+		olr_store.put(KEY, st)
+		local comms = {}
+		for comm in pairs(ROBBERS) do table.insert(comms, comm) end
+		pass = { actor = db.actor, lvl = level.name(), comms = comms, ci = 1, ids = nil, i = 0, lv = {} }
+	else
+		st = state()
 	end
-	if changed then olr_store.put(KEY, st) end
+	local p = pass
+	local clock = olr_budget.clock()
+	if not p.scanned then
+		-- a level of the region with free bandits, else any level with them
+		local k = 0
+		while true do
+			local comm = p.comms[p.ci]
+			if not comm then break end
+			if not p.ids then p.ids, p.i = olr_offline_task.cached_stalkers(comm), 0 end
+			p.i = p.i + 1
+			local id = p.ids[p.i]
+			if id then
+				local se = alife():object(id)
+				if free_bandit(se) then p.lv[olr_smart_index.object_level(se)] = true end
+			else
+				p.ci, p.ids = p.ci + 1, nil
+			end
+			k = k + 1
+			if k % 16 == 0 and olr_budget.out(clock) then return true end
+		end
+		p.scanned = true
+		if olr_budget.out(clock) then return true end
+	end
+	pass = nil
+	local list = {}
+	for l in pairs(p.lv) do table.insert(list, l) end
+	if #list > 0 then start(st, list[math.random(#list)]) else note("no_bandits") end
+	olr_store.put(KEY, st)
 end
 
 -- [sivol] olr_ledger: this session's counters (name -> number), kept per game day in the save

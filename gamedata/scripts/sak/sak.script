@@ -6322,86 +6322,109 @@ function dead_volk_end()
 	end
 end
 
-function kolb_baded()
-	if kolb then return end
+-- [sivol 2026-12-17] kolb_baded and off_testobj walk the object ids as passes, about 3 ms a frame on the shared
+-- OLR budget (olr_budget; docs/OLR_FRAME_BUDGET_DESIGN.md), not all 65534 ids in one frame. A pass lives in module
+-- locals: a load or level change restarts the Lua VM and an open pass is not resumed. Each object is read and changed
+-- in its own step (nothing is carried across frames but the id cursor).
+local SAK_PASS_CHUNK = 16 -- ids between clock checks (a spoiled item reads a net packet: keep chunks short)
+local kolb_pass, testobj_pass, sak_pass_slot
 
-	local pt = profile_timer()
-	pt:start()
-
-	local temp, cnt = {}, 0
-	for id, obj in alife():objects() do
-		local p_obj=obj.parent_id
-		local nname = obj:name()
-		if (string.sub(nname,1,7)=="mutant_" or strpos(nname,"bread") or strpos(nname,"kolbasa")) and (p_obj==nil or p_obj==BAD_OBJ_ID or p_obj==0 or str_in_tab( g_sim:object( p_obj ):section_name(), { "rucksack", "inventory_box", "rukzak_inventory_box", "shadow_inventory" } ) or IsStalker(g_sim:object(p_obj))) then
-			local pk = get_netpk(obj,1)
-			local data = pk:get()
-			local new_cond=0.10
-			local iitem = obj:get_inventory_item()
-			local iicond = iitem and iitem.item_condition
-			local cond = iicond or data.condition
-			if strpos(nname,"green_kolbasa") then
-				new_cond=0.02
-			elseif strpos(nname,"kolbasa") then
-				new_cond=0.08
-			elseif strpos(nname,"mutant_chimera_kogot") then
-				new_cond=0.01
-			elseif strpos(nname,"mutant_krovosos_jaw") then
-				new_cond=0.08
-			elseif strpos(nname,"mutant_poltergeist_glas") then
-				new_cond=0.05
-			elseif strpos(nname,"mutant_hand_kontroler") then
-				new_cond=0.05
-			elseif strpos(nname,"mutant_psevdogigant_hand") then
-				new_cond=0.05
-			elseif strpos(nname,"mutant_e_chimera_kidney") then
-				new_cond=0.035
-			elseif strpos(nname,"mutant_boar_leg") then
-				new_cond=0.025	
-			elseif strpos(nname,"mutant_zombie_hand") then
-				new_cond=0.07
-			end
-			if cond and cond>0.15 then
-				data.condition=cond-new_cond
-				local cobj = client_obj(id)
-				if cobj then
-					cobj:set_condition(data.condition)
-					cnt = cnt + 1
-				elseif iicond ~= nil then
-					iitem.item_condition = data.condition
-					cnt = cnt + 1
-				else
-					pk:set(data)
-				end
-			else
-				cnt = cnt + 1
-				temp[id] = obj
-			end
-		end
+local function start_sak_pass_slot()
+	if not sak_pass_slot then
+		sak_pass_slot = { signal = "on_update", fun = this.update_sak_passes }
+		ogse_signals.get_mgr():subscribe(sak_pass_slot)
 	end
-	release_tbl(temp)
-	kolb=true
-
-	pt:stop()
-	log2("[%s.kolb_baded]: %d changed, time: %.2fms (%s)", script_name(), cnt, pt:time() / 1000, pt:time())
 end
-      
-function off_testobj()
-	local lname=level.name()
-	-- [HE-PORT]
-	local art_no_change_boxes = { "art_exchanger", "art_exchanger2", "aver_art_change_box" }
-	if game_options.BlowArtBoxDegrade == false then
-		for _, n in ipairs({
-			"esc_sak_box_0001", "mil_sak_box_0001", "dv_sak_box_0001",
-			"bar_sak_box_0001", "bar_sak_box_0002", "bar_sak_box_0003",
-			"pri_sak_box_0001", "pesh_inventory_box_0004", "yan_sak_box_0001" }) do
-			table.insert(art_no_change_boxes, n)
+
+local function stop_sak_pass_slot()
+	if sak_pass_slot then
+		ogse_signals.get_mgr():unsubscribe(sak_pass_slot)
+		sak_pass_slot = nil
+	end
+end
+
+-- one object of the spoil pass: food and mutant parts lose condition; at 0.15 or less they are released
+local function kolb_one(id, obj, p)
+	local p_obj=obj.parent_id
+	local nname = obj:name()
+	if (string.sub(nname,1,7)=="mutant_" or strpos(nname,"bread") or strpos(nname,"kolbasa")) and (p_obj==nil or p_obj==BAD_OBJ_ID or p_obj==0 or str_in_tab( g_sim:object( p_obj ):section_name(), { "rucksack", "inventory_box", "rukzak_inventory_box", "shadow_inventory" } ) or IsStalker(g_sim:object(p_obj))) then
+		local pk = get_netpk(obj,1)
+		local data = pk:get()
+		local new_cond=0.10
+		local iitem = obj:get_inventory_item()
+		local iicond = iitem and iitem.item_condition
+		local cond = iicond or data.condition
+		if strpos(nname,"green_kolbasa") then
+			new_cond=0.02
+		elseif strpos(nname,"kolbasa") then
+			new_cond=0.08
+		elseif strpos(nname,"mutant_chimera_kogot") then
+			new_cond=0.01
+		elseif strpos(nname,"mutant_krovosos_jaw") then
+			new_cond=0.08
+		elseif strpos(nname,"mutant_poltergeist_glas") then
+			new_cond=0.05
+		elseif strpos(nname,"mutant_hand_kontroler") then
+			new_cond=0.05
+		elseif strpos(nname,"mutant_psevdogigant_hand") then
+			new_cond=0.05
+		elseif strpos(nname,"mutant_e_chimera_kidney") then
+			new_cond=0.035
+		elseif strpos(nname,"mutant_boar_leg") then
+			new_cond=0.025
+		elseif strpos(nname,"mutant_zombie_hand") then
+			new_cond=0.07
+		end
+		if cond and cond>0.15 then
+			data.condition=cond-new_cond
+			local cobj = client_obj(id)
+			if cobj then
+				cobj:set_condition(data.condition)
+				p.cnt = p.cnt + 1
+			elseif iicond ~= nil then
+				iitem.item_condition = data.condition
+				p.cnt = p.cnt + 1
+			else
+				pk:set(data)
+			end
+		else
+			p.cnt = p.cnt + 1
+			release_tbl({ [id] = obj }) -- [sivol] at once (was: listed and released after the walk)
 		end
 	end
-	local excl_arts = {"af_mayatnik","af_compass","af_red_","af_dummy_green","af_unknown_"}
-	local t_changes_art_class = {}
-	for a=1,MAX_OBJ_ID do
-		local obj= g_sim:object(a)
-		if obj then 
+end
+
+-- c = olr_budget.clock(), or nil to run to the end; true once the walk is done
+local function kolb_step(p, c)
+	local id = p.cur
+	while id <= MAX_OBJ_ID do
+		local obj = g_sim:object(id)
+		if obj then kolb_one(id, obj, p) end
+		id = id + 1
+		if c and id % SAK_PASS_CHUNK == 0 and olr_budget.out(c) then
+			p.cur = id
+			return false
+		end
+	end
+	return true
+end
+
+local function kolb_finish(p)
+	kolb_pass = nil
+	log2("[%s.kolb_baded]: %d changed, time: %.2fms over %d frames", script_name(), p.cnt, p.ms, p.frames)
+end
+
+-- the "kolb" timer (twice a game day, vodka_stas_new): starts the spoil pass
+function kolb_baded()
+	if kolb or kolb_pass then return end
+	kolb = true
+	kolb_pass = { cur = 1, cnt = 0, ms = 0, frames = 0, actor = db.actor }
+	start_sak_pass_slot()
+end
+
+-- one object of the emission scan (the old loop body; changes_art_class now runs on the object itself, not after)
+local function testobj_one(a, obj, p)
+	local art_no_change_boxes, excl_arts = p.boxes, p.excl
 			local p_obj=obj.parent_id
 			local nname=obj:name()
 			local lvl_id = (p_obj == BAD_OBJ_ID and obj.level_id) or server_obj(p_obj).level_id
@@ -6460,19 +6483,36 @@ function off_testobj()
 								and level.map_has_object_spot(p_obj, "crlc_big_treasure2")==0
 								and level.map_has_object_spot(p_obj, "crlc_big_treasure3")==0
 								and level.map_has_object_spot(p_obj, "crlc_big_treasure4")==0 then
-								t_changes_art_class[a] = p_obj
+								changes_art_class(a, p_obj) -- [sivol] at once (was: listed and changed after the walk)
 							end
 						end
 					end
 				end
 			end
+end
+
+local function testobj_step(p, c)
+	local a = p.cur
+	while a <= MAX_OBJ_ID do
+		local obj = g_sim:object(a)
+		if obj then testobj_one(a, obj, p) end
+		a = a + 1
+		if c and a % SAK_PASS_CHUNK == 0 and olr_budget.out(c) then
+			p.cur = a
+			return false
 		end
 	end
-	
-	for a, p_obj in pairs(t_changes_art_class) do
-		changes_art_class(a,p_obj)
-	end
+	return true
+end
 
+local function testobj_finish(p)
+	testobj_pass = nil
+	log2("[%s.off_testobj]: scan %.2fms over %d frames", script_name(), p.ms, p.frames)
+end
+
+-- the old tail of off_testobj: it does not use the scan, so it runs first; a save during the scan and a load then
+-- skip only the rest of the scan (old artefacts that survive to the next emission), never these infos or the PDA roll
+local function testobj_tail(lname)
 	for _,v in pairs(s_tbl) do
 		v = true
 	end
@@ -6523,6 +6563,59 @@ function off_testobj()
 			set_value("brocked_flag", lua_random(min_range,max_range) - tonumber(level.get_game_difficulty()))
 		end
 	end
+end
+
+-- emission stage 3 (amk_mod.Blowout_pp) and the Warlab sleep: starts the scan; stage 4 waits for it (testobj_busy)
+function off_testobj()
+	local lname=level.name()
+	-- [HE-PORT]
+	local art_no_change_boxes = { "art_exchanger", "art_exchanger2", "aver_art_change_box" }
+	if game_options.BlowArtBoxDegrade == false then
+		for _, n in ipairs({
+			"esc_sak_box_0001", "mil_sak_box_0001", "dv_sak_box_0001",
+			"bar_sak_box_0001", "bar_sak_box_0002", "bar_sak_box_0003",
+			"pri_sak_box_0001", "pesh_inventory_box_0004", "yan_sak_box_0001" }) do
+			table.insert(art_no_change_boxes, n)
+		end
+	end
+	local excl_arts = {"af_mayatnik","af_compass","af_red_","af_dummy_green","af_unknown_"}
+	if testobj_pass then -- a second call while one is open: finish that one here first
+		testobj_step(testobj_pass, nil)
+		testobj_finish(testobj_pass)
+	end
+	testobj_pass = { cur = 1, boxes = art_no_change_boxes, excl = excl_arts, ms = 0, frames = 0, actor = db.actor }
+	start_sak_pass_slot()
+	testobj_tail(lname)
+end
+
+function testobj_busy()
+	return testobj_pass ~= nil
+end
+
+-- the on_update slot of both passes (only while one is open); the emission scan goes first
+function update_sak_passes()
+	ogse_signals.get_mgr():reschedule(0)
+	if kolb_pass and kolb_pass.actor ~= db.actor then kolb_pass = nil end
+	if testobj_pass and testobj_pass.actor ~= db.actor then testobj_pass = nil end
+	if not ( kolb_pass or testobj_pass ) then
+		stop_sak_pass_slot()
+		return
+	end
+	if not olr_budget.may_start("sak_passes") then return end
+	local t = profile_timer()
+	t:start()
+	local c = olr_budget.clock()
+	local p = testobj_pass or kolb_pass
+	local done
+	if p == testobj_pass then done = testobj_step(p, c) else done = kolb_step(p, c) end
+	t:stop()
+	local ms = t:time() / 1000
+	olr_budget.charge(ms)
+	p.ms, p.frames = p.ms + ms, p.frames + 1
+	if done then
+		if p == testobj_pass then testobj_finish(p) else kolb_finish(p) end
+	end
+	if not ( kolb_pass or testobj_pass ) then stop_sak_pass_slot() end
 end
 function pda_will_brock()
 	db.actor:give_info_portion("pda_is_broken")

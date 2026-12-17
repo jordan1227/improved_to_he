@@ -82,6 +82,33 @@ function pick_travel_target(sim, sec)
 	return tname
 end
 
+-- [sivol 2026-12-17] a lookup by name walks the whole server registry (8-29 ms for the list every 5 s): the info is
+-- read first, ids are kept, and at most one name is looked up per call
+local travel_ids = {} -- name -> id
+local travel_miss = {} -- name -> time_global() before which a missing name is not looked up again
+local MISS_RETRY_MS = 60000
+local travel_owner = nil -- the actor the two tables belong to (a load starts them again, as olr_store does)
+local function travel_object(sim, name, may_look)
+	if travel_owner ~= db.actor then
+		travel_ids, travel_miss, travel_owner = {}, {}, db.actor
+	end
+	local id = travel_ids[name]
+	if id then
+		local se = sim:object(id)
+		if se and se:name() == name then return se, may_look end
+		travel_ids[name] = nil
+	end
+	if not may_look or ( travel_miss[name] or 0 ) > time_global() then return nil, may_look end
+	local se = sim:object(name)
+	if se then
+		travel_ids[name] = se.id
+		travel_miss[name] = nil
+	else
+		travel_miss[name] = time_global() + MISS_RETRY_MS
+	end
+	return se, false
+end
+
 function sim_location_traveling()
 	if not db.actor then return end
 	if #sectionsa == 0 then return end
@@ -90,11 +117,13 @@ function sim_location_traveling()
 	if not sim then return end
 	if not olr_smart_index.ensure() then return end -- [HE-PORT]
 
+	local may_look = true
 	for _, val in ipairs(sectionsa) do
-		if val then
-			local sec = sim:object(val[1])
+		if val and has_alife_info(val[2]) then
+			local sec
+			sec, may_look = travel_object(sim, val[1], may_look)
 			-- [HE-PORT]
-			if sec and sec:alive() and has_alife_info(val[2]) and not olr_protected.is_travel_blocked(val[1]) then
+			if sec and sec:alive() and not olr_protected.is_travel_blocked(val[1]) then
 				local gvid = sec.m_game_vertex_id
 				if gvid and game_graph():valid_vertex_id(gvid) then
 					local sec_level = sim:level_name(game_graph():vertex(gvid):level_id())

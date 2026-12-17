@@ -5,14 +5,83 @@ local initialized = false
 -- silent for 10 s after a load)
 local PERF_LOG_MS = 5
 local function timed(name, fn, arg)
+	local n0, b0 = olr_smart_index.move_stats() -- [sivol] the moves (brain updates) inside this call
 	local timer = profile_timer()
 	timer:start()
-	fn(arg)
+	local result = fn(arg)
 	timer:stop()
 	local ms = timer:time() / 1000
+	olr_budget.charge(ms) -- [sivol 2026-12-17] one OLR frame account (olr_budget)
 	if ms >= PERF_LOG_MS then
-		log2("[olr_perf] %s %.1f ms", name, ms)
+		local n1, b1 = olr_smart_index.move_stats()
+		if n1 > n0 then
+			log2("[olr_perf] %s %.1f ms (%d moves, %.1f ms brain update)", name, ms, n1 - n0, b1 - b0)
+		else
+			log2("[olr_perf] %s %.1f ms", name, ms)
+		end
 	end
+	return result
+end
+
+-- [sivol 2026-12-17] a budgeted sub-update whose update() returns true while its pass is open
+-- (docs/OLR_FRAME_BUDGET_DESIGN.md): one log line per pass, when its largest single call reached PERF_LOG_MS or the
+-- pass took PASS_LOG_MS in all
+local PASS_LOG_MS = 20
+local open_passes = {} -- name -> { ms, frames, max, moves, brain }
+local function timed_pass(name, fn, arg)
+	local rec = open_passes[name]
+	if not rec then
+		rec = { ms = 0, frames = 0, max = 0, moves = 0, brain = 0 }
+	end
+	-- the moves made inside this pass's own calls (other modules move NPCs in the frames between)
+	local n0, b0 = olr_smart_index.move_stats()
+	local timer = profile_timer()
+	timer:start()
+	local busy = fn(arg) == true
+	timer:stop()
+	local ms = timer:time() / 1000
+	olr_budget.charge(ms)
+	local n1, b1 = olr_smart_index.move_stats()
+	rec.moves, rec.brain = rec.moves + n1 - n0, rec.brain + b1 - b0
+	rec.ms, rec.frames = rec.ms + ms, rec.frames + 1
+	if ms > rec.max then rec.max = ms end
+	if busy then
+		open_passes[name] = rec
+		return true
+	end
+	open_passes[name] = nil
+	if rec.max >= PERF_LOG_MS or rec.ms >= PASS_LOG_MS then
+		local moves = rec.moves > 0 and string.format(" (%d moves, %.1f ms brain update)", rec.moves, rec.brain) or ""
+		if rec.frames == 1 then
+			log2("[olr_perf] %s %.1f ms%s", name, rec.ms, moves)
+		else
+			log2("[olr_perf] %s pass %.1f ms over %d frames, max step %.1f ms%s", name, rec.ms, rec.frames, rec.max, moves)
+		end
+	end
+	return false
+end
+
+-- [sivol 2026-12-17] waits (next frame) while this frame's OLR budget is spent; every frame while its pass is open,
+-- else every period_ms
+local function budgeted(name, fn, period_ms, arg)
+	local mgr = ogse_signals.get_mgr()
+	if not olr_budget.may_start(name) then
+		mgr:reschedule(0)
+		return
+	end
+	local busy = timed_pass(name, fn, arg)
+	mgr:reschedule(busy and 0 or period_ms)
+end
+
+-- [sivol 2026-12-17] the passes sliced before the shared budget: same deferral, their own perf lines
+local function budgeted_sliced(name, fn, period_ms)
+	local mgr = ogse_signals.get_mgr()
+	if not olr_budget.may_start(name) then
+		mgr:reschedule(0)
+		return
+	end
+	local busy = timed(name, fn)
+	mgr:reschedule(busy and 0 or period_ms)
 end
 
 function attach(sm)
@@ -242,14 +311,12 @@ end
 
 -- [HE-PORT]
 function upd_lives(delta)
-	ogse_signals.get_mgr():reschedule(10000)
-	timed("lives", olr_lives.update)
+	budgeted("lives", olr_lives.update, 10000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_services(delta)
-	ogse_signals.get_mgr():reschedule(20000)
-	timed("services", olr_services.update)
+	budgeted("services", olr_services.update, 20000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
@@ -260,8 +327,7 @@ end
 
 -- [HE-PORT]
 function upd_rest(delta)
-	ogse_signals.get_mgr():reschedule(20000)
-	timed("rest", olr_rest.update)
+	budgeted("rest", olr_rest.update, 20000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT] docs/ALIFE_NEXT_DESIGN.md 8.6
@@ -273,31 +339,26 @@ end
 -- [HE-PORT]
 -- [HE-PORT]
 function upd_daytrips(delta)
-	ogse_signals.get_mgr():reschedule(5000)
-	timed("daytrips", olr_daytrips.update)
+	budgeted("daytrips", olr_daytrips.update, 5000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_regroup(delta)
-	ogse_signals.get_mgr():reschedule(20000)
-	timed("regroup", olr_regroup.update)
+	budgeted("regroup", olr_regroup.update, 20000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_roadwatch(delta)
-	ogse_signals.get_mgr():reschedule(10000)
-	timed("roadwatch", olr_roadwatch.update)
+	budgeted("roadwatch", olr_roadwatch.update, 10000) -- [sivol 2026-12-17] olr_budget
 end
 
 function upd_gear(delta)
-	ogse_signals.get_mgr():reschedule(30000)
-	timed("gear", olr_gear.update)
+	budgeted("gear", olr_gear.update, 30000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_robbery(delta)
-	ogse_signals.get_mgr():reschedule(15000)
-	timed("robbery", olr_robbery.update)
+	budgeted("robbery", olr_robbery.update, 15000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
@@ -314,20 +375,17 @@ end
 
 -- [HE-PORT]
 function upd_hunts(delta)
-	ogse_signals.get_mgr():reschedule(30000)
-	timed("hunts", olr_offline_hunts.update)
+	budgeted("hunts", olr_offline_hunts.update, 30000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_patrols(delta)
-	ogse_signals.get_mgr():reschedule(15000)
-	timed("patrols", olr_patrols.update)
+	budgeted("patrols", olr_patrols.update, 15000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_night(delta)
-	ogse_signals.get_mgr():reschedule(20000)
-	timed("night", olr_night.update)
+	budgeted("night", olr_night.update, 20000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
@@ -338,20 +396,28 @@ end
 
 -- [HE-PORT]
 function upd_amk_roads(delta)
-	ogse_signals.get_mgr():reschedule(10000)
-	timed("amk_roads", olr_amk_offline.roads_update)
+	-- [sivol] a road pass runs a few ms a frame: every frame while one runs
+	budgeted_sliced("amk_roads", olr_amk_offline.roads_update, 10000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_population(delta)
-	ogse_signals.get_mgr():reschedule(60000)
-	timed("population", olr_population.update)
+	budgeted("population", olr_population.update, 60000) -- [sivol 2026-12-17] olr_budget
 end
 
--- [sivol] the sliced population recount: every frame while one runs, else a look each second
+-- [sivol] the sliced population recount: every frame while one runs, else a look every 0.1 s (an idle look is one
+-- nil check; the count started at a load should not wait a second before its first slice)
 function upd_population_count(delta)
-	local busy = olr_population.count_step()
-	ogse_signals.get_mgr():reschedule(busy and 0 or 1000)
+	if olr_population.count_busy() and not olr_budget.may_start("population_count") then -- [sivol] olr_budget
+		ogse_signals.get_mgr():reschedule(0)
+		return
+	end
+	local timer = profile_timer()
+	timer:start()
+	local busy = olr_population.count_step(olr_budget.step_ms())
+	timer:stop()
+	olr_budget.charge(timer:time() / 1000)
+	ogse_signals.get_mgr():reschedule(busy and 0 or 100)
 end
 
 -- [HE-PORT]
@@ -362,8 +428,7 @@ end
 
 -- [HE-PORT]
 function upd_underground(delta)
-	ogse_signals.get_mgr():reschedule(20000)
-	timed("underground", olr_underground.update)
+	budgeted("underground", olr_underground.update, 20000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
@@ -374,20 +439,17 @@ end
 
 -- [HE-PORT]
 function upd_reactive(delta)
-	ogse_signals.get_mgr():reschedule(30000)
-	timed("reactive", olr_reactive.update)
+	budgeted("reactive", olr_reactive.update, 30000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_trader_runs(delta)
-	ogse_signals.get_mgr():reschedule(20000)
-	timed("trader_runs", olr_trader_runs.update)
+	budgeted("trader_runs", olr_trader_runs.update, 20000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_post_watch(delta)
-	ogse_signals.get_mgr():reschedule(10000)
-	timed("post_watch", olr_post_watch.update)
+	budgeted("post_watch", olr_post_watch.update, 10000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
@@ -411,14 +473,13 @@ end
 
 -- [HE-PORT]
 function upd_monster_level_sweep(delta)
-	ogse_signals.get_mgr():reschedule(10000)
-	timed("monster_level_sweep", olr_offline_task.monster_level_sweep)
+	budgeted("monster_level_sweep", olr_offline_task.monster_level_sweep, 10000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_danger_sweep(delta)
-	ogse_signals.get_mgr():reschedule(10000)
-	timed("danger_sweep", olr_offline_task.danger_sweep)
+	-- [sivol] the offline half runs a few ms a frame: every frame while a pass runs
+	budgeted_sliced("danger_sweep", olr_offline_task.danger_sweep, 10000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
@@ -429,19 +490,18 @@ end
 
 -- [HE-PORT]
 function upd_squad_roam(delta)
-	ogse_signals.get_mgr():reschedule(15000)
-	timed("squad_roam", olr_squads.roam_update)
+	-- [sivol] a roam pass runs a few ms a frame: every frame while one runs
+	budgeted_sliced("squad_roam", olr_squads.roam_update, 15000) -- [sivol 2026-12-17] olr_budget
 end
 
 -- [HE-PORT]
 function upd_faction_roam(delta)
-	ogse_signals.get_mgr():reschedule(10000)
-	timed("faction_roam", olr_offline_task.roam_update)
+	-- [sivol] a migration pass runs a few ms a frame: every frame while one runs or waits
+	budgeted_sliced("faction_roam", olr_offline_task.roam_update, 10000) -- [sivol 2026-12-17] olr_budget
 end
 
 function upd_timers(delta)
-	ogse_signals.get_mgr():reschedule(1000)
-	timed("timers", olr_timers.upd)
+	budgeted("timers", olr_timers.upd, 1000) -- [sivol 2026-12-17] olr_budget
 end
 
 function upd_offline_walk(delta)
@@ -455,8 +515,7 @@ function upd_location_traveling(delta)
 end
 
 function upd_squads(delta)
-	ogse_signals.get_mgr():reschedule(3000)
-	timed("squads", olr_squads.update)
+	budgeted("squads", olr_squads.update, 3000) -- [sivol 2026-12-17] olr_budget
 end
 
 function upd_raids(delta)
@@ -465,8 +524,7 @@ function upd_raids(delta)
 end
 
 function upd_monster_squads(delta)
-	ogse_signals.get_mgr():reschedule(3000)
-	timed("monster_squads", olr_monster_squads.update)
+	budgeted("monster_squads", olr_monster_squads.update, 3000) -- [sivol 2026-12-17] olr_budget
 end
 
 function upd_online_depart(delta)

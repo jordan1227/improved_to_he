@@ -4,17 +4,17 @@ function attach( sm )
 end
 
 function on_info( npc, info_id )
-	if info_id == "time_morning" then 
-		if math.fmod( timers.Get_Game_Days(), 3 ) == 0 then	
+	if info_id == "time_morning" then
+		if math.fmod( timers.Get_Game_Days(), 3 ) == 0 then
+			request_arts_pass() -- [sivol 2026-12-17] remove_value( "generated_arts_news" ) + a sliced pass (see generate_npcs_arts)
+		end
+	elseif info_id == "time_night" then
+		unsubscribe()
+	elseif info_id == "vybros_info" then
 			remove_value( "generated_arts_news" )
-			generate_npcs_arts()
-		end	
-	elseif info_id == "time_night" then 
-		unsubscribe()		
-	elseif info_id == "vybros_info" then 
-			remove_value( "generated_arts_news" )	
-		unsubscribe()		
- 	end	
+		unsubscribe()
+		arts_pass_drop_ads() -- [sivol 2026-12-17] an open pass still hands out the arts, but collects no ads
+	end
 end
 
 local CAPSULE_CHANCE = 3
@@ -75,88 +75,229 @@ local function resolve_art( art )
 	return art, dyn, nil
 end
 
-function generate_npcs_arts()
-	local ini = system_ini()
-	local generated_arts_news = {}
-	for a = 1, MAX_OBJ_ID do
-		local npc = g_sim:object( a )
-		if 
-			npc 
-			and IsStalker( npc ) 
-			and npc.alive 
-			and npc:alive() 
-			and ( npc.m_story_id == nil or npc.m_story_id == NONE_SID or npc.m_story_id == NONE_CL_SID ) 
-			and not str_in_tab( npc:name(), non_tradable_npces )
-			and npc.level_name ~= "l10_radar"
-		then 
-			if str_in_tab( npc:community(), { "dolg", "freedom", "stalker", "green", "ecolog" } ) then
-		
-				local ids, cnt = registry.inv_objects( npc.id, true )
-				for n = 1, cnt do
-					local obj = g_sim:object( ids[ n ] )
-					if obj and obj.section_name then
-						local sec = obj:section_name()
-						if strpos( sec, "^af_" ) or strpos( sec, "arc_art_box_" ) or nlc_capsules.is_capsule_section( sec ) then	
-							-- log2( "art to release is %s", obj:name() )					
-							if not olr_trader_runs.take_unsold( npc, obj ) then misc.release_obj( obj ) end -- [HE-PORT]
-						end
-					end
-				end	
-				
-				if lua_random() < 0.07 then 
-					local npc_on_lvl = balance.level_poisoned[ npc.level_name ]
-					local lvl = ( npc_on_lvl < 1.3 and 1 ) or ( npc_on_lvl < 1.5 and 2 ) or 5 
-					if lvl == 5 and lua_random( 100 ) > CAPSULE_CHANCE then lvl = 2 end
-					local allow_box = lua_random( 100 ) <= CONTAINER_CHANCE
-					local art, real_section, dyn, capsule_payload, art_stat
-					for try = 1, 10 do
-						art = kotovod.rnd_rec_art_info( kotovod.tbl_arts, lvl )
-						real_section, dyn, capsule_payload = resolve_art( art )
-						art_stat = sak_dialog.read_if_exist( ini, real_section, "radiation_restore_speed", -1 )
-						if art_stat <= 0 or allow_box then break end
-						art = nil
-					end
-					local con = ( lvl == 5 and lua_random( 70, 99 ) ) or lua_random( 35, 80 )	
+-- [sivol 2026-12-17] The morning pass runs sliced over frames on the shared OLR frame budget
+-- (docs/OLR_FRAME_BUDGET_DESIGN.md, sections 3 and 5). It used to call registry.inv_objects (a 65534-id walk) for each
+-- of ~370 stalkers in one call (4 s). Now one id walk ("scan") collects the eligible stalkers and every parent's held
+-- arts, then "give" handles one stalker per unit, in id order, with the same tests, chances and RNG calls as before.
+-- The pass lives in module locals only: a load or level change (Lua VM restart) drops it; the NPCs handled before a
+-- save keep their new arts, the rest get none this cycle; this cycle's ads are written only when the pass ends, so a
+-- save in the middle of it keeps no ads.
+local SCAN_CHUNK = 256 -- ids between two clock reads in the scan
+local NO_PARENT = 65535 -- parent_id of an object nobody holds (never a stalker id: MAX_OBJ_ID is 65534)
+local TRADE_COMMUNITIES = { "dolg", "freedom", "stalker", "green", "ecolog" }
 
-					local container = ""
-					if art and art_stat > 0 then 
-						container = ( art_stat <= 0.0004 and "arc_art_box_8basic" ) or ( art_stat <= 0.0008 and "arc_art_box_basic" ) or "arc_art_box_1basic" -- x2/3 with the belt rescale (docs/FPS_TIMING_DESIGN.md 7)
-					end	
+local arts_pass = nil -- the open pass
+local arts_pass_next = false -- a time_morning came while a pass was open
+local arts_pass_slot = nil -- its on_update slot while a pass is open
 
-					local section = container ~= "" and container or ( capsule_payload and nlc_capsules.shell( capsule_payload ) or art )
-					local obj = art and misc.spawn_to( section, npc )
-					misc.process_spawn()
-					if obj then 
-						local pk = get_netpk( obj, 1 )             
-						local data = pk:get()
-						if container ~= "" then
-							local slots = get_u32(container, "container_slots") or 8
-							local arts = {}
-							for i = 1, slots do table.insert(arts, {}) end
-							arts[1] = {
-								section = capsule_payload and nlc_capsules.shell( capsule_payload ) or real_section,
-								condition = con * 0.01,
-								custom_data = capsule_payload and nlc_capsules.encode( capsule_payload ) or nil
-							}
-							data.custom_data = arc_radiation.encode_custom_data(arts, container, slots)
-						else	
-							params.upd_condition( obj, con * 0.01 )
-							data.condition = con * 0.01
-							if capsule_payload then
-								data.custom_data = nlc_capsules.encode( capsule_payload, data.custom_data )
-							end
-						end	
-						pk:set( data )								
-					end
-					
-					if obj then
-						table.insert( generated_arts_news, { name = npc:name(), art = art, dyn = dyn } )
-					end
-				end				
+local function is_art_section( sec )
+	return strpos( sec, "^af_" ) or strpos( sec, "arc_art_box_" ) or nlc_capsules.is_capsule_section( sec )
+end
+
+local function npc_eligible( npc )
+	return npc
+		and IsStalker( npc )
+		and npc.alive
+		and npc:alive()
+		and ( npc.m_story_id == nil or npc.m_story_id == NONE_SID or npc.m_story_id == NONE_CL_SID )
+		and not str_in_tab( npc:name(), non_tradable_npces )
+		and npc.level_name ~= "l10_radar"
+		and str_in_tab( npc:community(), TRADE_COMMUNITIES )
+end
+
+local function new_arts_pass()
+	return { phase = "scan", cur = 1, stalkers = {}, bags = {}, i = 1, news = {}, ads = true, spawned = 0,
+		ms = 0, frames = 0, actor = db.actor }
+end
+
+-- scan: one id walk; stalkers in id order, bags[ parent_id ] = held art ids (for any parent: an item id can be lower
+-- than its owner's). Returns true once the walk is done.
+local function arts_scan( p, c )
+	local stalkers, bags = p.stalkers, p.bags
+	local id = p.cur
+	while id <= MAX_OBJ_ID do
+		local obj = g_sim:object( id )
+		if obj then
+			if npc_eligible( obj ) then
+				table.insert( stalkers, id )
 			end
-		end	
+			local pid = obj.parent_id
+			if pid ~= NO_PARENT and obj.section_name and is_art_section( obj:section_name() ) then
+				local bag = bags[ pid ]
+				if not bag then
+					bag = {}
+					bags[ pid ] = bag
+				end
+				table.insert( bag, id )
+			end
+		end
+		id = id + 1
+		if c and id % SCAN_CHUNK == 0 and olr_budget.out( c ) then
+			p.cur = id
+			return false
+		end
 	end
-	set_value( "generated_arts_news", generated_arts_news )
+	p.phase = "give"
+	return true
+end
+
+-- give: one stalker, whole (release held arts, then the 7% roll, art pick, container, spawn, netpacket edit, ad)
+local function arts_give( p, id )
+	local npc = g_sim:object( id )
+	if not npc_eligible( npc ) then return end
+	local bag = p.bags[ id ]
+	if bag then
+		p.bags[ id ] = nil
+		for _, item_id in ipairs( bag ) do -- ascending ids, as registry.inv_objects gave them
+			local obj = g_sim:object( item_id )
+			if obj and obj.parent_id == npc.id and obj.section_name and is_art_section( obj:section_name() ) then
+				-- log2( "art to release is %s", obj:name() )
+				if not olr_trader_runs.take_unsold( npc, obj ) then misc.release_obj( obj ) end -- [HE-PORT]
+			end
+		end
+	end
+
+	if lua_random() < 0.07 then
+		local ini = system_ini()
+		local npc_on_lvl = balance.level_poisoned[ npc.level_name ]
+		local lvl = ( npc_on_lvl < 1.3 and 1 ) or ( npc_on_lvl < 1.5 and 2 ) or 5
+		if lvl == 5 and lua_random( 100 ) > CAPSULE_CHANCE then lvl = 2 end
+		local allow_box = lua_random( 100 ) <= CONTAINER_CHANCE
+		local art, real_section, dyn, capsule_payload, art_stat
+		for try = 1, 10 do
+			art = kotovod.rnd_rec_art_info( kotovod.tbl_arts, lvl )
+			real_section, dyn, capsule_payload = resolve_art( art )
+			art_stat = sak_dialog.read_if_exist( ini, real_section, "radiation_restore_speed", -1 )
+			if art_stat <= 0 or allow_box then break end
+			art = nil
+		end
+		local con = ( lvl == 5 and lua_random( 70, 99 ) ) or lua_random( 35, 80 )
+
+		local container = ""
+		if art and art_stat > 0 then
+			container = ( art_stat <= 0.0004 and "arc_art_box_8basic" ) or ( art_stat <= 0.0008 and "arc_art_box_basic" ) or "arc_art_box_1basic" -- x2/3 with the belt rescale (docs/FPS_TIMING_DESIGN.md 7)
+		end
+
+		local section = container ~= "" and container or ( capsule_payload and nlc_capsules.shell( capsule_payload ) or art )
+		local obj = art and misc.spawn_to( section, npc )
+		misc.process_spawn()
+		if obj then
+			local pk = get_netpk( obj, 1 )
+			local data = pk:get()
+			if container ~= "" then
+				local slots = get_u32(container, "container_slots") or 8
+				local arts = {}
+				for i = 1, slots do table.insert(arts, {}) end
+				arts[1] = {
+					section = capsule_payload and nlc_capsules.shell( capsule_payload ) or real_section,
+					condition = con * 0.01,
+					custom_data = capsule_payload and nlc_capsules.encode( capsule_payload ) or nil
+				}
+				data.custom_data = arc_radiation.encode_custom_data(arts, container, slots)
+			else
+				params.upd_condition( obj, con * 0.01 )
+				data.condition = con * 0.01
+				if capsule_payload then
+					data.custom_data = nlc_capsules.encode( capsule_payload, data.custom_data )
+				end
+			end
+			pk:set( data )
+		end
+
+		if obj then
+			p.spawned = p.spawned + 1
+			if p.ads then -- a blowout during the pass stops the ads, not the arts
+				-- id / item: the ad looks its NPC and item up by id (generate_art_news)
+				table.insert( p.news, { name = npc:name(), art = art, dyn = dyn, id = npc.id, item = obj.id } )
+			end
+		end
+	end
+end
+
+-- one call of the open pass; c == nil runs it to the end. Returns true while the pass stays open.
+local function arts_pass_step( p, c )
+	if p.phase == "scan" then
+		if not arts_scan( p, c ) then return true end
+		if c and olr_budget.out( c ) then return true end
+	end
+	local list = p.stalkers
+	while p.i <= #list do
+		local id = list[ p.i ]
+		p.i = p.i + 1
+		arts_give( p, id )
+		if c and p.i <= #list and olr_budget.out( c ) then return true end
+	end
+	return false
+end
+
+local function stop_arts_pass_slot()
+	if arts_pass_slot then
+		ogse_signals.get_mgr():unsubscribe( arts_pass_slot )
+		arts_pass_slot = nil
+	end
+end
+
+-- runs one call of the open pass and closes it when done (then starts a waiting one); returns the call's ms
+local function run_arts_pass( c )
+	local p = arts_pass
+	local timer = profile_timer()
+	timer:start()
+	local busy = arts_pass_step( p, c )
+	timer:stop()
+	local ms = timer:time() / 1000
+	p.ms, p.frames = p.ms + ms, p.frames + 1
+	if not busy then
+		if p.ads then set_value( "generated_arts_news", p.news ) end
+		log2( "[trade_arts_news] pass: %d stalkers, %d spawned, %.1f ms over %d frames", #p.stalkers, p.spawned, p.ms, p.frames )
+		arts_pass = nil
+		if arts_pass_next then
+			arts_pass_next = false
+			remove_value( "generated_arts_news" )
+			arts_pass = new_arts_pass()
+		end
+	end
+	return ms
+end
+
+-- the pass's on_update slot: every frame while the pass is open, waiting while the frame's OLR budget is spent
+function update_arts_pass()
+	ogse_signals.get_mgr():reschedule( 0 )
+	if arts_pass and ( db.actor == nil or db.actor ~= arts_pass.actor ) then
+		arts_pass, arts_pass_next = nil, false
+	end
+	if not arts_pass then
+		stop_arts_pass_slot()
+		return
+	end
+	if not olr_budget.may_start( "trade_arts_news" ) then return end
+	olr_budget.charge( run_arts_pass( olr_budget.clock() ) )
+	if not arts_pass then stop_arts_pass_slot() end
+end
+
+-- time_morning on every third day: drop the old ads and start a pass, or start it after the open one
+function request_arts_pass()
+	if arts_pass then
+		arts_pass_next = true
+		return
+	end
+	remove_value( "generated_arts_news" )
+	arts_pass = new_arts_pass()
+	if not arts_pass_slot then
+		arts_pass_slot = { signal = "on_update", fun = this.update_arts_pass }
+		ogse_signals.get_mgr():subscribe( arts_pass_slot )
+	end
+end
+
+-- vybros_info: the open pass writes no ads
+function arts_pass_drop_ads()
+	if arts_pass then arts_pass.ads = false end
+end
+
+-- synchronous, for the console: runs the open pass (or a new one) to the end in this call
+function generate_npcs_arts()
+	if not arts_pass then arts_pass = new_arts_pass() end
+	while arts_pass do run_arts_pass( nil ) end
+	stop_arts_pass_slot()
 end
 
 -- Checks whether the item currently sitting in the npc's inventory still
@@ -199,18 +340,38 @@ function generate_art_news()
 		return
 	end	
 	local rnd = lua_random( #news_table )
-	local npc = g_sim:object( news_table[ rnd ].name )
+	local entry = news_table[ rnd ]
+	-- [sivol 2026-12-17] look up by the stored id (name checked: ids are reused); entries from older saves have no id
+	local npc
+	if entry.id then
+		npc = g_sim:object( entry.id )
+		if npc and npc:name() ~= entry.name then npc = nil end
+	else
+		npc = g_sim:object( entry.name )
+	end
 	if not npc or not ( npc.alive and npc:alive() ) then return end
-	local art = news_table[ rnd ].art
-	local dyn = news_table[ rnd ].dyn
-	local ids, cnt = registry.inv_objects( npc.id, true )
-	for n = 1, cnt do
-		local obj = g_sim:object( ids[ n ] )
-		if item_matches_art( obj, art ) then	
-			make_art_news( npc, art, dyn )
-			table.remove( news_table, rnd )		
+	local art = entry.art
+	local dyn = entry.dyn
+	-- [sivol 2026-12-17] the spawned item first; the full inventory walk only if it moved or the entry has no item id
+	local found = false
+	if entry.item then
+		local obj = g_sim:object( entry.item )
+		found = obj ~= nil and obj.parent_id == npc.id and item_matches_art( obj, art ) and true or false
+	end
+	if not found then
+		local ids, cnt = registry.inv_objects( npc.id, true )
+		for n = 1, cnt do
+			local obj = g_sim:object( ids[ n ] )
+			if item_matches_art( obj, art ) then
+				found = true
+				break -- [sivol 2026-12-17] one ad per entry: without the break a second match sent it twice and removed another entry
+			end
 		end
-	end	
+	end
+	if found then
+		make_art_news( npc, art, dyn )
+		table.remove( news_table, rnd )
+	end
 	if #news_table < 1 then 
 		unsubscribe()
 	end	

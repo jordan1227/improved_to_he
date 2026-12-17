@@ -108,35 +108,65 @@ local function pick_alpha(region)
 end
 
 -- a lair is a smart with prey around it: most mutants have no smart of their own
-local function pick_lair(region)
+-- [sivol 2026-12-17] olr_budget: a sliced scan. ls = { region, ids, i, prey, lvls, li, recs, ri, list } holds ids,
+-- names, numbers and copies of the prey positions (vectors it made); the smarts are fetched again by name. With a
+-- clock c it stops when the call's budget is used (true = stopped), without one (test_here) it runs to the end
+local function lair_scan_begin(region)
+	return { region = region, ids = olr_offline_task.cached_monsters(), i = 1, prey = {} }
+end
+
+local function lair_scan(ls, c)
 	local sim = alife()
-	local c = config()
-	local prey = {}
-	for _, id in ipairs(olr_offline_task.cached_monsters()) do
+	local cf = config()
+	local ids = ls.ids
+	while ls.i <= #ids do
+		local id = ids[ls.i]
+		ls.i = ls.i + 1
 		local se = sim:object(id)
 		local lvl = se and IsMonster(se) and se:alive() and is_prey(se:section_name()) and olr_smart_index.object_level(se)
-		if lvl and region[lvl] and c.levels[lvl] then
-			prey[lvl] = prey[lvl] or {}
-			table.insert(prey[lvl], se.position)
+		if lvl and ls.region[lvl] and cf.levels[lvl] then
+			ls.prey[lvl] = ls.prey[lvl] or {}
+			table.insert(ls.prey[lvl], vector():set(se.position))
 		end
+		if c and ls.i <= #ids and ls.i % 32 == 0 and olr_budget.out(c) then return true end
 	end
-	local list = {}
-	for lvl, spots in pairs(prey) do
-		for _, rec in ipairs(olr_smart_index.smarts_near(lvl, 0, 0)) do
+	if not ls.lvls then
+		ls.lvls, ls.li, ls.list = {}, 1, {}
+		for lvl in pairs(ls.prey) do table.insert(ls.lvls, lvl) end
+		if c and olr_budget.out(c) then return true end
+	end
+	while ls.li <= #ls.lvls do
+		local lvl = ls.lvls[ls.li]
+		local spots = ls.prey[lvl]
+		if not ls.recs then ls.recs, ls.ri = olr_smart_index.smarts_near(lvl, 0, 0), 1 end
+		local recs = ls.recs
+		while ls.ri <= #recs do
+			local rec = recs[ls.ri]
+			ls.ri = ls.ri + 1
 			local smart = olr_smart_index.get_obj(rec.name)
 			if smart and not olr_cfg.camp_list()[rec.name] and olr_smart_index.is_story_open(rec.name) and not olr_smart_index.is_locked(rec.name) then
 				local n = 0
 				for _, pos in ipairs(spots) do
-					if pos:distance_to(smart.position) <= c.patrol_lair_dist then n = n + 1 end
+					if pos:distance_to(smart.position) <= cf.patrol_lair_dist then n = n + 1 end
 				end
-				if n >= c.patrol_lair_min then
+				if n >= cf.patrol_lair_min then
 					-- [HE-PORT] 8.35: a lair with real loose artefacts near it is worth more of a walk
 					local arts = olr_offline_hunts.arts_near and olr_offline_hunts.arts_near(lvl, smart.position) or 0
-					table.insert(list, { name = rec.name, level = lvl, smart = smart, n = n, arts = arts, w = n + c.patrol_art_weight * arts })
+					table.insert(ls.list, { name = rec.name, level = lvl, n = n, arts = arts, w = n + cf.patrol_art_weight * arts })
 				end
 			end
+			if c and ls.ri <= #recs and ls.ri % 4 == 0 and olr_budget.out(c) then return true end
 		end
+		ls.recs, ls.ri = nil, nil
+		ls.li = ls.li + 1
+		if c and ls.li <= #ls.lvls and olr_budget.out(c) then return true end
 	end
+	return false
+end
+
+-- after the scan, in one go: the few lairs to try
+local function lair_pick(ls)
+	local list = ls.list
 	plog("lairs near here: %d", #list)
 	-- weighted by prey and artefacts, a few at most: not every lair has somewhere friendly to gather
 	local out = {}
@@ -150,10 +180,23 @@ local function pick_lair(region)
 		end
 		local pick = table.remove(list, k)
 		plog("lair %s on %s: %d prey, %d artefacts near", pick.name, pick.level, pick.n, pick.arts)
-		local pos = pick.smart.position
-		table.insert(out, { kind = "raid", lair = pick.name, level = pick.level, x = pos.x, y = pos.y, z = pos.z, lv = pick.smart.m_level_vertex_id, count = pick.n })
+		local smart = olr_smart_index.get_obj(pick.name) -- [sivol 2026-12-17] fetched again after the scan
+		if smart and ( olr_smart_index.is_locked(pick.name) or not olr_smart_index.is_story_open(pick.name) ) then
+			plog("lair %s: locked or closed meanwhile", pick.name)
+		elseif smart then
+			local pos = smart.position
+			table.insert(out, { kind = "raid", lair = pick.name, level = pick.level, x = pos.x, y = pos.y, z = pos.z, lv = smart.m_level_vertex_id, count = pick.n })
+		else
+			plog("lair %s: the smart is gone", pick.name)
+		end
 	end
 	return out
+end
+
+local function pick_lair(region)
+	local ls = lair_scan_begin(region)
+	lair_scan(ls, nil)
+	return lair_pick(ls)
 end
 
 -- ---------------------------------------------------------------------------
@@ -186,13 +229,16 @@ local function pick_from(comms, allowed, want, x, z)
 				local saver = olr_lives.goal_name and olr_lives.goal_name(se) == "cash" and config().patrol_cash_pref or 0 -- [HE-PORT] 8.38
 				local vet = olr_amk_offline.tier_of(se)
 				vet = ( vet == "veteran" or vet == "master" ) and config().patrol_vet_pref or 0 -- [HE-PORT] 8.42
-				table.insert(list, { se = se, score = math.sqrt(dx * dx + dz * dz) - se:rank() * 0.2 + math.random(200) - saver - vet })
+				table.insert(list, { id = id, score = math.sqrt(dx * dx + dz * dz) - se:rank() * 0.2 + math.random(200) - saver - vet }) -- [sivol 2026-12-17] ids, rule 2
 			end
 		end
 	end
 	table.sort(list, function(a, b) return a.score < b.score end)
 	local out = {}
-	for i = 1, math.min(want, #list) do table.insert(out, list[i].se) end
+	for i = 1, math.min(want, #list) do
+		local se = sim:object(list[i].id)
+		if se then table.insert(out, se) end
+	end
 	return out
 end
 
@@ -331,12 +377,25 @@ local function finish(p, result)
 end
 
 -- a friendly place to gather; the reasons others were passed over go to the log
-local function find_rally(t, lvl)
+-- [sivol 2026-12-17] olr_budget: sliced per smart (enemies_around/mutants_around walk every enemy and mutant for each).
+-- rs = { lvl, recs, i, min2, why } holds names and numbers; the smart is fetched on its turn. Returns the smart's name,
+-- false if there is none on this level, nil when stopped (only with a clock c)
+local function rally_begin(t, lvl)
 	local c = config()
 	lvl = lvl or t.level
-	local min2 = lvl == t.level and c.patrol_rally_dist * c.patrol_rally_dist or 0
-	local why = { close = 0, lair = 0, closed = 0, enemies = 0, mutants = 0, you = 0 }
-	for _, rec in ipairs(olr_smart_index.smarts_near(lvl, t.x, t.z)) do
+	return { lvl = lvl, recs = olr_smart_index.smarts_near(lvl, t.x, t.z), i = 1,
+		min2 = lvl == t.level and c.patrol_rally_dist * c.patrol_rally_dist or 0,
+		why = { close = 0, lair = 0, closed = 0, enemies = 0, mutants = 0, you = 0 } }
+end
+
+local function rally_step(rs, c)
+	local lvl, min2, why, recs = rs.lvl, rs.min2, rs.why, rs.recs
+	local k = 0
+	while rs.i <= #recs do
+		if c and k > 0 and olr_budget.out(c) then return nil end
+		k = k + 1
+		local rec = recs[rs.i]
+		rs.i = rs.i + 1
 		local smart = olr_smart_index.get_obj(rec.name)
 		if smart then
 			if rec.d < min2 then why.close = why.close + 1
@@ -347,12 +406,12 @@ local function find_rally(t, lvl)
 			elseif mutants_around(smart, lvl) then why.mutants = why.mutants + 1
 			else
 				plog("gathering at %s; passed over: %d too close, %d lairs, %d closed, %d near you, %d with enemies, %d with mutants", rec.name, why.close, why.lair, why.closed, why.you, why.enemies, why.mutants)
-				return smart
+				return rec.name
 			end
 		end
 	end
 	plog("nowhere to gather on %s: %d too close, %d lairs, %d closed, %d near you, %d with enemies, %d with mutants", lvl, why.close, why.lair, why.closed, why.you, why.enemies, why.mutants)
-	return nil
+	return false
 end
 
 -- a new man at this spot: no smart, no brain of his own until the party is over
@@ -407,29 +466,15 @@ local function best_leader(t)
 	end
 end
 
-local function start(t)
+-- [sivol 2026-12-17] olr_budget: the rally search moved to cand_step; from here on it is one call (rule 4)
+local function start_at(t, rally, rlevel)
 	local c = config()
 	local n = now()
 	t.stage = "gather"
 	t.members = {}
 	t.due = n + c.patrol_gather_h * 3600
 	t.deadline = n + c.patrol_deadline_h * 3600
-	local rally = find_rally(t)
-	t.rlevel = t.level
-	if not rally then
-		-- [HE-PORT] 8.35: one hop at most, e.g. gather at the army warehouses for a Red Forest raid
-		local front = olr_cfg.frontier_levels()
-		for nl in pairs(olr_smart_index.neighbour_levels(t.level)) do
-			if ( not front or front[nl] ) and not olr_cfg.level_closed(nl) then
-				rally = find_rally(t, nl)
-				if rally then
-					t.rlevel = nl
-					break
-				end
-			end
-		end
-	end
-	if not rally then return false end
+	t.rlevel = rlevel
 	t.rally, t.rx, t.ry, t.rz, t.rlv = rally:name(), rally.position.x, rally.position.y, rally.position.z, rally.m_level_vertex_id
 	t.lx, t.ly, t.lz = t.x, t.y, t.z -- [HE-PORT] 8.35: where the loot is looked for after a win
 	-- is_member must hold before the smart is asked, so that it takes them as travellers
@@ -484,20 +529,97 @@ local function start(t)
 	return true
 end
 
-function try_start(kind)
+-- [sivol 2026-12-17] olr_budget: one target's rally search, the target's level and then one hop, then the start.
+-- sp.cs = { rs, rlevel, nls, ni, found } holds names and numbers. true = a party started, false = not for this target,
+-- nil = stopped (only with a clock c)
+local function cand_step(t, sp, c)
+	local cs = sp.cs
+	if not cs then
+		cs = { rs = rally_begin(t), rlevel = t.level }
+		sp.cs = cs
+	end
+	while true do
+		if cs.found then
+			local rally = olr_smart_index.get_obj(cs.found) -- fetched again after a stop
+			cs.found = nil
+			if rally then return start_at(t, rally, cs.rlevel) end
+			plog("rally smart gone meanwhile, the search goes on")
+		end
+		local r = rally_step(cs.rs, c)
+		if r == nil then return nil end
+		if r then
+			cs.found = r
+		else
+			-- [HE-PORT] 8.35: one hop at most, e.g. gather at the army warehouses for a Red Forest raid
+			if not cs.nls then
+				cs.nls, cs.ni = {}, 1
+				for nl in pairs(olr_smart_index.neighbour_levels(t.level)) do table.insert(cs.nls, nl) end
+			end
+			local front = olr_cfg.frontier_levels()
+			local nl = nil
+			while cs.ni <= #cs.nls do
+				local l = cs.nls[cs.ni]
+				cs.ni = cs.ni + 1
+				if ( not front or front[l] ) and not olr_cfg.level_closed(l) then
+					nl = l
+					break
+				end
+			end
+			if not nl then return false end
+			cs.rs, cs.rlevel = rally_begin(t, nl), nl
+		end
+		if c and olr_budget.out(c) then return nil end
+	end
+end
+
+-- [sivol 2026-12-17] olr_budget: try_start as resumable steps. sp = { kind, region, stage, alpha, ls, cands, ci, cs }
+-- holds names, numbers, plain tables and vector copies only (rule 2)
+local function attempt_new(kind)
 	-- [HE-PORT] 8.35: every open party level, not only the player's and its neighbours (lairs elsewhere count too)
 	local region = olr_cfg.frontier_levels() or olr_smart_index.region_levels()
-	if not region then return false end
-	local t = nil
-	if kind ~= "raid" and ( kind == "alpha" or math.random(100) <= config().patrol_alpha_chance ) then t = pick_alpha(region) end
-	if t then return start(t) end
-	if kind ~= "alpha" then
-		for _, lair in ipairs(pick_lair(region)) do
-			if start(lair) then return true end
+	if not region then return nil end
+	return { kind = kind, region = region, stage = "alpha" }
+end
+
+-- true = a party started, false = none, nil = stopped (only with a clock c)
+local function attempt_step(sp, c)
+	local kind = sp.kind
+	if sp.stage == "alpha" then
+		local t = nil
+		if kind ~= "raid" and ( kind == "alpha" or math.random(100) <= config().patrol_alpha_chance ) then t = pick_alpha(sp.region) end
+		if t then
+			sp.cands, sp.ci, sp.alpha, sp.stage = { t }, 1, true, "cand"
+		elseif kind ~= "alpha" then
+			sp.ls, sp.stage = lair_scan_begin(sp.region), "lairs"
+		else
+			sp.stage = "none"
+		end
+		if c and olr_budget.out(c) then return nil end
+	end
+	if sp.stage == "lairs" then
+		if lair_scan(sp.ls, c) then return nil end
+		sp.cands, sp.ci, sp.stage, sp.ls = lair_pick(sp.ls), 1, "cand", nil
+		if c and olr_budget.out(c) then return nil end
+	end
+	if sp.stage == "cand" then
+		while sp.ci <= #sp.cands do
+			local r = cand_step(sp.cands[sp.ci], sp, c)
+			if r == nil then return nil end
+			if r then return true end
+			if sp.alpha then return false end -- an alpha is tried once, no lairs after it and no line (as before)
+			sp.ci, sp.cs = sp.ci + 1, nil
+			if c and sp.ci <= #sp.cands and olr_budget.out(c) then return nil end
 		end
 	end
 	plog("nothing to hunt near here, or nowhere to gather (%s)", tostring(kind))
 	return false
+end
+
+-- console (force): the whole attempt in one call
+function try_start(kind)
+	local sp = attempt_new(kind)
+	if not sp then return false end
+	return attempt_step(sp, nil)
 end
 
 -- ---------------------------------------------------------------------------
@@ -897,16 +1019,51 @@ local function hunt_tick(p, n)
 	resolve(p)
 end
 
+-- [sivol 2026-12-17] olr_budget (docs/OLR_FRAME_BUDGET_DESIGN.md): a start attempt is a pass over frames (attempt_step);
+-- the party itself (drop_dead, gather_tick, hunt_tick, finish) stays whole. The 6 h backoff is written when an attempt
+-- ends with nothing, as before; an attempt dropped by a load or level change writes nothing, so the next update tries
+-- again instead of waiting 6 h
+local attempt = nil -- { actor, lvl, n, sp }
+
+-- true while a start attempt is open (olr_init calls again next frame)
 function update()
-	if not ( db.actor and olr_cfg.on("patrols") ) then return end
+	local c = olr_budget.clock()
+	local a = attempt
+	if a and ( db.actor ~= a.actor or level.name() ~= a.lvl or not alife() ) then
+		attempt = nil
+		return
+	end
+	if not ( db.actor and olr_cfg.on("patrols") ) then
+		attempt = nil
+		return
+	end
 	olr_smart_index.ensure()
 	local st = state()
 	local n = now()
 	local p = st.p
 	if p then
-		if drop_dead(p) == 0 then return finish(p, "dead") end
+		attempt = nil -- a party was started meanwhile (force, test_here): the attempt is over
+		if drop_dead(p) == 0 then
+			finish(p, "dead")
+			return
+		end
 		if p.stage == "gather" then gather_tick(p, n) else hunt_tick(p, n) end
 		if st.p then save() end
+		return
+	end
+	if a then
+		-- [sivol 2026-12-17] a cooldown written meanwhile (a console party that ended) or a grace period: drop it
+		if st.next ~= a.next or olr_cfg.grace_active() then
+			attempt = nil
+			return
+		end
+		local r = attempt_step(a.sp, c)
+		if r == nil then return true end
+		attempt = nil
+		if not r then
+			st.next = a.n + 6 * 3600
+			save()
+		end
 		return
 	end
 	if not st.next then
@@ -915,7 +1072,14 @@ function update()
 		return
 	end
 	if n < st.next or olr_cfg.grace_active() then return end
-	if not try_start() then
+	local sp = attempt_new()
+	local r = false
+	if sp then r = attempt_step(sp, c) end
+	if r == nil then
+		attempt = { actor = db.actor, lvl = level.name(), n = n, sp = sp, next = st.next }
+		return true
+	end
+	if not r then
 		st.next = n + 6 * 3600
 		save()
 	end

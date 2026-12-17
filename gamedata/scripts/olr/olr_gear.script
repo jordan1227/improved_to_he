@@ -388,25 +388,45 @@ function visit(se)
 	return false
 end
 
+-- [sivol 2026-12-17] resumable pass: the pick count is fixed at pass start, deals counted across calls; a stop sits
+-- at the loop head, camp_sale/try_swap of one pick stay whole
+local pass = nil
+
 function update()
-	if not active() or olr_cfg.sleep_paused() then return end
+	if not pass then
+		if not active() or olr_cfg.sleep_paused() then return end
+		local c = config()
+		pass = { left = olr_cfg.budget("gear", c.trade_scan_h, c.gear_scan, c.trade_scan_max), deals = 0, actor = db.actor, lvl = level.name() }
+	elseif db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() then
+		pass = nil
+		return
+	elseif not active() or olr_cfg.sleep_paused() then
+		pass = nil
+		return
+	end
 	local c = config()
 	local sim = alife()
 	local n = timers.Get_Game_Seconds()
-	local deals = 0
-	for _ = 1, olr_cfg.budget("gear", c.trade_scan_h, c.gear_scan, c.trade_scan_max) do
+	local clock = olr_budget.clock()
+	while pass.left > 0 do
+		pass.left = pass.left - 1
 		local ids = olr_offline_task.cached_stalkers(COMMS[math.random(#COMMS)])
 		local se = #ids > 0 and sim:object(ids[math.random(#ids)])
 		if se and IsStalker(se) and se:alive() and olr_amk_offline.usable(se) and unseen(se) then
 			camp.looked = camp.looked + 1
-			if camp_sale(se) then deals = deals + 1 end
+			if camp_sale(se) then pass.deals = pass.deals + 1 end
 			if c.need_swaps == 1 and n - ( asked[se.id] or -1e9 ) >= c.gear_cd_h * 3600 then
 				seen_n = seen_n + 1
-				if try_swap(se) then deals = deals + 1 end
+				if try_swap(se) then pass.deals = pass.deals + 1 end
 			end
-			if deals >= c.camp_deals_tick then return end
+			if pass.deals >= c.camp_deals_tick then
+				pass = nil
+				return
+			end
+			if pass.left > 0 and olr_budget.out(clock) then return true end
 		end
 	end
+	pass = nil
 end
 
 -- olr_trader_runs.economy(): the camp trade counters

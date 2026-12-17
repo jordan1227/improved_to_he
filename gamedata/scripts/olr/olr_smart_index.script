@@ -744,7 +744,31 @@ function move_or_stay(sobj, smart_name)
 	return false
 end
 
+-- [sivol 2026-12-17] ms of the last attach_to's brain():update(true), for perf lines (olr_squads roam pass)
+local brain_ms = 0
+function last_brain_ms()
+	return brain_ms
+end
+
+-- [sivol 2026-12-17] every OLR brain():update(true) (a move: the engine's smart pick, about 4 ms each) goes through
+-- here, so olr_init.timed can say how much of a slow sub-update was moves: running totals, read before and after
+local moves_n, moves_ms = 0, 0
+function brain_update(se)
+	local timer = profile_timer()
+	timer:start()
+	se:brain():update(true)
+	timer:stop()
+	local ms = timer:time() / 1000
+	moves_n, moves_ms = moves_n + 1, moves_ms + ms
+	return ms
+end
+
+function move_stats()
+	return moves_n, moves_ms
+end
+
 function attach_to(sobj, smart_name, quiet)
+	brain_ms = 0
 	if not (sobj and smart_name) then return false end
 	local from = object_level(sobj) -- [HE-PORT]
 	xrs_utils.clear_smart_terrain(sobj)
@@ -755,7 +779,7 @@ function attach_to(sobj, smart_name, quiet)
 	if not xrs_utils.set_smart_terrain(sobj, smart_name) then return false end
 	if sobj.brain then
 		sobj:brain():can_choose_alife_tasks(true)
-		sobj:brain():update(true)
+		brain_ms = brain_update(sobj)
 	end
 	if not quiet then olr_reactive.on_move(sobj, smart_name, from) end -- [HE-PORT] attach_checked reports it itself
 	return true

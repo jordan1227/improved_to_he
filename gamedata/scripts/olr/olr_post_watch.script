@@ -183,7 +183,7 @@ local function recruit( w, smart )
 		xrs_utils.set_smart_terrain( best, w.smart )
 		if best.brain then
 			best:brain():can_choose_alife_tasks( true )
-			best:brain():update( true )
+			olr_smart_index.brain_update( best ) -- [sivol] timed and counted (olr_init perf lines)
 		end
 	end )
 	if not ok then return false end
@@ -270,13 +270,27 @@ function may_release( smart_name, obj_id )
 end
 
 -- [HE-PORT]
+-- [sivol 2026-12-17] resumable pass: stops only between watches, outside the pcall
+local pass = nil
+
 function update()
-	if not db.actor then return end
-	if device().precache_frame > 1 then return end
-	local t = time_global()
-	if t < time_next_check then return end
-	time_next_check = t + CHECK_INTERVAL
-	for i = 1, #watch do
-		pcall( check_one, watch[ i ] )
+	if not pass then
+		if not db.actor then return end
+		if device().precache_frame > 1 then return end
+		local t = time_global()
+		if t < time_next_check then return end
+		time_next_check = t + CHECK_INTERVAL
+		pass = { i = 1, actor = db.actor, lvl = level.name() }
+	elseif db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() then
+		pass = nil
+		return
 	end
+	local clock = olr_budget.clock()
+	while pass.i <= #watch do
+		local i = pass.i
+		pass.i = i + 1
+		pcall( check_one, watch[ i ] )
+		if pass.i <= #watch and olr_budget.out(clock) then return true end
+	end
+	pass = nil
 end

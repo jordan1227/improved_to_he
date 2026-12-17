@@ -1380,11 +1380,11 @@ local function can_vanish(se)
 	return se.position:distance_to(db.actor:position()) > NEAR_ACTOR
 end
 
-local function runs_tick()
-	local sim = alife()
+-- [sivol 2026-12-17] one run, its own clock reading (the body of the old runs_tick loop); true if runs changed
+local function run_one(sim, key, run)
 	local n = now()
 	local changed = false
-	for key, run in pairs(load_runs()) do
+	do
 		local id = tonumber(key)
 		local se = sim:object(id)
 		-- [HE-PORT] review 8.30 R6: an id that came back as someone else is a released man
@@ -1495,7 +1495,36 @@ local function runs_tick()
 			end
 		end
 	end
-	if changed then store_runs() end
+	return changed
+end
+
+-- [sivol 2026-12-17] olr_budget: the runs over a key snapshot taken when the walk starts (other modules add runs at
+-- any time); each key is looked up again on its turn. rp = { keys, i, changed } keeps the place; with a clock c the walk
+-- stops when the call's budget is used (true = stopped), without one (finish_all) it runs to the end
+local function runs_tick(rp, c)
+	local sim = alife()
+	rp = rp or {}
+	if not rp.keys then
+		local keys = {}
+		for key in pairs(load_runs()) do keys[#keys + 1] = key end
+		rp.keys, rp.i, rp.changed = keys, 1, false
+	end
+	local keys = rp.keys
+	while rp.i <= #keys do
+		local key = keys[rp.i]
+		rp.i = rp.i + 1
+		local run = load_runs()[key]
+		if run and run_one(sim, key, run) then rp.changed = true end
+		if c and rp.i <= #keys and olr_budget.out(c) then
+			if rp.changed then
+				store_runs()
+				rp.changed = false
+			end
+			return true
+		end
+	end
+	if rp.changed then store_runs() end
+	return false
 end
 
 local function shelf_tick()
@@ -1626,54 +1655,81 @@ local function begin_errand(se, spec)
 	return true
 end
 
--- the ones best placed to go: close to the gas station and to the generator, short of money, with some luck
-local function fuel_candidates(e, want)
+-- the ones best placed to go: close to the gas station and to the generator, short of money, with some luck.
+-- [sivol 2026-12-17] olr_budget: a sliced scan. fs = { key, level, source, ids, i, list, why, man, to_gen } holds ids
+-- and numbers only (the list entries: id, name, score, hops, busy); with a clock c it stops when the call's budget is
+-- used (true = stopped), without one (force_fuel) it runs to the end
+local function fuel_scan_begin(e, source)
+	local src_level = settings.fuel_source_level
+	return {
+		key = e.key, level = e.level, source = source, ids = olr_offline_task.cached_stalkers("stalker"), i = 1,
+		list = {}, why = {}, man = generator_man(e), to_gen = near_levels(src_level)[e.level] or 3,
+	}
+end
+
+local function fuel_scan(fs, c)
 	local sim = alife()
 	local source = settings.fuel_source_level
-	local to_gen = near_levels(source)[e.level] or 3
-	local man = generator_man(e)
-	local list = {}
-	local why = {}
-	local ids = olr_offline_task.cached_stalkers("stalker")
-	for _, id in ipairs(ids) do
+	local ids = fs.ids
+	while fs.i <= #ids do
+		local id = ids[fs.i]
+		fs.i = fs.i + 1
 		local se = sim:object(id)
 		local ok, reason = eligible(se)
 		local here = ok and olr_smart_index.object_level(se)
 		local h = here and near_levels(here)[source]
-		if ok and id == man then ok, reason = false, "runs_the_generator" end
+		if ok and id == fs.man then ok, reason = false, "runs_the_generator" end
 		if ok and not h then ok, reason = false, "too_far" end
 		if ok and not off_cooldown(id) then ok, reason = false, "cooldown" end
-		if ok and not olr_smart_index.level_rank_fits(e.level, se:community(), se:rank()) then ok, reason = false, "rank" end
+		if ok and not olr_smart_index.level_rank_fits(fs.level, se:community(), se:rank()) then ok, reason = false, "rank" end
 		if ok then
 			local poor = money_of(se) < 5000 and 1 or 0
 			-- he has parts to sell at Prosha, by the gas station: the trip pays twice
 			local parts = traders.prosha and traders.prosha.level == source and #parts_of(se) > 0
-			if parts then elog("%s: %s id=%d has parts for Prosha", e.key, se:name(), id) end
-			table.insert(list, { se = se, score = h + to_gen - poor - ( parts and settings.fuel_parts_bonus or 0 ) + math.random(), hops = h })
+			if parts then elog("%s: %s id=%d has parts for Prosha", fs.key, se:name(), id) end
+			table.insert(fs.list, { id = id, name = se:name(), score = h + fs.to_gen - poor - ( parts and settings.fuel_parts_bonus or 0 ) + math.random(), hops = h,
+				busy = on_run(id) })
 		else
-			why[reason] = ( why[reason] or 0 ) + 1
+			fs.why[reason] = ( fs.why[reason] or 0 ) + 1
 		end
+		if c and fs.i <= #ids and fs.i % 8 == 0 and olr_budget.out(c) then return true end
 	end
+	return false
+end
+
+-- the scan's best `want`, fetched again: one who died, was released or set off on a run of his own meanwhile is passed by
+local function fuel_candidates(fs, want)
+	local sim = alife()
+	local list = fs.list
 	table.sort(list, function(a, b) return a.score < b.score end)
 	local out = {}
-	for reason, n in pairs(why) do table.insert(out, reason .. "=" .. n) end
-	elog("%s: %d of %d could go, man at the generator id=%s, refused %s", e.key, #list, #ids, tostring(man), table.concat(out, " "))
+	for reason, n in pairs(fs.why) do table.insert(out, reason .. "=" .. n) end
+	elog("%s: %d of %d could go, man at the generator id=%s, refused %s", fs.key, #list, #fs.ids, tostring(fs.man), table.concat(out, " "))
 	local picked = {}
-	for i = 1, math.min(want, #list) do
-		elog("%s: picked %s id=%d, %d levels from Kishka, score %.1f", e.key, list[i].se:name(), list[i].se.id, list[i].hops, list[i].score)
-		table.insert(picked, list[i].se)
+	for i = 1, #list do
+		if #picked >= want then break end
+		local se = sim:object(list[i].id)
+		if se and se:name() == list[i].name and eligible(se) and ( list[i].busy or not on_run(se.id) ) then
+			elog("%s: picked %s id=%d, %d levels from Kishka, score %.1f", fs.key, se:name(), se.id, list[i].hops, list[i].score)
+			table.insert(picked, se)
+		else
+			elog("%s: id=%d is no longer free to go", fs.key, list[i].id)
+		end
 	end
 	return picked
 end
 
-local function start_fuel_runs(e)
+local function fuel_source(e)
 	local source = olr_smart_index.nearest_on_level(settings.fuel_source_level, settings.fuel_source_x, settings.fuel_source_z)
-	if not source then
-		elog("%s: no smart at the gas station", e.key)
-		return false
-	end
+	if not source then elog("%s: no smart at the gas station", e.key) end
+	return source
+end
+
+-- after the scan, in one go: who sets off
+local function fuel_runs_go(e, fs)
+	local source = fs.source
 	local started = 0
-	for _, se in ipairs(fuel_candidates(e, settings.fuel_runners)) do
+	for _, se in ipairs(fuel_candidates(fs, settings.fuel_runners)) do
 		-- each makes up his own mind: the later ones set off some hours after
 		local hold = started > 0 and math.random(settings.fuel_stagger_min_h, settings.fuel_stagger_max_h) or 0
 		if begin_errand(se, { errand = e.key, kind = "fuel", stage = "get", level = settings.fuel_source_level, smart = source, path = e.path, pay = e.pay,
@@ -1684,6 +1740,15 @@ local function start_fuel_runs(e)
 	end
 	elog("%s: %d runners set off for %s", e.key, started, source)
 	return started > 0
+end
+
+-- [sivol 2026-12-17] the whole thing in one call (force_fuel)
+local function start_fuel_runs(e)
+	local source = fuel_source(e)
+	if not source then return false end
+	local fs = fuel_scan_begin(e, source)
+	fuel_scan(fs, nil)
+	return fuel_runs_go(e, fs)
 end
 
 -- called by kotovod when a generator runs dry: the player has a head start. False means the old timer roll decides.
@@ -1699,23 +1764,49 @@ function fuel_out(key)
 	return true
 end
 
-local function fuel_tick()
+-- [sivol 2026-12-17] olr_budget: the wants over a key snapshot (fuel_out adds keys at any time), each looked up again
+-- on its turn; a due one's candidate scan is sliced (p.fs). True = stopped, more next call
+local function fuel_tick(p, c)
 	local want = olr_store.get(FUEL_KEY)
-	if not want or not next(want) then return end
-	local n = now()
-	for key, rec in pairs(want) do
+	if not p.fkeys then
+		if not want or not next(want) then return false end
+		local keys = {}
+		for key in pairs(want) do keys[#keys + 1] = key end
+		p.fkeys, p.fi = keys, 1
+	end
+	if not want then return false end
+	local keys = p.fkeys
+	while p.fi <= #keys do
+		local key = keys[p.fi]
+		local rec = want[key]
 		local e = errands[key]
-		if not e or type(rec) ~= "table" or has_alife_info(FUEL_INFO[key]) then
+		local n = now()
+		if rec == nil then
+			-- taken out meanwhile
+		elseif not e or type(rec) ~= "table" or has_alife_info(FUEL_INFO[key]) then
 			elog("%s: fuelled meanwhile, no run", key)
 			want[key] = nil
 		elseif n >= rec.expire then
 			elog("%s: nobody could take it in time", key)
 			want[key] = nil
-		elseif n >= rec.at and start_fuel_runs(e) then
-			want[key] = nil
+		elseif n >= rec.at then
+			local fs = p.fs
+			if not fs then
+				local source = fuel_source(e)
+				fs = source and fuel_scan_begin(e, source)
+				p.fs = fs
+			end
+			if fs then
+				if fuel_scan(fs, c) then return true end
+				if fuel_runs_go(e, fs) then want[key] = nil end
+			end
 		end
+		p.fs = nil
+		p.fi = p.fi + 1
+		if p.fi <= #keys and olr_budget.out(c) then return true end
 	end
 	olr_store.put(FUEL_KEY, want)
+	return false
 end
 
 -- called by news_encounters when a stalker finished a sighting without the player
@@ -1768,9 +1859,15 @@ local function rookie_tick()
 end
 
 -- a few stalkers a tick: has someone's bag become a haul worth the walk
-local function haul_tick()
+-- [sivol 2026-12-17] olr_budget: haul_scan is counted at the start of the pass (p.haul_left) and finished over frames;
+-- the place in the lists stays in haul_comm/haul_index as before. True = stopped, more next call
+local function haul_tick(p, c)
 	local sim = alife()
-	for _ = 1, settings.haul_scan do
+	if not p.haul_left then p.haul_left = settings.haul_scan end
+	local k = 0
+	while p.haul_left > 0 do
+		p.haul_left = p.haul_left - 1
+		local heavy = false
 		local ids = olr_offline_task.cached_stalkers(HAUL_COMMS[haul_comm])
 		haul_index = haul_index + 1
 		if haul_index > #ids then
@@ -1779,24 +1876,55 @@ local function haul_tick()
 		else
 			local se = sim:object(ids[haul_index])
 			if se and IsStalker(se) and se:alive() and amk_offline_alife.items[se.id] then
+				heavy = true
 				local parts = parts_of(se)
 				if #parts > 0 then take_haul(se, {}, parts) end
 			end
 		end
+		k = k + 1
+		if p.haul_left > 0 and ( heavy or k % 16 == 0 ) and olr_budget.out(c) then return true end
 	end
+	return false
 end
 
+-- [sivol 2026-12-17] olr_budget (docs/OLR_FRAME_BUDGET_DESIGN.md): the update is a pass over these steps, stopped
+-- between steps and inside runs (per run), haul (per stalker) and fuel (per want, and in the candidate scan). It keeps
+-- only keys, ids and numbers (rule 2); a load or level change drops it
+local pass = nil -- { actor, lvl, step, rs (runs_tick), haul_left, fkeys, fi, fs (fuel_tick) }
+local STEPS = {
+	function(p, c) olr_trader_door.update() end,
+	function(p, c)
+		p.rs = p.rs or {}
+		return runs_tick(p.rs, c)
+	end,
+	function(p, c) shelf_tick() end,
+	function(p, c) return haul_tick(p, c) end,
+	function(p, c) if olr_cfg.on("fuel_runs") then return fuel_tick(p, c) end end,
+	function(p, c) leave_tick() end,
+	function(p, c) rookie_tick() end,
+}
+
+-- true while the pass is open (olr_init calls again next frame)
 function update()
-	if not db.actor or not enabled() then return end
-	if olr_cfg.sleep_paused() then return end
-	load_config()
-	olr_trader_door.update()
-	runs_tick()
-	shelf_tick()
-	haul_tick()
-	if olr_cfg.on("fuel_runs") then fuel_tick() end
-	leave_tick()
-	rookie_tick()
+	local c = olr_budget.clock()
+	local p = pass
+	if p and ( db.actor ~= p.actor or level.name() ~= p.lvl or not alife() or not enabled() or olr_cfg.sleep_paused() ) then
+		pass = nil
+		return
+	end
+	if not p then
+		if not db.actor or not enabled() then return end
+		if olr_cfg.sleep_paused() then return end
+		load_config()
+		p = { actor = db.actor, lvl = level.name(), step = 1 }
+		pass = p
+	end
+	while p.step <= #STEPS do
+		if STEPS[p.step](p, c) == true then return true end
+		p.step = p.step + 1
+		if p.step <= #STEPS and olr_budget.out(c) then return true end
+	end
+	pass = nil
 end
 
 -- ---------------------------------------------------------------------------

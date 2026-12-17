@@ -504,7 +504,10 @@ local function feed_level(cs, lvl, when, forced)
 	return 0
 end
 
-local function carrion_tick()
+-- [sivol 2026-12-17] the start of a carrion pass (olr_budget): prunes the ledger and decides whether this is a feeding
+-- time. Returns nil when it is not, else { when, levels, i, next, noon }: the levels to feed one per step, and the
+-- markers written once the last level is done (a pass cut by a load or level change feeds again later)
+local function carrion_start()
 	local c = config()
 	local cs = carrion_state()
 	local n = now()
@@ -516,26 +519,48 @@ local function carrion_tick()
 	for key, t in pairs(cs.gnawed) do
 		if n - t > 72 * 3600 then cs.gnawed[key] = nil end
 	end
-	if olr_cfg.grace_active() then
-		olr_store.put(CARRION_KEY, cs)
-		return
-	end
-	local when = nil
+	olr_store.put(CARRION_KEY, cs) -- the live table, before a death adds a site to one of its own
+	if olr_cfg.grace_active() then return nil end
+	local cp = nil
 	local h = level.get_time_hours()
 	if is_night() then
 		if n >= ( cs.next or 0 ) then
-			cs.next = n + c.carrion_every_h * 3600
-			when = "night"
+			cp = { when = "night", next = n + c.carrion_every_h * 3600, round = "night:" .. tostring(cs.next or 0) }
 		end
 	elseif h >= 12 and h < 14 and cs.noon ~= level.get_time_days() then
-		cs.noon = level.get_time_days()
-		when = "day"
+		cp = { when = "day", noon = level.get_time_days(), round = "day:" .. tostring(level.get_time_days()) }
 	end
-	if when then
-		olr_smart_index.ensure()
-		for lvl in pairs(olr_smart_index.region_levels() or {}) do feed_level(cs, lvl, when) end
+	if not cp then return nil end
+	olr_smart_index.ensure()
+	cp.levels, cp.i = {}, 0
+	for lvl in pairs(olr_smart_index.region_levels() or {}) do table.insert(cp.levels, lvl) end
+	return cp
+end
+
+-- one level (feed_level whole); true once every level is done and the markers are written
+local function carrion_step(cp)
+	local cs = carrion_state()
+	if cp.i < #cp.levels then
+		cp.i = cp.i + 1
+		local lvl = cp.levels[cp.i]
+		-- [sivol 2026-12-17] a level is marked fed for this round in the same step as its feed: a save later in the
+		-- pass and a load do not feed it twice (the round markers below are only written once every level is done)
+		local fr = cs.fed_round
+		if not ( fr and fr.round == cp.round ) then
+			fr = { round = cp.round, levels = {} }
+			cs.fed_round = fr
+		end
+		if not fr.levels[lvl] then
+			feed_level(cs, lvl, cp.when)
+			fr.levels[lvl] = true
+		end
+		if cp.i < #cp.levels then return false end
 	end
+	if cp.next then cs.next = cp.next end
+	if cp.noon then cs.noon = cp.noon end
+	cs.fed_round = nil
 	olr_store.put(CARRION_KEY, cs)
+	return true
 end
 
 -- monster_parts harvest: a part from a body the scavengers reached comes out worse
@@ -835,13 +860,59 @@ local function scorcher_tick(st)
 	end
 end
 
+-- [sivol 2026-12-17] the open pass (olr_budget, docs/OLR_FRAME_BUDGET_DESIGN.md): { actor, here, step, carrion }.
+-- Steps: 1 chapter events, 2 scorcher, 3 carrion start, 4 carrion one level each. Module locals die with a load or
+-- level change, so a pass never outlives its game.
+local pass = nil
+
+-- one step of the open pass; true once it is over
+local function pass_unit(p)
+	if p.step == 1 then
+		p.step = 2
+		if p.chapter then
+			local st = get_state()
+			chapter_tick(st)
+			put_state(st)
+		end
+		return false
+	end
+	if p.step == 2 then
+		p.step = 3
+		if p.scorcher then
+			local st = get_state()
+			scorcher_tick(st)
+			put_state(st)
+		end
+		return false
+	end
+	if p.step == 3 then
+		if not p.carrion_on then return true end
+		p.carrion = carrion_start()
+		if not p.carrion then return true end
+		p.step = 4
+		return false
+	end
+	return carrion_step(p.carrion)
+end
+
+-- [sivol 2026-12-17] true while a pass is open (olr_init calls again next frame)
 function update()
-	if not ( db.actor and olr_cfg.on("reactive") ) then return end
-	local st = get_state()
-	if olr_cfg.on("chapter_events") then chapter_tick(st) end
-	if olr_cfg.on("scorcher_losses") then scorcher_tick(st) end
-	put_state(st)
-	if olr_cfg.on("carrion") then carrion_tick() end
+	if pass then
+		if db.actor ~= pass.actor or level.name() ~= pass.here or not alife() then
+			pass = nil -- a load, level change or unload: the rest of the pass is dropped
+			return
+		end
+	else
+		if not ( db.actor and olr_cfg.on("reactive") ) then return end
+		put_state(get_state()) -- the live table, before a death handler could make its own
+		pass = { actor = db.actor, here = level.name(), step = 1, chapter = olr_cfg.on("chapter_events"),
+			scorcher = olr_cfg.on("scorcher_losses"), carrion_on = olr_cfg.on("carrion") }
+	end
+	local clock = olr_budget.clock()
+	while not pass_unit(pass) do
+		if olr_budget.out(clock) then return true end
+	end
+	pass = nil
 end
 
 -- ---------------------------------------------------------------------------

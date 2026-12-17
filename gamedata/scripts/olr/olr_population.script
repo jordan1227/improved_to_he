@@ -277,12 +277,13 @@ local function start_count_job()
 	count_job = { out = {}, lairs = lairs, own = own, id = 1, ms = timer:time() / 1000, frames = 1 }
 end
 
--- one slice; true while the job runs
-function count_step()
+-- one slice (budget_ms, default COUNT_BUDGET_MS); true while the job runs
+function count_step(budget_ms)
 	local job = count_job
 	if not job then return false end
 	local sim = alife()
 	if not sim then count_job = nil return false end
+	local budget = budget_ms or COUNT_BUDGET_MS
 	local timer = profile_timer()
 	timer:start()
 	local ok, err = pcall(function()
@@ -294,7 +295,7 @@ function count_step()
 			if id % 256 == 0 then
 				timer:stop()
 				local spent = timer:time() / 1000
-				if spent >= COUNT_BUDGET_MS then break end
+				if spent >= budget then break end
 				timer:start()
 			end
 		end
@@ -317,7 +318,11 @@ function count_step()
 	counts = finish_count(job.out, 0)
 	counts_real = os.time()
 	counts_game = timers.Get_Game_Seconds()
-	if olr_cfg.log_census() and job.ms >= 15 then
+	if job.forced then
+		counts_until = 1 -- the load's count is in: no count at once on the next read
+		log2("[olr_perf] population count after load %.1f ms over %d frames%s", job.ms, job.frames,
+			job.finished_now and " (finished at once: read before its last frame)" or "")
+	elseif olr_cfg.log_census() and job.ms >= 15 then
 		plog("recount %.1f ms over %d frames", job.ms, job.frames)
 	end
 	return false
@@ -332,6 +337,11 @@ local function fresh()
 	-- runs faster with time_factor, os.time does not)
 	local game_now = timers.Get_Game_Seconds()
 	local real_now = os.time()
+	if ( not counts or counts_until == 0 ) and count_job and count_job.forced then
+		-- [sivol] the load's sliced count is still running and someone needs it now: the rest at once
+		count_job.finished_now = true
+		count_step(math.huge)
+	end
 	if not counts or counts_until == 0 then
 		count_job = nil
 		counts = recount()
@@ -639,7 +649,7 @@ local function place(obj, comm, levels, exclude)
 	if not target then return nil end
 	smart_terrain.unregister_npc(obj)
 	if not xrs_utils.set_smart_terrain(obj, target) then return nil end
-	obj:brain():update(true)
+	olr_smart_index.brain_update(obj) -- [sivol] timed and counted (olr_init perf lines)
 	return target
 end
 
@@ -738,7 +748,11 @@ function native_chance(se, dt_h)
 	if he_random_fauna.is_vermin(se:section_name()) or olr_protected.is_protected_monster(se) then return nil end
 	local conds = se.smart_terrain_conditions
 	if conds and next(conds) then return nil end
-	fresh()
+	-- [sivol 2026-12-17] read inside the budgeted native pass: never a count at once there (a recount was 25-54 ms).
+	-- Ready counts go through fresh(), which may only start the sliced job; while a count at once is due or the load's
+	-- count still runs, the last counts serve; before the first count of the session the monster stays this pass.
+	if counts and counts_until ~= 0 then fresh() end
+	if not ( counts and owner ) then return nil end
 	local resp = owner[se.id]
 	if resp and is_free(resp) then return nil end
 	return math.min(1, ( dt_h or 0 ) / config().native_stay_h)
@@ -854,12 +868,44 @@ function seed_at_lair(lvl, guards, size)
 	return olr_monster_squads.seed_at(list, a.spot, a.home), name
 end
 
-local function seed(lvl, forced)
-	local c = config()
+-- [sivol 2026-12-17] guards_on for the budgeted pass (olr_budget): an id walk (an engine iterator cannot be held across
+-- frames), a few ms a call; walk.out is used only once the walk is done. The positions are copies.
+local GUARDS_MAX_ID = 65534
+
+local function guards_walk(walk, clock)
+	local sim = alife()
+	if not sim then return false end
+	local lvl, out = walk.lvl, walk.out
+	local id = walk.id
+	while id <= GUARDS_MAX_ID do
+		local se = sim:object(id)
+		if se and IsStalker(se) and se.alive and se:alive() and olr_protected.is_no_offline_alife_obj(se:name())
+			and olr_smart_index.object_level(se) == lvl
+		then
+			table.insert(out, { name = se:name(), pos = vector():set(se.position) })
+		end
+		id = id + 1
+		if id % 256 == 0 and olr_budget.out(clock) then
+			walk.id = id
+			return true
+		end
+	end
+	walk.id = id
+	return false
+end
+
+-- [sivol 2026-12-17] seed() in steps, so the budgeted pass can stop between attempts; the same checks, tries and logs.
+-- ctx holds only the level, numbers and the reasons (strings).
+local function seed_begin(lvl, forced)
 	local left = seed_limit(lvl)
-	if left < 1 and not forced then return 0 end
-	local guards = guards_on(lvl)
-	local why = { listed = {}, near = {} }
+	if left < 1 and not forced then return nil end
+	return { lvl = lvl, size = math.max(2, math.ceil(left)), why = { listed = {}, near = {} }, attempt = 0 }
+end
+
+local function seed_try(ctx, guards)
+	local c = config()
+	local lvl, why = ctx.lvl, ctx.why
+	ctx.attempt = ctx.attempt + 1
 	local filter = function(sname, sobj)
 		if c.exclude[sname] then
 			why.listed[sname] = true
@@ -872,17 +918,20 @@ local function seed(lvl, forced)
 		end
 		return true
 	end
-	local size = math.max(2, math.ceil(left))
-	for attempt = 1, 4 do
-		local n, sname, comm = olr_monster_squads.seed(lvl, filter, size)
-		if n > 0 then
-			bump(lvl, "m", n)
-			plog("seeded %d on %s at %s (level %d, seed limit %.1f, %d quest NPCs kept clear)", n, lvl, tostring(sname),
-				count_of(lvl, "m"), ( target_of(lvl, "m") or 0 ) * c.seed_share, #guards)
-			return n
-		end
-		why[#why + 1] = tostring(comm)
+	local n, sname, comm = olr_monster_squads.seed(lvl, filter, ctx.size)
+	if n > 0 then
+		bump(lvl, "m", n)
+		plog("seeded %d on %s at %s (level %d, seed limit %.1f, %d quest NPCs kept clear)", n, lvl, tostring(sname),
+			count_of(lvl, "m"), ( target_of(lvl, "m") or 0 ) * c.seed_share, #guards)
+		return n
 	end
+	why[#why + 1] = tostring(comm)
+	return 0
+end
+
+local function seed_last(ctx, guards)
+	local c = config()
+	local lvl, why, size = ctx.lvl, ctx.why, ctx.size
 	local n, lair = seed_at_lair(lvl, guards, size)
 	if n > 0 then
 		bump(lvl, "m", n)
@@ -896,6 +945,18 @@ local function seed(lvl, forced)
 	plog("seeding %s: no smart fit for %s; turned down as listed: %s; near a quest NPC: %s; any other: the squad has no lair there",
 		lvl, table.concat(why, ","), table.concat(listed, ","), table.concat(near, ","))
 	return 0
+end
+
+-- all at once (force_seed, the console)
+local function seed(lvl, forced)
+	local ctx = seed_begin(lvl, forced)
+	if not ctx then return 0 end
+	local guards = guards_on(lvl)
+	for attempt = 1, 4 do
+		local n = seed_try(ctx, guards)
+		if n > 0 then return n end
+	end
+	return seed_last(ctx, guards)
 end
 
 local function seed_candidates()
@@ -916,39 +977,101 @@ end
 
 local native_t = nil
 
--- native monster migration on game time: a pass every half game hour or more (every update under time_factor)
-local function native_tick()
-	if not olr_cfg.on("native_migration") then return end
+-- native monster migration on game time: a pass every half game hour or more (every update under time_factor).
+-- [sivol 2026-12-17] the game hours since the last pass when one is due, else nil (the pass is olr_offline_task's)
+local function native_due()
+	if not olr_cfg.on("native_migration") then return nil end
 	local now = timers.Get_Game_Seconds()
 	if not native_t then
 		native_t = now
-		return
+		return nil
 	end
 	local dt_h = ( now - native_t ) / 3600
-	if dt_h < 0.5 then return end
+	if dt_h < 0.5 then return nil end
 	native_t = now
-	local moved = olr_offline_task.native_pass(dt_h)
-	if moved > 0 then plog("native pass over %.1f game h: %d moved", dt_h, moved) end
+	return dt_h
+end
+
+-- [sivol 2026-12-17] the update as a pass (olr_budget, up to 61 ms in one call before): the native pass a few ms a
+-- call, then seeding in steps (pick, the quest-NPC walk, each attempt, the lair fallback). The gates and timers are
+-- read once at its start; a load or level change drops it. State: ids, numbers, strings and copied positions only.
+local pop_pass = nil -- { actor, lvl, step, dt_h, seed, ctx, walk }
+
+-- one step; true when the pass is done
+local function pop_step(pass, clock)
+	local s = pass.step
+	if s == "native" then
+		local open, moved = olr_offline_task.native_step(clock)
+		if open then return false end
+		if moved and moved > 0 then plog("native pass over %.1f game h: %d moved", pass.dt_h, moved) end
+		if not pass.seed then return true end
+		pass.step = "pick"
+	elseif s == "pick" then
+		local list = seed_candidates()
+		if #list == 0 then return true end
+		local lvl = list[math.random(#list)]
+		pass.ctx = seed_begin(lvl)
+		if not pass.ctx then return true end
+		pass.walk = { lvl = lvl, id = 1, out = {} }
+		pass.step = "guards"
+	elseif s == "guards" then
+		if guards_walk(pass.walk, clock) then return false end
+		pass.step = "seed"
+	elseif s == "seed" or s == "lair" then
+		-- [sivol 2026-12-17] the limit again, in the same step as the spawn: the guards walk took frames, and other
+		-- spawns (monster squads, a console seed) may have filled the level meanwhile
+		local left = seed_limit(pass.ctx.lvl)
+		if left < 1 then
+			plog("seeding %s dropped: the level reached its seed limit while the guards were listed", pass.ctx.lvl)
+			return true
+		end
+		pass.ctx.size = math.max(2, math.ceil(left))
+		if s == "lair" then
+			seed_last(pass.ctx, pass.walk.out)
+			return true
+		end
+		if seed_try(pass.ctx, pass.walk.out) > 0 then return true end
+		if pass.ctx.attempt >= 4 then pass.step = "lair" end
+	end
+	return false
 end
 
 function update()
-	if not ( db.actor and active() ) then return end
-	native_tick()
-	if not olr_cfg.on("seeding") then return end
-	local st = get_state()
-	local now = timers.Get_Game_Seconds()
-	local every = config().seed_every_h * 3600
-	if not st.seed_next or st.seed_next > now + every then
-		st.seed_next = now + every
-		put_state(st)
+	local pass = pop_pass
+	if pass and ( db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() ) then
+		pop_pass = nil -- a load or level change: the rest is dropped
 		return
 	end
-	if now < st.seed_next then return end
-	st.seed_next = now + every
-	put_state(st)
-	local list = seed_candidates()
-	if #list == 0 then return end
-	seed(list[math.random(#list)])
+	if not pass then
+		if not ( db.actor and active() ) then return end
+		local dt_h = native_due()
+		local native = dt_h ~= nil and olr_offline_task.native_start(dt_h)
+		local seeding = false
+		if olr_cfg.on("seeding") then
+			local st = get_state()
+			local now = timers.Get_Game_Seconds()
+			local every = config().seed_every_h * 3600
+			if not st.seed_next or st.seed_next > now + every then
+				st.seed_next = now + every
+				put_state(st)
+			elseif now >= st.seed_next then
+				st.seed_next = now + every
+				put_state(st)
+				seeding = true
+			end
+		end
+		if not ( native or seeding ) then return end
+		pass = { actor = db.actor, lvl = level.name(), step = native and "native" or "pick", dt_h = dt_h, seed = seeding }
+		pop_pass = pass
+	end
+	local clock = olr_budget.clock()
+	while true do
+		if pop_step(pass, clock) then
+			pop_pass = nil
+			return
+		end
+		if olr_budget.out(clock) then return true end
+	end
 end
 
 function on_first_update()
@@ -961,6 +1084,12 @@ function on_first_update()
 		plog("%s visited for the first time: its own lairs fill it from now on", here)
 	end
 	counts_until = 0
+	-- [sivol 2026-12-17] the count after a load was taken at once by the first reader (51 ms, 10 s in): it now runs a few
+	-- ms a frame from here (olr_init.upd_population_count); counts_until stays 0 until it ends, so the old game's
+	-- counts are never served, and fresh() finishes it at once if someone asks first
+	count_job = nil -- an older job never becomes the load's count
+	start_count_job()
+	if count_job then count_job.forced = true end
 end
 
 -- on_npc_before_hit: quest NPCs (olr_protected) stand up to mutants, so lairs and seeding can live near them

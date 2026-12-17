@@ -222,14 +222,56 @@ local function alone(se, home)
 	return side + allies <= 1
 end
 
+-- [sivol 2026-12-17] olr_budget (docs/OLR_FRAME_BUDGET_DESIGN.md): the scan is a pass spread over frames, one man a
+-- unit; returns true while it is open. A cold census(lvl) a man needs is built as its own unit before he is handled
+-- (census stays whole). The pass holds counts only; regroup_moves_tick is per pass.
+local pass = nil
+
+-- would census(lvl) build the level now (not cached, or the cache is due to be dropped)
+local function census_cold(lvl)
+	if now() - census_t >= 60 and time_global() - census_rt >= 3000 then return true end
+	return census_cache[lvl] == nil
+end
+
+-- the next man's census, when it is cold and he will need it; true if it was built
+local function warm_next(sim)
+	local id = olr_offline_task.cached_stalkers(COMMS[scan_comm])[scan_index + 1]
+	local se = id and sim:object(id)
+	if not ( se and IsStalker(se) and se:alive() ) then return false end
+	local lvl = olr_smart_index.object_level(se)
+	if not ( census_cold(lvl) and not held(se) and home_of(se) ) then return false end
+	census(lvl)
+	return true
+end
+
 function update()
-	if not active() or olr_cfg.sleep_paused() then return end
+	if pass and ( db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() ) then
+		pass = nil
+		return
+	end
+	if not pass then
+		if not active() or olr_cfg.sleep_paused() then return end
+		local c = config()
+		pass = { actor = db.actor, lvl = level.name(), t = now(), changed = false, moves = 0,
+			left = olr_cfg.budget("regroup", c.regroup_scan_h, c.regroup_scan, c.regroup_scan_max) }
+	end
+	local p = pass
 	local c = config()
 	local st = state()
 	local sim = alife()
-	local t = now()
-	local changed, moves = false, 0
-	for _ = 1, olr_cfg.budget("regroup", c.regroup_scan_h, c.regroup_scan, c.regroup_scan_max) do
+	local t = p.t
+	local clock = olr_budget.clock()
+	while p.left > 0 do
+		-- a cold census is a unit of its own (p.warm: it is not built twice for the same man)
+		if not p.warm and warm_next(sim) then
+			p.warm = true
+			if olr_budget.out(clock) then
+				if p.changed then olr_store.put(KEY, st) end
+				return true
+			end
+		end
+		p.warm = nil
+		p.left = p.left - 1
 		local ids = olr_offline_task.cached_stalkers(COMMS[scan_comm])
 		scan_index = scan_index + 1
 		if scan_index > #ids then
@@ -244,19 +286,26 @@ function update()
 					local rec = st.alone[key]
 					if not ( rec and rec.n == se:name() and rec.at == home:name() ) then
 						st.alone[key] = { n = se:name(), at = home:name(), t = t }
-						changed = true
+						p.changed = true
 						note("alone")
-					elseif t - rec.t >= c.alone_h * 3600 and moves < c.regroup_moves_tick then
-						if move(st, se, home) then moves = moves + 1 end
-						changed = true
+					elseif t - rec.t >= c.alone_h * 3600 and p.moves < c.regroup_moves_tick then
+						if move(st, se, home) then p.moves = p.moves + 1 end
+						p.changed = true
 					end
 				elseif st.alone[key] then
 					st.alone[key] = nil
-					changed = true
+					p.changed = true
 				end
 			end
 		end
+		-- a man may be moved (brain update): the clock is read after each
+		if p.left > 0 and olr_budget.out(clock) then
+			if p.changed then olr_store.put(KEY, st) end
+			return true
+		end
 	end
+	pass = nil
+	local changed = p.changed
 	-- the dead and the renamed drop out now and then
 	if math.random(30) == 1 then
 		for key, rec in pairs(st.alone) do

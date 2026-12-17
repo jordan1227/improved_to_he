@@ -200,19 +200,45 @@ local function prune(st)
 	return changed
 end
 
+-- [sivol 2026-12-17] resumable pass: the id lists and the scan count are taken at pass start; a stop sits at the loop
+-- head (send stays whole); the 7-19 h gate is checked again on every call
+local pass = nil
+
 function update()
-	if not active() or olr_cfg.sleep_paused() then return end
-	local h = level.get_time_hours()
-	if h < 7 or h >= 19 then return end
 	local c = config()
+	local ids, green, total
+	if not pass then
+		if not active() or olr_cfg.sleep_paused() then return end
+		local h = level.get_time_hours()
+		if h < 7 or h >= 19 then return end
+		ids = olr_offline_task.cached_stalkers("stalker")
+		green = olr_offline_task.cached_stalkers("green")
+		total = #ids + #green
+		if total == 0 then return end
+		local st0 = state()
+		if not olr_store.get(KEY) then olr_store.put(KEY, st0) end -- the first state() can be a throw-away
+		local changed = prune(st0)
+		pass = { ids = ids, green = green, total = total, left = olr_cfg.budget("services", c.service_scan_h, c.service_scan, c.service_scan_max),
+			changed = changed, actor = db.actor, lvl = level.name() }
+		if olr_budget.left() <= 0 then return true end
+	else
+		if db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() then
+			pass = nil
+			return
+		end
+		local h = level.get_time_hours()
+		if not active() or olr_cfg.sleep_paused() or h < 7 or h >= 19 then
+			if pass.changed then olr_store.put(KEY, state()) end
+			pass = nil
+			return
+		end
+	end
+	ids, green, total = pass.ids, pass.green, pass.total
 	local st = state()
 	local sim = alife()
-	local ids = olr_offline_task.cached_stalkers("stalker")
-	local green = olr_offline_task.cached_stalkers("green")
-	local total = #ids + #green
-	if total == 0 then return end
-	local changed = prune(st)
-	for _ = 1, olr_cfg.budget("services", c.service_scan_h, c.service_scan, c.service_scan_max) do
+	local clock = olr_budget.clock()
+	while pass.left > 0 do
+		pass.left = pass.left - 1
 		scan_index = scan_index % total + 1
 		local id = scan_index <= #ids and ids[scan_index] or green[scan_index - #ids]
 		local se = id and sim:object(id)
@@ -222,17 +248,19 @@ function update()
 				-- first sight: his first visit is some days off, counted from what he has earned so far
 				st[key_s] = nil
 				schedule(st, se, true)
-				changed = true
+				pass.changed = true
 			else
 				local kind, key, info = need_of(se, st)
 				if kind then
 					send(se, kind, key, info, st)
-					changed = true
+					pass.changed = true
 				end
 			end
 		end
+		if pass.left > 0 and olr_budget.out(clock) then return true end
 	end
-	if changed then olr_store.put(KEY, st) end
+	if pass.changed then olr_store.put(KEY, st) end
+	pass = nil
 end
 
 -- [sivol] olr_ledger: this session's counters (name -> number), kept per game day in the save

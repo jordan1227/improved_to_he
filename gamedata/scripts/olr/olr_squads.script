@@ -461,103 +461,211 @@ local function spawn_squad(faction_name, in_region)
 	return spawned
 end
 
-function update()
-	if not db.actor then return end
-	if device().precache_frame > 1 then return end
-	if olr_cfg.sleep_paused() then return end
-	-- [HE-PORT] a loaded save must not add a batch by itself
-	if time_next_spawn == 0 and olr_cfg.on("delay_first_tick") then
-		time_next_spawn = time_global() + olr_cfg.get("human_tick") * 1000
-		return
-	end
-	if time_global() < time_next_spawn then return end
+-- [sivol 2026-12-17] a spawn tick as a pass (olr_budget, 6-10 ms in one call before): it stops only between the count
+-- phases and between spawn tries; each count function and each spawn_squad runs whole (spawned_ids has other writers:
+-- track/forget). The gates are read once at its start; a load or level change drops it.
+local tick = nil -- { actor, lvl, step, alive, max_total, budgets, i, n, faction, region }
 
-	local sim = g_sim
-	if not sim then return end
-
-	local alive = count_alive_spawned()
-	local max_total = olr_cfg.get("human_cap") -- [HE-PORT]
-	-- [HE-PORT]
-	if olr_cfg.mono_open() and count_mono() < olr_cfg.get("mono_target") then
+-- one step; true when the tick is done
+local function tick_step(pass)
+	local s = pass.step
+	if s == "count" then
+		pass.alive = count_alive_spawned()
+		pass.max_total = olr_cfg.get("human_cap") -- [HE-PORT]
+		pass.step = "mono"
+	elseif s == "mono" then -- [HE-PORT]
+		pass.step = ( olr_cfg.mono_open() and count_mono() < olr_cfg.get("mono_target") ) and "mono_spawn" or "branch"
+	elseif s == "mono_spawn" then
 		spawn_squad("monolith_north", actor_in_north())
-	end
-	-- [HE-PORT] budgets: one group per tick, a level at a time
-	if olr_cfg.on("budgets") then
-		time_next_spawn = time_global() + olr_cfg.get("human_tick") * 1000
-		for i = 1, 3 do
-			local faction = pick_random_faction()
-			if not ( faction == "monolith_north" and count_mono() >= olr_cfg.get("mono_max") ) then
-				if spawn_squad(faction, math.random(1, 100) <= REGION_SHARE) > 0 then break end
+		store_spawned_ids() -- [sivol 2026-12-17] tracked in the same step as the spawn (a save may come next frame)
+		pass.step = "branch"
+	elseif s == "branch" then
+		-- [HE-PORT] budgets: one group per tick, a level at a time
+		if olr_cfg.on("budgets") then
+			time_next_spawn = time_global() + olr_cfg.get("human_tick") * 1000
+			pass.budgets, pass.i, pass.n = true, 0, 3
+			pass.step = "pick"
+			return false
+		end
+		-- [HE-PORT]
+		if count_in_region() < olr_cfg.get("human_region_target") then
+			time_next_spawn = time_global() + olr_cfg.get("human_tick_low") * 1000
+			if pass.alive >= pass.max_total then
+				pass.step = "recycle"
+				return false
 			end
+		else
+			time_next_spawn = time_global() + olr_cfg.get("human_tick") * 1000
 		end
-		store_spawned_ids()
-		return
-	end
-	-- [HE-PORT]
-	if count_in_region() < olr_cfg.get("human_region_target") then
-		time_next_spawn = time_global() + olr_cfg.get("human_tick_low") * 1000
-		if alive >= max_total then
-			recycle_far(alive - max_total + RECYCLE_BATCH)
-			alive = count_alive_spawned()
+		pass.step = "cap"
+	elseif s == "recycle" then
+		recycle_far(pass.alive - pass.max_total + RECYCLE_BATCH)
+		pass.step = "recount"
+	elseif s == "recount" then
+		pass.alive = count_alive_spawned()
+		pass.step = "cap"
+	elseif s == "cap" then
+		if pass.alive >= pass.max_total then
+			store_spawned_ids()
+			return true
 		end
-	else
-		time_next_spawn = time_global() + olr_cfg.get("human_tick") * 1000
-	end
-	if alive >= max_total then
-		store_spawned_ids()
-		return
-	end
-
-	local num_squads = math.random(1, 3)
-	for i = 1, num_squads do
-		if count_alive_spawned() >= max_total then break end
+		pass.i, pass.n = 0, math.random(1, 3)
+		pass.step = "pick"
+	elseif s == "pick" then
+		pass.i = pass.i + 1
+		if pass.i > pass.n or ( not pass.budgets and count_alive_spawned() >= pass.max_total ) then
+			store_spawned_ids()
+			return true
+		end
 		local faction = pick_random_faction()
 		if not ( faction == "monolith_north" and count_mono() >= olr_cfg.get("mono_max") ) then -- [HE-PORT]
-			spawn_squad(faction, math.random(1, 100) <= REGION_SHARE) -- [HE-PORT]
+			-- [sivol 2026-12-17] cap check, spawn and tracking in one step, as in one HEAD tick: nothing can add ids
+			-- between the check and the spawn, and no save can fall between the spawn and the store
+			local n = spawn_squad(faction, math.random(1, 100) <= REGION_SHARE) -- [HE-PORT]
+			store_spawned_ids()
+			if pass.budgets and n > 0 then return true end
 		end
 	end
-
-	store_spawned_ids()
+	return false
 end
 
--- [HE-PORT]
-function roam_update()
-	if not db.actor then return end
-	if device().precache_frame > 1 then return end
-	if olr_cfg.sleep_paused() then return end
-	if not olr_cfg.on("mono_free_roam") then return end -- [HE-PORT]
-	if time_global() < roam_next then return end
-	roam_next = time_global() + ROAM_INTERVAL
+-- true while a tick is open (olr_init calls again on the next frame)
+function update()
+	local pass = tick
+	if pass and ( db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() ) then
+		tick = nil -- [sivol 2026-12-17] a load or level change: the rest is dropped
+		return
+	end
+	if not pass then
+		if not db.actor then return end
+		if device().precache_frame > 1 then return end
+		if olr_cfg.sleep_paused() then return end
+		-- [HE-PORT] a loaded save must not add a batch by itself
+		if time_next_spawn == 0 and olr_cfg.on("delay_first_tick") then
+			time_next_spawn = time_global() + olr_cfg.get("human_tick") * 1000
+			return
+		end
+		if time_global() < time_next_spawn then return end
 
-	local sim = g_sim
-	if not sim then return end
-	if not olr_smart_index.ensure() then return end
+		local sim = g_sim
+		if not sim then return end
+		pass = { actor = db.actor, lvl = level.name(), step = "count" }
+		tick = pass
+	end
+	local clock = olr_budget.clock() -- [sivol 2026-12-17]
+	while true do
+		if tick_step(pass) then
+			tick = nil
+			return
+		end
+		if olr_budget.out(clock) then return true end
+	end
+end
 
-	local t = olr_store.get(ROAM_KEY)
-	if not t or #t == 0 then return end
+-- [sivol 2026-12-17] a roam pass moved up to ROAM_MAX NPCs in one call (154 ms): it now takes a few ms a frame.
+-- The list is written back only at the end (a save in between keeps the old one); ids roam_track adds meanwhile stay.
+local roam_pass = nil -- { ids, i, kept, levels, lvl, ms, frames, max_ms }
 
-	local levels = level_set("north") -- [HE-PORT]
-	local kept = {}
-	for _, id in ipairs(t) do
-		local obj = sim:object(id)
-		if obj and IsStalker(obj) and obj:alive() then
-			table.insert(kept, id)
-			if not obj.online and math.random(1, 3) == 1 then
-				local target = olr_smart_index.pick_any_on_levels(levels, nil, true)
-				if target and not olr_cfg.on("spawn_on_player_level") and olr_smart_index.get_level(target) == level.name() then -- [HE-PORT]
-					target = nil
-				end
-				local smart = target and olr_smart_index.get_obj(target)
-				if smart then
-					pcall(function()
-						sim:teleport_object(id, smart.position, smart.m_level_vertex_id, smart.m_game_vertex_id)
-						olr_smart_index.attach_to(obj, target)
-					end)
-				end
+-- [sivol] the slowest of each step this pass (perf line): pick, teleport, attach without and with the brain update
+local function note_ms(pass, key, ms)
+	if ms > pass[key] then pass[key] = ms end
+end
+
+local function roam_one(sim, pass, id)
+	local obj = sim:object(id)
+	if obj and IsStalker(obj) and obj:alive() then
+		table.insert(pass.kept, id)
+		if not obj.online and math.random(1, 3) == 1 then
+			local timer = profile_timer()
+			timer:start()
+			local target = olr_smart_index.pick_any_on_levels(pass.levels, nil, true)
+			if target and not olr_cfg.on("spawn_on_player_level") and olr_smart_index.get_level(target) == level.name() then -- [HE-PORT]
+				target = nil
+			end
+			local smart = target and olr_smart_index.get_obj(target)
+			timer:stop()
+			note_ms(pass, "pick_ms", timer:time() / 1000)
+			if smart then
+				pcall(function()
+					local t = profile_timer()
+					t:start()
+					sim:teleport_object(id, smart.position, smart.m_level_vertex_id, smart.m_game_vertex_id)
+					t:stop()
+					note_ms(pass, "tele_ms", t:time() / 1000)
+					t = profile_timer()
+					t:start()
+					olr_smart_index.attach_to(obj, target)
+					t:stop()
+					local brain = olr_smart_index.last_brain_ms()
+					note_ms(pass, "brain_ms", brain)
+					note_ms(pass, "attach_ms", t:time() / 1000 - brain)
+				end)
 			end
 		end
 	end
-	olr_store.put(ROAM_KEY, kept)
+end
+
+local function roam_finish(pass)
+	local seen = {}
+	for _, id in ipairs(pass.ids) do seen[id] = true end
+	for _, id in ipairs(olr_store.get(ROAM_KEY) or {}) do
+		if not seen[id] then table.insert(pass.kept, id) end
+	end
+	olr_store.put(ROAM_KEY, pass.kept)
+	do -- once a pass (every 20 real minutes): always logged
+		log2("[olr_perf] squad_roam pass %.1f ms over %d frames for %d NPCs, max NPC %.1f ms (max pick %.1f, teleport %.1f, attach %.1f, brain update %.1f)",
+			pass.ms, pass.frames, #pass.ids, pass.max_ms, pass.pick_ms, pass.tele_ms, pass.attach_ms, pass.brain_ms)
+	end
+end
+
+-- [HE-PORT] true while a pass runs (olr_init calls again on the next frame)
+function roam_update()
+	local sim = g_sim
+	local pass = roam_pass
+	if pass and not ( sim and db.actor and db.actor == pass.actor and level.name() == pass.lvl ) then
+		roam_pass = nil -- a load, level change or unload: the stored list is left as it was
+		return false
+	end
+	if not pass then
+		if not db.actor then return false end
+		if device().precache_frame > 1 then return false end
+		if olr_cfg.sleep_paused() then return false end
+		if not olr_cfg.on("mono_free_roam") then return false end -- [HE-PORT]
+		if time_global() < roam_next then return false end
+		roam_next = time_global() + ROAM_INTERVAL
+
+		if not sim then return false end
+		if not olr_smart_index.ensure() then return false end
+
+		local t = olr_store.get(ROAM_KEY)
+		if not t or #t == 0 then return false end
+
+		local ids = {}
+		for i, id in ipairs(t) do ids[i] = id end
+		pass = { ids = ids, i = 1, kept = {}, levels = level_set("north"), lvl = level.name(), actor = db.actor, ms = 0,
+			frames = 0, max_ms = 0, pick_ms = 0, tele_ms = 0, attach_ms = 0, brain_ms = 0 } -- [HE-PORT]
+		roam_pass = pass
+	end
+
+	local timer = profile_timer()
+	local spent = 0
+	local budget = olr_budget.step_ms() -- [sivol 2026-12-17] the shared OLR frame budget
+	while pass.i <= #pass.ids do
+		timer:start()
+		roam_one(sim, pass, pass.ids[pass.i])
+		timer:stop()
+		pass.i = pass.i + 1
+		local total = timer:time() / 1000
+		if total - spent > pass.max_ms then pass.max_ms = total - spent end
+		spent = total
+		if spent >= budget then break end
+	end
+	pass.ms = pass.ms + spent
+	pass.frames = pass.frames + 1
+	if pass.i <= #pass.ids then return true end
+	roam_pass = nil
+	roam_finish(pass)
+	return false
 end
 
 function get_status()
@@ -594,6 +702,7 @@ function known_ids()
 end
 
 function debug_tick()
+	tick = nil -- [sivol 2026-12-17] a new tick, whole (the console)
 	time_next_spawn = 1
-	update()
+	while update() == true do end
 end

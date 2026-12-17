@@ -1054,56 +1054,119 @@ local function road_fight(victim, map, vdata)
 		victim:community(), #vdata.friends, b0, a0 - a1, a0, b0 - b1, b0)
 end
 
-function roads(forced)
-	if not ( active() and db.actor ) then return end
-	local c = config()
+-- [sivol 2026-12-17] a road pass did its checks in one call (27-36 ms): the timed pass now takes a few ms a frame.
+-- The movers are listed at once; each is looked at again on his turn, since frames pass between the checks.
+local road_pass = nil -- { movers, checked, fights, met, forced, lvl, actor, ms, frames, list_ms, max_ms }
+
+-- the list test: an offline stalker on the move on another level, still the one the AMK list names
+local function road_mover(sim, id, name)
+	local se = sim:object(id)
+	if se and se:name() == name and IsStalker(se) and se:alive() and not se.online
+		and se:health() > 0.1 and se:community() ~= "zombied" and on_the_move(se, sim)
+	then
+		return se
+	end
+	return nil
+end
+
+local function road_start(forced)
+	local timer = profile_timer()
+	timer:start()
 	local sim = alife()
 	local here = level.name()
-	local fights, met = 0, 0
 	local movers = {}
 	for map, t in pairs(amk_offline_alife.off_npcs) do
 		if map ~= here and t.stalkers then
 			for _, st in ipairs(t.stalkers) do
-				local se = sim:object(st.id)
-				if se and se:name() == st.name and IsStalker(se) and se:alive() and not se.online
-					and se:health() > 0.1 and se:community() ~= "zombied" and on_the_move(se, sim)
-				then
-					table.insert(movers, { se = se, map = map })
+				if road_mover(sim, st.id, st.name) then
+					table.insert(movers, { id = st.id, name = st.name, map = map })
 				end
 			end
 		end
 	end
-	-- collect_info walks the whole level: road_max_checks of them a pass, picked at random
-	local checked = 0
-	while #movers > 0 and checked < c.road_max_checks and fights < c.road_max_fights do
-		local m = table.remove(movers, math.random(#movers))
-		if usable(m.se) then
-			checked = checked + 1
-			local vdata = amk_offline_alife.collect_info(m.se, m.map)
-			if #vdata.enemies > 0 then
-				met = met + 1
-				if math.random(100) <= c.road_fight_chance then
-					fights = fights + 1
-					road_fight(m.se, m.map, vdata)
-				end
-			end
-		end
-	end
-	movers = checked + #movers
-	if forced or met > 0 then alog("road pass: %d on the move, %d met enemies, %d fights", movers, met, fights) end
+	timer:stop()
+	local ms = timer:time() / 1000
+	return { movers = movers, checked = 0, fights = 0, met = 0, forced = forced, lvl = here, actor = db.actor,
+		ms = ms, frames = 0, list_ms = ms, max_ms = 0 }
 end
 
--- olr_init, every few seconds; the pass itself runs every road_every_min game minutes (and not twice in 5 s of wall clock)
-function roads_update()
-	if not ( active() and db.actor ) then return end
-	local now = timers.Get_Game_Seconds()
-	if not road_t then
-		road_t = now
-		return
+-- collect_info walks the whole level: road_max_checks of them a pass, picked at random. With budget_ms, stops once
+-- that is spent (at least one check a call). True when the pass is done.
+local function road_step(pass, budget_ms)
+	local c = config()
+	local sim = alife()
+	local timer = profile_timer()
+	local spent = 0
+	while #pass.movers > 0 and pass.checked < c.road_max_checks and pass.fights < c.road_max_fights do
+		timer:start()
+		local m = table.remove(pass.movers, math.random(#pass.movers))
+		local se = road_mover(sim, m.id, m.name)
+		if se and usable(se) then
+			pass.checked = pass.checked + 1
+			local vdata = amk_offline_alife.collect_info(se, m.map)
+			if #vdata.enemies > 0 then
+				pass.met = pass.met + 1
+				if math.random(100) <= c.road_fight_chance then
+					pass.fights = pass.fights + 1
+					road_fight(se, m.map, vdata)
+				end
+			end
+		end
+		timer:stop()
+		local total = timer:time() / 1000
+		if total - spent > pass.max_ms then pass.max_ms = total - spent end
+		spent = total
+		if budget_ms and spent >= budget_ms then break end
 	end
-	if now - road_t < config().road_every_min * 60 or os.time() - road_real < 5 then return end
-	road_t, road_real = now, os.time()
-	roads(false)
+	pass.ms = pass.ms + spent
+	pass.frames = pass.frames + 1
+	return not ( #pass.movers > 0 and pass.checked < c.road_max_checks and pass.fights < c.road_max_fights )
+end
+
+local function road_finish(pass)
+	local movers = pass.checked + #pass.movers
+	if pass.forced or pass.met > 0 then
+		alog("road pass: %d on the move, %d met enemies, %d fights", movers, pass.met, pass.fights)
+	end
+	if pass.ms >= 5 then
+		log2("[olr_perf] amk_roads pass %.1f ms over %d frames (list %.1f ms, %d checks, max check %.1f ms)", pass.ms,
+			pass.frames, pass.list_ms, pass.checked, pass.max_ms)
+	end
+end
+
+-- console: the whole pass at once
+function roads(forced)
+	if not ( active() and db.actor ) then return end
+	local pass = road_start(forced)
+	road_step(pass, nil)
+	road_finish(pass)
+end
+
+-- olr_init, every few seconds; the pass itself runs every road_every_min game minutes (and not twice in 5 s of wall
+-- clock). True while a pass runs (olr_init calls again on the next frame).
+function roads_update()
+	local pass = road_pass
+	if pass then
+		if not ( alife() and active() and db.actor and db.actor == pass.actor and level.name() == pass.lvl ) then
+			road_pass = nil -- a load, level change or unload: the rest of the pass is dropped
+			return false
+		end
+	else
+		if not ( active() and db.actor ) then return false end
+		local now = timers.Get_Game_Seconds()
+		if not road_t then
+			road_t = now
+			return false
+		end
+		if now - road_t < config().road_every_min * 60 or os.time() - road_real < 5 then return false end
+		road_t, road_real = now, os.time()
+		pass = road_start(false)
+		road_pass = pass
+	end
+	if not road_step(pass, olr_budget.step_ms()) then return true end -- [sivol] shared OLR frame budget
+	road_pass = nil
+	road_finish(pass)
+	return false
 end
 
 function fight_test(name)

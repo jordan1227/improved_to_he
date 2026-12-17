@@ -58,6 +58,7 @@ local function unseen(se, lvl)
 end
 
 -- the hunters who could go out on this level; most mutants have no smart, so none is asked of them
+-- [sivol 2026-12-17] returns ids (a night pass spans frames): send_pack fetches each one again and re-checks him
 local function hunters(st, lvl)
 	local sim = alife()
 	local kept = news_encounters.tracked_ids()
@@ -70,10 +71,16 @@ local function hunters(st, lvl)
 			elseif kept[id] then skipped.encounter = skipped.encounter + 1
 			elseif olr_protected.is_protected_monster(se) then skipped.protected = skipped.protected + 1
 			elseif not unseen(se, lvl) then skipped.seen = skipped.seen + 1
-			else table.insert(out, se) end
+			else table.insert(out, id) end
 		end
 	end
 	return out, skipped
+end
+
+-- [sivol 2026-12-17] still a free hunter on this level, out of the player's sight (what hunters() checked), after
+-- frames may have passed since the list was made
+local function still_hunter(se, lvl)
+	return se:alive() and is_hunter(se:section_name()) and olr_smart_index.object_level(se) == lvl and unseen(se, lvl)
 end
 
 -- [HE-PORT] the carrion ledger (olr_reactive) sends mutants out too: is this one out, and record one going out
@@ -148,8 +155,16 @@ local function say_night(st, lvl, smart)
 end
 
 -- one seed and whoever is close to it go to one open smart, unseen; true if any went
-local function send_pack(st, seed, pool, lvl, camps)
+-- [sivol 2026-12-17] seed_id and pool are ids: each one is fetched again and re-checked here
+local function send_pack(st, seed_id, pool, lvl, camps)
 	local c = config()
+	local sim = alife()
+	local seed = sim:object(seed_id)
+	-- [sivol 2026-12-17] out already (a carrion move by olr_reactive between two steps of this pass): not a seed
+	if st.out[tostring(seed_id)] or not ( seed and IsMonster(seed) and still_hunter(seed, lvl) ) then
+		nlog("id=%d: no longer a free hunter on %s, no pack from him", seed_id, lvl)
+		return nil
+	end
 	local targets = open_ground(seed, lvl, camps)
 	if #targets == 0 then
 		nlog("%s id=%d: no open ground within %d m", seed:section_name(), seed.id, c.night_radius)
@@ -161,10 +176,10 @@ local function send_pack(st, seed, pool, lvl, camps)
 		return nil
 	end
 	local sent = 0
-	local sim = alife()
-	for _, se in ipairs(pool) do
+	for _, id in ipairs(pool) do
 		if sent >= c.night_group_size then break end
-		if not st.out[tostring(se.id)] and se.position:distance_to(seed.position) <= c.night_pack_dist then
+		local se = not st.out[tostring(id)] and sim:object(id) -- [sivol 2026-12-17] ids, fetched again
+		if se and IsMonster(se) and se.position:distance_to(seed.position) <= c.night_pack_dist and still_hunter(se, lvl) then
 			local pos = se.position
 			st.out[tostring(se.id)] = { sec = se:section_name(), to = smart:name(), x = pos.x, y = pos.y, z = pos.z, lv = se.m_level_vertex_id, gv = se.m_game_vertex_id }
 			sim:teleport_object(se.id, smart.position, smart.m_level_vertex_id, smart.m_game_vertex_id)
@@ -175,66 +190,138 @@ local function send_pack(st, seed, pool, lvl, camps)
 	return sent > 0 and smart or nil
 end
 
-local function go_out(st, lvl)
+-- [sivol 2026-12-17] going out is a pass of steps (docs/OLR_FRAME_BUDGET_DESIGN.md): 1 the camps (camps_on, whole),
+-- 2 the hunters (ids), 3.. one send_pack try each. out_unit does one step; true once the pass is over.
+local function out_pass(lvl)
+	return { lvl = lvl, step = 1 }
+end
+
+local function out_unit(p, st)
 	local c = config()
-	local camps = camps_on(lvl)
-	local pool, skipped = hunters(st, lvl)
-	local found = #pool
-	local moved = 0
-	for _ = 1, math.min(found, c.night_groups * 3) do
-		if moved >= c.night_groups then break end
-		local smart = send_pack(st, pool[math.random(found)], pool, lvl, camps)
+	if p.step == 1 then
+		-- copies: the positions camps_on gives belong to server objects, and this list is kept across frames
+		local camps = {}
+		for i, pos in ipairs(camps_on(p.lvl)) do camps[i] = vector():set(pos.x, pos.y, pos.z) end
+		p.camps, p.step = camps, 2
+		return false
+	end
+	if p.step == 2 then
+		p.pool, p.skipped = hunters(st, p.lvl)
+		p.found, p.tries, p.moved, p.step = #p.pool, 0, 0, 3
+		return false
+	end
+	if p.tries < math.min(p.found, c.night_groups * 3) and p.moved < c.night_groups then
+		p.tries = p.tries + 1
+		local smart = send_pack(st, p.pool[math.random(p.found)], p.pool, p.lvl, p.camps)
 		if smart then
-			moved = moved + 1
-			say_night(st, lvl, smart)
+			p.moved = p.moved + 1
+			-- [sivol 2026-12-17] the level is done once its first pack is out (same step): a save later in this pass
+			-- and a load must not send a second round of packs
+			if p.tonight then st.done[p.lvl] = p.tonight end
+			say_night(st, p.lvl, smart)
+		end
+		return false
+	end
+	local skipped = p.skipped
+	nlog("%s at dusk: %d hunters free (skipped: %d encounter, %d in view, %d already out, %d protected), %d packs out, %d camps kept clear", p.lvl, p.found, skipped.encounter, skipped.seen, skipped.out, skipped.protected, p.moved, #p.camps)
+	return true
+end
+
+-- the whole of it at once (force_dusk)
+local function go_out(st, lvl)
+	local p = out_pass(lvl)
+	while not out_unit(p, st) do end
+end
+
+-- [sivol 2026-12-17] one entry of the ledger: 1 if he went home
+local function home_one(st, sim, key, here)
+	local rec = st.out[key]
+	if not rec then return 0 end -- went home or was dropped since the pass listed him
+	local se = sim:object(tonumber(key))
+	if rec.back_at and timers.Get_Game_Seconds() < rec.back_at then
+		-- a daytime carrion move: not yet
+	elseif not ( se and IsMonster(se) and se:alive() and se:section_name() == rec.sec ) or not rec.x then
+		nlog("id=%s %s did not see the morning", key, rec.sec)
+		st.out[key] = nil
+	elseif not se.online then
+		local pos = vector():set(rec.x, rec.y, rec.z)
+		local lvl = olr_smart_index.object_level(se)
+		if lvl ~= here or pos:distance_to(db.actor:position()) > NEAR_ACTOR then
+			sim:teleport_object(se.id, pos, rec.lv, rec.gv)
+			nlog("%s id=%s goes home", rec.sec, key)
+			st.out[key] = nil
+			return 1
 		end
 	end
-	nlog("%s at dusk: %d hunters free (skipped: %d encounter, %d in view, %d already out, %d protected), %d packs out, %d camps kept clear", lvl, found, skipped.encounter, skipped.seen, skipped.out, skipped.protected, moved, #camps)
+	return 0
 end
 
 local function go_home(st, limit)
 	local sim = alife()
 	local done = 0
 	local here = level.name()
-	for key, rec in pairs(st.out) do
+	for key in pairs(st.out) do
 		if done >= limit then break end
-		local se = sim:object(tonumber(key))
-		if rec.back_at and timers.Get_Game_Seconds() < rec.back_at then
-			-- a daytime carrion move: not yet
-		elseif not ( se and IsMonster(se) and se:alive() and se:section_name() == rec.sec ) or not rec.x then
-			nlog("id=%s %s did not see the morning", key, rec.sec)
-			st.out[key] = nil
-		elseif not se.online then
-			local pos = vector():set(rec.x, rec.y, rec.z)
-			local lvl = olr_smart_index.object_level(se)
-			if lvl ~= here or pos:distance_to(db.actor:position()) > NEAR_ACTOR then
-				sim:teleport_object(se.id, pos, rec.lv, rec.gv)
-				nlog("%s id=%s goes home", rec.sec, key)
-				st.out[key] = nil
-				done = done + 1
-			end
-		end
+		done = done + home_one(st, sim, key, here)
 	end
 	return done
 end
 
+-- [sivol 2026-12-17] the open pass (olr_budget): { kind = "home"|"out", actor, here, ... }; module locals die with a
+-- load or level change, so a pass never outlives its game
+local pass = nil
+
+-- go home: the ledger keys as they were at the start (olr_reactive adds keys through note_out meanwhile)
+local function home_start()
+	local keys = {}
+	for key in pairs(get_state().out) do table.insert(keys, key) end
+	return { kind = "home", actor = db.actor, here = level.name(), keys = keys, i = 0, done = 0, limit = config().night_home_per_tick }
+end
+
+-- one call of the open pass; true while it stays open
+local function run_pass()
+	local p = pass
+	local st = get_state()
+	local clock = olr_budget.clock()
+	if p.kind == "home" then
+		local sim = alife()
+		while p.i < #p.keys and p.done < p.limit do
+			p.i = p.i + 1
+			p.done = p.done + home_one(st, sim, p.keys[p.i], p.here)
+			if p.i < #p.keys and p.done < p.limit and olr_budget.out(clock) then return true end
+		end
+		put_state(st)
+		pass = nil
+		return false
+	end
+	while not out_unit(p.out, st) do
+		if olr_budget.out(clock) then return true end
+	end
+	st.done[p.out.lvl] = p.tonight -- [sivol 2026-12-17] once the level is out, not at its start
+	put_state(st)
+	pass = nil
+	return false
+end
+
+-- [sivol 2026-12-17] true while a pass is open (olr_init calls again next frame)
 function update()
+	if pass then
+		if db.actor ~= pass.actor or level.name() ~= pass.here or not alife() then
+			pass = nil -- a load, level change or unload: the rest of the pass is dropped
+			return
+		end
+		return run_pass()
+	end
 	-- [HE-PORT] carrion movers (olr_reactive) come home through go_home too, so it runs with either key on
 	local nights = olr_cfg.on("night_instincts")
 	if not ( db.actor and ( nights or olr_cfg.on("carrion") ) ) then return end
 	olr_smart_index.ensure()
 	local st = get_state()
-	if not nights then
+	if not nights or not is_night() then
 		if next(st.out) then
-			go_home(st, config().night_home_per_tick)
-			put_state(st)
-		end
-		return
-	end
-	if not is_night() then
-		if next(st.out) then
-			go_home(st, config().night_home_per_tick)
-			put_state(st)
+			put_state(st) -- [sivol 2026-12-17] the live table, before note_out could make its own
+			pass = home_start()
+			return run_pass()
 		end
 		return
 	end
@@ -243,10 +330,10 @@ function update()
 	local region = olr_smart_index.region_levels()
 	for lvl in pairs(region or {}) do
 		if config().levels[lvl] and st.done[lvl] ~= tonight then
-			st.done[lvl] = tonight
-			go_out(st, lvl)
-			put_state(st)
-			return -- one level a tick
+			put_state(st) -- [sivol 2026-12-17] the live table, before note_out could make its own
+			pass = { kind = "out", actor = db.actor, here = level.name(), tonight = tonight, out = out_pass(lvl) }
+			pass.out.tonight = tonight -- [sivol 2026-12-17] out_unit marks the level done with its first pack (force_dusk: none)
+			return run_pass() -- one level a pass
 		end
 	end
 end

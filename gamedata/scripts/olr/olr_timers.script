@@ -45,29 +45,59 @@ function st_timer(name, delay, action)
 	olr_save("olr_timers_started", ts + 1)
 end
 
+-- [sivol 2026-12-17] resumable pass over the timer slots (docs/OLR_FRAME_BUDGET_DESIGN.md): cursor + count fixed at
+-- pass start; stops every 32 slots and after each fired timer, never inside do_timer_action
+local pass = nil
+local SLOT_STEP = 32
+
 function upd()
-	if time_global() > tUpdz then
-		tUpdz = time_global() + tUpdTimez
-		cnt_st = cnt_st + 1
-	end
-	if cnt_st > 4 then
-		if device().precache_frame < 1 then
-			if time_global() > tUpd then
-				tUpd = time_global() + tUpdTime
-				if level.present() then
-					local tc = olr_load("olr_timers_count", 0)
-					if tc and tc > 0 then
-						for a = 1, tc do
-							tmt = olr_load("olr_xt" .. a, nil)
-							if tmt then
-								olr_timers.timer_found(a)
-							end
+	if not pass then
+		if time_global() > tUpdz then
+			tUpdz = time_global() + tUpdTimez
+			cnt_st = cnt_st + 1
+		end
+		if cnt_st > 4 then
+			if device().precache_frame < 1 then
+				if time_global() > tUpd then
+					tUpd = time_global() + tUpdTime
+					if level.present() then
+						local tc = olr_load("olr_timers_count", 0)
+						if tc and tc > 0 then
+							pass = { a = 1, tc = tc, actor = db.actor, lvl = level.name() }
 						end
 					end
 				end
 			end
 		end
+		if not pass then return end
+	elseif db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() then
+		pass = nil
+		return
 	end
+	local clock = olr_budget.clock()
+	local n = 0
+	while pass.a <= pass.tc do
+		local a = pass.a
+		pass.a = a + 1
+		tmt = olr_load("olr_xt" .. a, nil)
+		if tmt then
+			local td0 = olr_load("olr_timers_done", 0)
+			olr_timers.timer_found(a)
+			if olr_load("olr_timers_done", 0) ~= td0 then
+				if pass.a > pass.tc then break end
+				return true -- a timer fired: stop after it
+			end
+		end
+		n = n + 1
+		if n >= SLOT_STEP then
+			n = 0
+			if olr_budget.out(clock) then
+				if pass.a > pass.tc then break end
+				return true
+			end
+		end
+	end
+	pass = nil
 end
 
 function timer_found(idx)

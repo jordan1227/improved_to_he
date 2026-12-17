@@ -667,22 +667,25 @@ end
 
 local TRAVELLERS = { tourism = true, find_monolit = true, reason_zone = true }
 
-local function step_tick(t)
+-- [sivol 2026-12-17] olr_budget: step_tick is two parts, the key snapshot once a pass (step_begin) and one key a
+-- unit (step_one, false once the snapshot is used up); lives_steps_per_tick is per pass
+local function step_begin(t)
 	if #step_keys == 0 or step_index >= #step_keys then
 		step_keys, step_index = {}, 0
 		for key, rec in pairs(t) do
 			if type(rec) == "table" and rec.s == "go" and TRAVELLERS[rec.g] then table.insert(step_keys, key) end
 		end
 	end
-	local sim = alife()
-	for _ = 1, config().lives_steps_per_tick do
-		step_index = step_index + 1
-		local key = step_keys[step_index]
-		if not key then break end
-		local se = sim:object(tonumber(key))
-		local rec = se and IsStalker(se) and se:alive() and rec_of(se, t)
-		if rec and rec.s == "go" and TRAVELLERS[rec.g] then travel_step(se, rec, t) end
-	end
+end
+
+local function step_one(t)
+	step_index = step_index + 1
+	local key = step_keys[step_index]
+	if not key then return false end
+	local se = alife():object(tonumber(key))
+	local rec = se and IsStalker(se) and se:alive() and rec_of(se, t)
+	if rec and rec.s == "go" and TRAVELLERS[rec.g] then travel_step(se, rec, t) end
+	return true
 end
 
 -- [HE-PORT] olr_regroup: he is on his way somewhere for his goal (a tourist, a man going north)
@@ -735,54 +738,130 @@ end
 
 -- [HE-PORT] 8.38: every cash_work_h game hours each man saving up who is in camp goes out to work (olr_daytrips.work_trip)
 local WORK_KEY = "nlc.olr_cash_work"
-function cash_work(t)
+-- [sivol 2026-12-17] olr_budget: in parts, so update() can stop between men. cash_begin takes a key snapshot of the
+-- cash holders (records() has other writers) or returns nil when not due; cash_one does one key (false when done);
+-- cash_end writes WORK_KEY (at the end now: a pass cut by a load is done again) and logs.
+local function cash_begin(t)
 	local n = now()
 	local due = olr_store.get(WORK_KEY)
-	if due and n < due then return end
-	olr_store.put(WORK_KEY, n + config().cash_work_h * 3600)
-	if not due or not olr_daytrips.work_trip then return end
-	local sim = alife()
-	local sent, why = 0, {}
+	if due and n < due then return nil end
+	if not due or not olr_daytrips.work_trip then
+		olr_store.put(WORK_KEY, n + config().cash_work_h * 3600)
+		return nil
+	end
+	local keys = {}
 	for key, rec in pairs(t) do
-		if type(rec) == "table" and rec.g == "cash" and rec.s == "go" then
-			local se = sim:object(tonumber(key))
-			if se and IsStalker(se) and se:alive() and se:name() == rec.n then
-				local ok, w = olr_daytrips.work_trip(se)
-				if ok then sent = sent + 1 else why[w] = ( why[w] or 0 ) + 1 end
+		if type(rec) == "table" and rec.g == "cash" and rec.s == "go" then table.insert(keys, key) end
+	end
+	return { n = n, keys = keys, i = 0, sent = 0, why = {} }
+end
+
+local function cash_one(t, w)
+	w.i = w.i + 1
+	local key = w.keys[w.i]
+	if not key then return false end
+	local rec = t[key]
+	if type(rec) == "table" and rec.g == "cash" and rec.s == "go" then
+		local se = alife():object(tonumber(key))
+		if se and IsStalker(se) and se:alive() and se:name() == rec.n then
+			local ok, why = olr_daytrips.work_trip(se)
+			if ok then w.sent = w.sent + 1 else w.why[why] = ( w.why[why] or 0 ) + 1 end
+		end
+	end
+	return true
+end
+
+local function cash_end(w)
+	olr_store.put(WORK_KEY, w.n + config().cash_work_h * 3600)
+	local parts = {}
+	for why, k in pairs(w.why) do table.insert(parts, why .. "=" .. k) end
+	llog("cash work: %d out to work; not sent: %s", w.sent, #parts > 0 and table.concat(parts, " ") or "none")
+end
+
+-- the whole of it in one call (console use)
+function cash_work(t)
+	local w = cash_begin(t)
+	if not w then return end
+	while cash_one(t, w) do end
+	cash_end(w)
+end
+
+-- [sivol 2026-12-17] olr_budget (docs/OLR_FRAME_BUDGET_DESIGN.md): one pass is scan -> steps -> cash -> sweep, spread
+-- over frames; returns true while the pass is open. The pass holds counts, keys and the cash snapshot only.
+local pass = nil
+
+local function scan_one(t)
+	local ids = olr_offline_task.cached_stalkers(COMMS[scan_comm])
+	scan_index = scan_index + 1
+	if scan_index > #ids then
+		scan_index = 0
+		scan_comm = scan_comm % #COMMS + 1
+	else
+		local se = alife():object(ids[scan_index])
+		if se and IsStalker(se) and se:alive() then
+			local rec = rec_of(se, t) or touch(se, "scan")
+			if rec then
+				check(se, rec, t)
+				if rec.s == "exit" and GOALS[rec.g] and GOALS[rec.g].rotate then rotate(se, rec, t) end
 			end
 		end
 	end
-	local parts = {}
-	for w, k in pairs(why) do table.insert(parts, w .. "=" .. k) end
-	llog("cash work: %d out to work; not sent: %s", sent, #parts > 0 and table.concat(parts, " ") or "none")
 end
 
 function update()
-	if not active() or olr_cfg.sleep_paused() then return end
-	local c = config()
-	local sim = alife()
-	local t = records()
-	for _ = 1, olr_cfg.budget("lives", c.lives_scan_h, c.lives_scan, c.lives_scan_max) do
-		local ids = olr_offline_task.cached_stalkers(COMMS[scan_comm])
-		scan_index = scan_index + 1
-		if scan_index > #ids then
-			scan_index = 0
-			scan_comm = scan_comm % #COMMS + 1
-		else
-			local se = sim:object(ids[scan_index])
-			if se and IsStalker(se) and se:alive() then
-				local rec = rec_of(se, t) or touch(se, "scan")
-				if rec then
-					check(se, rec, t)
-					if rec.s == "exit" and GOALS[rec.g] and GOALS[rec.g].rotate then rotate(se, rec, t) end
-				end
-			end
-		end
+	if pass and ( db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() ) then
+		pass = nil
+		return
 	end
-	if olr_cfg.on("goal_travel") then step_tick(t) end
-	cash_work(t) -- [HE-PORT] 8.38
+	if not pass then
+		if not active() or olr_cfg.sleep_paused() then return end
+		local c = config()
+		pass = { actor = db.actor, lvl = level.name(), phase = "scan",
+			left = olr_cfg.budget("lives", c.lives_scan_h, c.lives_scan, c.lives_scan_max) }
+	end
+	local p = pass
+	local clock = olr_budget.clock()
+	local t = records()
+	-- every unit can move a man (check, travel_step, work_trip): the clock is read after each
+	if p.phase == "scan" then
+		while p.left > 0 do
+			p.left = p.left - 1
+			scan_one(t)
+			if p.left > 0 and olr_budget.out(clock) then save(t); return true end
+		end
+		p.phase = "steps"
+		if olr_cfg.on("goal_travel") then
+			step_begin(t)
+			p.steps = config().lives_steps_per_tick
+		else
+			p.steps = 0
+		end
+		if olr_budget.out(clock) then save(t); return true end
+	end
+	if p.phase == "steps" then
+		while p.steps > 0 do
+			p.steps = p.steps - 1
+			if not step_one(t) then p.steps = 0; break end
+			if p.steps > 0 and olr_budget.out(clock) then save(t); return true end
+		end
+		p.phase = "cash"
+		p.work = cash_begin(t) -- [HE-PORT] 8.38
+		if p.work and olr_budget.out(clock) then save(t); return true end
+	end
+	if p.phase == "cash" then
+		local w = p.work
+		if w then
+			while cash_one(t, w) do
+				if olr_budget.out(clock) then save(t); return true end
+			end
+			cash_end(w)
+			p.work = nil
+		end
+		p.phase = "sweep"
+	end
 	sweep(t)
 	save(t)
+	pass = nil
 end
 
 -- ---------------------------------------------------------------------------

@@ -65,6 +65,7 @@ local function level_of_gv(gv)
 end
 
 local passages_at = 0
+local under_open -- [sivol 2026-12-17] defined below
 
 local function find_passages(again)
 	if passages and not ( again and timers.Get_Game_Seconds() - passages_at >= 3600 ) then return passages end
@@ -87,6 +88,48 @@ local function find_passages(again)
 	end
 	ulog("%d level passages found", n)
 	return passages
+end
+
+-- [sivol 2026-12-17] the same scan as find_passages as a sliced id walk (docs/OLR_FRAME_BUDGET_DESIGN.md): the result
+-- is published only when the walk is complete. update() runs it before any unit needs a passage; find_passages above
+-- stays the synchronous path for the console and for a rescan the walk did not cover
+local pw = nil -- { id, found, n, at }
+local walk_passages
+
+local function passages_wanted()
+	if pw or not passages then return true end
+	if timers.Get_Game_Seconds() - passages_at < 3600 then return false end
+	for under, surface in pairs(config().surface_of) do
+		if under_open(under) and not ( passages[under] and passages[under][surface] and passages[surface] and passages[surface][under] ) then return true end
+	end
+	return false
+end
+
+-- true when the walk is complete and published, false when it stopped for the frame
+function walk_passages(clock)
+	if not pw then pw = { id = 1, found = {}, n = 0, at = timers.Get_Game_Seconds() } end
+	local sim = alife()
+	local found = pw.found
+	while pw.id <= 65534 do
+		local se = sim:object(pw.id)
+		pw.id = pw.id + 1
+		if se and se:section_name() == "level_changer" then
+			local data = kotovod.get_lc_data(se)
+			local from = olr_smart_index.object_level(se)
+			local to = data and data.dest_game_vertex_id and level_of_gv(data.dest_game_vertex_id)
+			if from and to and from ~= to then
+				local d = data.dest_position
+				found[to] = found[to] or {}
+				found[to][from] = { pos = vector():set(d.x, d.y, d.z), lv = data.dest_level_vertex_id, gv = data.dest_game_vertex_id }
+				pw.n = pw.n + 1
+			end
+		end
+		if pw.id % 256 == 0 and pw.id <= 65534 and olr_budget.out(clock) then return false end
+	end
+	passages, passages_at = found, pw.at
+	ulog("%d level passages found", pw.n)
+	pw = nil
+	return true
 end
 
 local function minute_of_day()
@@ -123,7 +166,7 @@ local function goes_today(id, chance)
 	return ( id * 31 + day_number() * 17 ) % 100 < chance
 end
 
-local function under_open(under)
+function under_open(under)
 	local gate = config().open[under]
 	return gate ~= nil and olr_cfg.chapter() >= gate and not olr_cfg.level_closed(under)
 end
@@ -270,13 +313,19 @@ local function come_up(st, key, rec, se)
 	return true
 end
 
-local function dawn(st, forced)
+-- [sivol 2026-12-17] rs: a resumable pass step ({ list, i, moved, clock }), nil when synchronous. Returns "pause" when
+-- stopped at the loop head
+local function dawn(st, forced, rs)
 	local c = config()
 	local sim = alife()
 	local kept = news_encounters.tracked_ids()
-	local moved = 0
-	for _, id in ipairs(olr_offline_task.cached_monsters()) do
+	local list = rs and rs.list or olr_offline_task.cached_monsters()
+	local moved = rs and rs.moved or 0
+	local i = rs and rs.i or 1
+	while i <= #list do
 		if moved >= ( forced and 999 or PER_TICK ) then break end
+		local id = list[i]
+		i = i + 1
 		local se = sim:object(id)
 		-- one try a day each, so a full underground is not asked again every tick
 		if se and IsMonster(se) and se:alive() and not st.down[tostring(id)] and not kept[id] and ( forced or st.done[tostring(id)] ~= day_number() ) then
@@ -288,6 +337,10 @@ local function dawn(st, forced)
 				st.done[tostring(id)] = day_number()
 				if go_down(st, se, lvl, kind) then moved = moved + 1 end
 			end
+		end
+		if rs and i <= #list and moved < PER_TICK and i % 8 == 0 and olr_budget.out(rs.clock) then
+			rs.i, rs.moved = i, moved
+			return "pause"
 		end
 	end
 	return moved
@@ -326,20 +379,41 @@ local function phase()
 	return nil
 end
 
+-- [sivol 2026-12-17] resumable pass: dawn keeps the published monster list and an index, stopping at the loop head
+-- before an object is fetched; the passage walk comes first; go_down/come_up and dusk stay whole
+local pass = nil
+
 function update()
-	if not ( db.actor and olr_cfg.on("underground") ) then return end
-	olr_smart_index.ensure()
-	local p = phase()
-	if not p then return end
-	local st = get_state()
-	if p == "dawn" then
-		for k, d in pairs(st.done) do
-			if d < day_number() then st.done[k] = nil end
+	local clock = olr_budget.clock()
+	if pass then
+		if db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() or not olr_cfg.on("underground") then
+			pass, pw = nil, nil
+			return
 		end
-		dawn(st, false)
+	else
+		if not ( db.actor and olr_cfg.on("underground") ) then return end
+		olr_smart_index.ensure()
+		local p = phase()
+		if not p then return end
+		local st = get_state()
+		put_state(st) -- the first get_state can be a throw-away
+		pass = { p = p, actor = db.actor, lvl = level.name() }
+		if p == "dawn" then
+			for k, d in pairs(st.done) do
+				if d < day_number() then st.done[k] = nil end
+			end
+			pass.rs = { list = olr_offline_task.cached_monsters(), i = 1, moved = 0 }
+		end
+	end
+	if ( pw or passages_wanted() ) and not walk_passages(clock) then return true end
+	local st = get_state()
+	if pass.p == "dawn" then
+		pass.rs.clock = clock
+		if dawn(st, false, pass.rs) == "pause" then return true end
 	else
 		dusk(st, false)
 	end
+	pass = nil
 	put_state(st)
 end
 

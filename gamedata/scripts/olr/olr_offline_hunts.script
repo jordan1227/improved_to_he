@@ -170,13 +170,15 @@ local function fallen_of(names)
 	return nil
 end
 
-local function fight(forced)
+local function fight(forced, _, rs) -- [sivol 2026-12-17] rs: a resumable pass step ({ left, clock }), nil when synchronous
 	local c = config()
 	local sim = alife()
 	local here = level.name()
 	local kept = news_encounters.tracked_ids()
 	local tried = 0
-	for _ = 1, c.hunt_tries do
+	local left = rs and rs.left or c.hunt_tries
+	while left > 0 do
+		left = left - 1
 		local ids = olr_offline_task.cached_stalkers(COMMS[math.random(#COMMS)])
 		local se = #ids > 0 and sim:object(ids[math.random(#ids)])
 		if se and usable(se) then
@@ -209,6 +211,11 @@ local function fight(forced)
 				end
 			end
 		end
+		-- [sivol 2026-12-17] pass stop at the end of a try (nothing held)
+		if rs and left > 0 and olr_budget.out(rs.clock) then
+			rs.left = left
+			return "pause"
+		end
 	end
 	if forced then hlog("nobody found a mutant, %d stalkers looked", tried) end
 	return false
@@ -224,13 +231,15 @@ local function unseen(se)
 	return se.position:distance_to(db.actor:position()) > outer
 end
 
-local function lair_check(forced)
+local function lair_check(forced, _, rs)
 	local c = config()
 	local sim = alife()
 	local here = level.name()
 	local kept = news_encounters.tracked_ids()
 	local looked = 0
-	for _ = 1, c.hunt_tries do
+	local left = rs and rs.left or c.hunt_tries
+	while left > 0 do
+		left = left - 1
 		local ids = olr_offline_task.cached_stalkers(COMMS[math.random(#COMMS)])
 		local se = #ids > 0 and sim:object(ids[math.random(#ids)])
 		local lvl = se and usable(se) and not olr_amk_offline.is_on_the_move(se) and olr_smart_index.object_level(se)
@@ -273,6 +282,11 @@ local function lair_check(forced)
 					return true
 				end
 			end
+		end
+		-- [sivol 2026-12-17] pass stop at the end of a try (nothing held)
+		if rs and left > 0 and olr_budget.out(rs.clock) then
+			rs.left = left
+			return "pause"
 		end
 	end
 	if forced then hlog("lair check: no camp group with mutants in reach (%d camps looked)", looked) end
@@ -395,14 +409,16 @@ local function pick_anchor(far, c)
 	return rows[#rows].a
 end
 
-local function expedition(forced, only_lvl)
+local function expedition(forced, only_lvl, rs)
 	local c = config()
 	local sim = alife()
 	local here = level.name()
 	local kept = news_encounters.tracked_ids()
 	local front = olr_cfg.frontier_levels()
 	local looked = 0
-	for _ = 1, c.hunt_tries do
+	local left = rs and rs.left or c.hunt_tries
+	while left > 0 do
+		left = left - 1
 		local ids = olr_offline_task.cached_stalkers(EXP_COMMS[math.random(#EXP_COMMS)])
 		local se = #ids > 0 and sim:object(ids[math.random(#ids)])
 		local lvl = se and usable(se) and strong(se) and leads(se) and not olr_amk_offline.is_on_the_move(se) and olr_smart_index.object_level(se)
@@ -481,6 +497,11 @@ local function expedition(forced, only_lvl)
 				end
 			end
 		end
+		-- [sivol 2026-12-17] pass stop at the end of a try (nothing held)
+		if rs and left > 0 and olr_budget.out(rs.clock) then
+			rs.left = left
+			return "pause"
+		end
 	end
 	if forced then hlog("expedition%s: no strong camp group with a lair in reach (%d groups looked)", only_lvl and ( " on " .. only_lvl ) or "", looked) end
 	return false
@@ -527,30 +548,78 @@ function force_expedition(lvl)
 	hlog("force_expedition%s: %s", lvl and ( " " .. lvl ) or "", tostring(ok))
 end
 
+-- [sivol 2026-12-17] resumable pass: the sub-steps (heal, fight, lair_home, lair_check, expedition) are steps; the try
+-- loops stop at the top of a try; nothing stops after a hit is chosen. The window timers are written up front as before
+local pass = nil
+
 function update()
-	-- [HE-PORT] AMK fights wound people too: the healing runs whenever either is on
-	local hunts = olr_cfg.on("offline_hunts")
-	if not ( db.actor and ( hunts or olr_amk_offline.active() ) ) then return end
-	local n = timers.Get_Game_Seconds()
-	local nxt = olr_store.get(KEY)
-	if nxt and n < nxt then return end
-	olr_store.put(KEY, n + 24 * 3600 / config().hunt_per_day)
-	heal_tick()
-	if nxt and hunts then fight() end
-	if hunts then
-		lair_home()
-		local ln = olr_store.get(LAIR_KEY)
-		if not ln or n >= ln then
-			olr_store.put(LAIR_KEY, n + 24 * 3600 / config().lair_per_day)
-			if ln then lair_check() end
-		end
-		-- [HE-PORT] 8.33
-		local en = olr_store.get(EXP_KEY)
-		if not en or n >= en then
-			olr_store.put(EXP_KEY, n + 24 * 3600 / config().exp_per_day)
-			if en then expedition() end
-		end
+	local clock = olr_budget.clock()
+	if not pass then
+		-- [HE-PORT] AMK fights wound people too: the healing runs whenever either is on
+		local hunts = olr_cfg.on("offline_hunts")
+		if not ( db.actor and ( hunts or olr_amk_offline.active() ) ) then return end
+		local n = timers.Get_Game_Seconds()
+		local nxt = olr_store.get(KEY)
+		if nxt and n < nxt then return end
+		olr_store.put(KEY, n + 24 * 3600 / config().hunt_per_day)
+		pass = { step = 1, n = n, nxt = nxt, hunts = hunts, actor = db.actor, lvl = level.name() }
+	elseif db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() then
+		pass = nil
+		return
 	end
+	local n = pass.n
+	while pass.step <= 5 do
+		local step = pass.step
+		if step == 1 then
+			heal_tick()
+		elseif step == 2 then
+			if pass.nxt and pass.hunts then
+				pass.rs = pass.rs or {}
+				pass.rs.clock = clock
+				if fight(false, nil, pass.rs) == "pause" then return true end
+				pass.rs = nil
+			end
+		elseif not pass.hunts then
+			pass = nil
+			return
+		elseif step == 3 then
+			lair_home()
+		elseif step == 4 then
+			if pass.run4 == nil then
+				local ln = olr_store.get(LAIR_KEY)
+				pass.run4 = false
+				if not ln or n >= ln then
+					olr_store.put(LAIR_KEY, n + 24 * 3600 / config().lair_per_day)
+					pass.run4 = ln and true or false
+				end
+			end
+			if pass.run4 then
+				pass.rs = pass.rs or {}
+				pass.rs.clock = clock
+				if lair_check(false, nil, pass.rs) == "pause" then return true end
+				pass.rs = nil
+			end
+		else
+			-- [HE-PORT] 8.33
+			if pass.run5 == nil then
+				local en = olr_store.get(EXP_KEY)
+				pass.run5 = false
+				if not en or n >= en then
+					olr_store.put(EXP_KEY, n + 24 * 3600 / config().exp_per_day)
+					pass.run5 = en and true or false
+				end
+			end
+			if pass.run5 then
+				pass.rs = pass.rs or {}
+				pass.rs.clock = clock
+				if expedition(false, nil, pass.rs) == "pause" then return true end
+				pass.rs = nil
+			end
+		end
+		pass.step = step + 1
+		if pass.step <= 5 and olr_budget.out(clock) then return true end
+	end
+	pass = nil
 end
 
 -- [sivol] olr_ledger: this session's counters (name -> number), kept per game day in the save

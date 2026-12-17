@@ -281,118 +281,198 @@ local function victim_ok(o)
 	return ( moving or not at_post(o) ) and unseen(o) and now() - ( robbed_at[o.id] or -1e9 ) >= config().rob_victim_cd_h * 3600
 end
 
+-- [sivol 2026-12-17] olr_budget (docs/OLR_FRAME_BUDGET_DESIGN.md): a robbery pass in steps. The run state `ps` holds
+-- ids, counts, keys and comm names only (the pool was server objects); each *_steps(ps, st, clock) returns true when it
+-- stopped for this frame, and never stops with clock nil (the console pass()). Pool walks: one id a unit; the robbers:
+-- one a unit (near_of, meet, rob whole); revenge: a key snapshot of st.revenge, one key a unit.
+local function new_run(today)
+	local comms = {}
+	for comm in pairs(config().robbers) do table.insert(comms, comm) end
+	return { phase = "pool", sub = "watch", comms = comms, ci = 1, ids = nil, i = 0, pool = {}, seen = {}, pi = 0,
+		with_victims = 0, watchers = 0, today = today }
+end
+
+local function out_of_time(clock)
+	return clock ~= nil and olr_budget.out(clock)
+end
+
+-- one id of a comm walk of the pool (false once every comm is through): road watchers first (bound = nil), then bound
+-- bandits at rob_bound_chance (bound = true)
+local function pool_one(ps, bound)
+	local comm = ps.comms[ps.ci]
+	if not comm then return false end
+	if not ps.ids then ps.ids, ps.i = olr_offline_task.cached_stalkers(comm), 0 end
+	ps.i = ps.i + 1
+	local id = ps.ids[ps.i]
+	if not id then
+		ps.ci, ps.ids = ps.ci + 1, nil
+		return true
+	end
+	if bound then
+		local se = not ps.seen[id] and alife():object(id)
+		if se and math.random(100) <= config().rob_bound_chance and robber_ok(se) then table.insert(ps.pool, id) end
+	else
+		-- [HE-PORT] road watchers first (olr_roadwatch)
+		local se = not ps.seen[id] and olr_roadwatch.is_watcher(id) and alife():object(id)
+		if se and robber_ok(se) then
+			table.insert(ps.pool, 1, id)
+			ps.seen[id] = true
+		end
+	end
+	return true
+end
+
 -- the robbers to try this pass: ambush members first, then bound bandits at rob_bound_chance
-local function robber_pool()
-	local c = config()
-	local sim = alife()
-	local out, seen = {}, {}
-	-- [HE-PORT] road watchers first (olr_roadwatch)
-	for comm in pairs(c.robbers) do
-		for _, id in ipairs(olr_offline_task.cached_stalkers(comm)) do
-			local se = not seen[id] and olr_roadwatch.is_watcher(id) and sim:object(id)
-			if se and robber_ok(se) then
-				table.insert(out, 1, se)
-				seen[id] = true
+local function pool_steps(ps, clock)
+	local k = 0
+	if ps.sub == "watch" then
+		while pool_one(ps, nil) do
+			k = k + 1
+			if k % 16 == 0 and out_of_time(clock) then return true end
+		end
+		for id in pairs(news_encounters.tracked_ids()) do
+			if robber_ok(alife():object(id)) then
+				table.insert(ps.pool, id)
+				ps.seen[id] = true
 			end
 		end
+		ps.sub, ps.ci, ps.ids = "bound", 1, nil
+		if out_of_time(clock) then return true end
 	end
-	for id in pairs(news_encounters.tracked_ids()) do
-		local se = sim:object(id)
-		if robber_ok(se) then
-			table.insert(out, se)
-			seen[id] = true
-		end
+	while pool_one(ps, true) do
+		k = k + 1
+		if k % 16 == 0 and out_of_time(clock) then return true end
 	end
-	for comm in pairs(c.robbers) do
-		for _, id in ipairs(olr_offline_task.cached_stalkers(comm)) do
-			local se = not seen[id] and sim:object(id)
-			if se and math.random(100) <= c.rob_bound_chance and robber_ok(se) then table.insert(out, se) end
-		end
-	end
+	local out = ps.pool
 	for i = #out, 2, -1 do
 		local j = math.random(i)
 		out[i], out[j] = out[j], out[i]
 	end
-	return out
+	return false
+end
+
+-- one robber of the pool: true if he met a victim. Fetched again and robber_ok re-checked (the pool may be frames old)
+local function rob_one(ps, st, id)
+	local c = config()
+	local se = alife():object(id)
+	if not robber_ok(se) then return false end
+	local road = olr_roadwatch.is_watcher(se.id)
+	if road then ps.watchers = ps.watchers + 1 end
+	local victims = near_of(se, c.victims, road and c.rob_road_radius or c.rob_radius, nil, victim_ok)
+	if #victims > 0 then
+		ps.with_victims = ps.with_victims + 1
+		local robbers = near_of(se, { [se:community()] = true }, c.rob_group_radius, nil)
+		table.insert(robbers, 1, { id = se.id, name = se:name() })
+		local v = alife():object(victims[math.random(#victims)].id)
+		local friends = near_of(v, { [v:community()] = true }, 50, nil)
+		if #friends + 1 < #robbers then
+			-- the leader is the highest rank among them
+			local leader, best = se, se:rank()
+			for _, r in ipairs(robbers) do
+				local o = alife():object(r.id)
+				if o and o:rank() > best then leader, best = o, o:rank() end
+			end
+			meet(v, leader, robbers, st)
+			return true
+		end
+		note("victim_not_alone")
+	end
+	return false
+end
+
+local function rob_steps(ps, st, clock)
+	local c = config()
+	while true do
+		ps.pi = ps.pi + 1
+		local id = ps.pool[ps.pi]
+		if not id then break end
+		if rob_one(ps, st, id) then
+			ps.robbed = true
+			if ps.today then st.today = ( st.today or 0 ) + 1 end -- in the same call as the meeting
+			return false
+		end
+		if out_of_time(clock) then return true end
+	end
+	-- [HE-PORT] why a pass robbed nobody (two soaks had none)
+	rlog("pass: %d robbers free (%d on road watch), %d with a victim within %d m (road %d m), none outnumbering him", #ps.pool, ps.watchers,
+		ps.with_victims, c.rob_radius, c.rob_road_radius)
+	note(#ps.pool == 0 and "no_robbers" or ps.with_victims == 0 and "no_victim_near" or "victims_had_friends")
+	return false
 end
 
 local function try_rob(st)
+	local ps = new_run()
+	pool_steps(ps)
+	rob_steps(ps, st)
+	return ps.robbed == true
+end
+
+-- a revenge holder with friends goes after the leader who robbed him: one key, looked up again (true: they went)
+local function revenge_one(st, key)
 	local c = config()
-	local pool = robber_pool()
-	local with_victims = 0
-	local watchers = 0
-	for _, se in ipairs(pool) do
-		local road = olr_roadwatch.is_watcher(se.id)
-		if road then watchers = watchers + 1 end
-		local victims = near_of(se, c.victims, road and c.rob_road_radius or c.rob_radius, nil, victim_ok)
-		if #victims > 0 then
-			with_victims = with_victims + 1
-			local robbers = near_of(se, { [se:community()] = true }, c.rob_group_radius, nil)
-			table.insert(robbers, 1, { id = se.id, name = se:name() })
-			local v = alife():object(victims[math.random(#victims)].id)
-			local friends = near_of(v, { [v:community()] = true }, 50, nil)
-			if #friends + 1 < #robbers then
-				-- the leader is the highest rank among them
-				local leader, best = se, se:rank()
-				for _, r in ipairs(robbers) do
-					local o = alife():object(r.id)
-					if o and o:rank() > best then leader, best = o, o:rank() end
-				end
-				meet(v, leader, robbers, st)
-				return true
+	local sim = alife()
+	local r = st.revenge[key]
+	if not r then return false end
+	local v = sim:object(tonumber(key))
+	local t = sim:object(r.t)
+	if not ( v and IsStalker(v) and v:name() == r.n and v:alive() ) then
+		st.revenge[key] = nil
+	elseif not ( t and IsStalker(t) and t:name() == r.tn and t:alive() ) then
+		-- [HE-PORT] truth audit D5: a leader released or gone from the Zone was not killed
+		if t and IsStalker(t) and t:name() == r.tn then
+			rlog("%s's revenge on %s: someone was faster", r.n, r.tn)
+			say("olr_rob_late_", name_of(v), olr_smart_index.object_level(v), v.position)
+		else
+			rlog("%s's revenge on %s: the bandit is gone, no line", r.n, r.tn)
+		end
+		st.revenge[key] = nil
+	elseif now() > r.until_t then
+		rlog("%s's revenge on %s: cooled down", r.n, r.tn)
+		st.revenge[key] = nil
+	elseif olr_amk_offline.usable(v) and unseen(v) and unseen(t) and olr_smart_index.object_level(v) == olr_smart_index.object_level(t) then
+		local friends = near_of(v, { [v:community()] = true }, 50, nil)
+		if #friends >= c.revenge_friends then
+			local enemies = near_of(t, { [t:community()] = true }, c.rob_group_radius, nil)
+			table.insert(enemies, 1, { id = t.id, name = t:name() })
+			remember(t)
+			amk_offline_alife.on_enemies_found(v, { friends = friends, enemies = enemies, engage_m = c.engage_m })
+			local done = not t:alive()
+			note(done and "revenge_done" or "revenge_failed")
+			rlog("%s id=%d and %d friends went after %s id=%d (%d with him): %s, avenger %s", r.n, v.id, #friends, r.tn, t.id, #enemies - 1,
+				done and "he is dead" or "he lives", v:alive() and "lives" or "died")
+			if done and v:alive() then
+				olr_digest.note("revenge", olr_smart_index.object_level(v), { se = v })
+				say("olr_rob_back_", name_of(v), olr_smart_index.object_level(v), v.position)
 			end
-			note("victim_not_alone")
+			st.revenge[key] = nil
+			return true
 		end
 	end
-	-- [HE-PORT] why a pass robbed nobody (two soaks had none)
-	rlog("pass: %d robbers free (%d on road watch), %d with a victim within %d m (road %d m), none outnumbering him", #pool, watchers,
-		with_victims, c.rob_radius, c.rob_road_radius)
-	note(#pool == 0 and "no_robbers" or with_victims == 0 and "no_victim_near" or "victims_had_friends")
 	return false
 end
 
--- a revenge holder with friends goes after the leader who robbed him
-local function try_revenge(st)
-	local c = config()
-	local sim = alife()
-	for key, r in pairs(st.revenge) do
-		local v = sim:object(tonumber(key))
-		local t = sim:object(r.t)
-		if not ( v and IsStalker(v) and v:name() == r.n and v:alive() ) then
-			st.revenge[key] = nil
-		elseif not ( t and IsStalker(t) and t:name() == r.tn and t:alive() ) then
-			-- [HE-PORT] truth audit D5: a leader released or gone from the Zone was not killed
-			if t and IsStalker(t) and t:name() == r.tn then
-				rlog("%s's revenge on %s: someone was faster", r.n, r.tn)
-				say("olr_rob_late_", name_of(v), olr_smart_index.object_level(v), v.position)
-			else
-				rlog("%s's revenge on %s: the bandit is gone, no line", r.n, r.tn)
-			end
-			st.revenge[key] = nil
-		elseif now() > r.until_t then
-			rlog("%s's revenge on %s: cooled down", r.n, r.tn)
-			st.revenge[key] = nil
-		elseif olr_amk_offline.usable(v) and unseen(v) and unseen(t) and olr_smart_index.object_level(v) == olr_smart_index.object_level(t) then
-			local friends = near_of(v, { [v:community()] = true }, 50, nil)
-			if #friends >= c.revenge_friends then
-				local enemies = near_of(t, { [t:community()] = true }, c.rob_group_radius, nil)
-				table.insert(enemies, 1, { id = t.id, name = t:name() })
-				remember(t)
-				amk_offline_alife.on_enemies_found(v, { friends = friends, enemies = enemies, engage_m = c.engage_m })
-				local done = not t:alive()
-				note(done and "revenge_done" or "revenge_failed")
-				rlog("%s id=%d and %d friends went after %s id=%d (%d with him): %s, avenger %s", r.n, v.id, #friends, r.tn, t.id, #enemies - 1,
-					done and "he is dead" or "he lives", v:alive() and "lives" or "died")
-				if done and v:alive() then
-					olr_digest.note("revenge", olr_smart_index.object_level(v), { se = v })
-					say("olr_rob_back_", name_of(v), olr_smart_index.object_level(v), v.position)
-				end
-				st.revenge[key] = nil
-				return true
-			end
-		end
+-- st.revenge through a key snapshot (other calls add keys: offer_revenge)
+local function revenge_steps(ps, st, clock)
+	if not ps.rkeys then
+		ps.rkeys, ps.ri = {}, 0
+		for key in pairs(st.revenge) do table.insert(ps.rkeys, key) end
 	end
-	return false
+	while true do
+		ps.ri = ps.ri + 1
+		local key = ps.rkeys[ps.ri]
+		if not key then return false end
+		if revenge_one(st, key) then
+			ps.avenged = true
+			return false
+		end
+		if out_of_time(clock) then return true end
+	end
+end
+
+local function try_revenge(st)
+	local ps = {}
+	revenge_steps(ps, st)
+	return ps.avenged == true
 end
 
 -- olr_trader_runs.take_haul (inside AMK's process_trade): robbed goods stay on the robber for rob_hold_h
@@ -408,28 +488,49 @@ function hold_out(npc, sell_list)
 	return rest
 end
 
-local function run_pass(st, forced)
-	local c = config()
-	if not forced then
-		local day = math.floor(now() / 86400)
-		if st.day ~= day then st.day, st.today = day, 0 end
-		if ( st.today or 0 ) >= c.rob_max_per_day then return end
+-- [sivol 2026-12-17] olr_budget: one pass (pool -> robbers -> revenge -> held sweep) over frames; true while open.
+-- st.next is set at the start as before (a pass cut by a load loses its hour).
+local open_run = nil -- not `pass`: the console function pass() below would assign it
+
+function update()
+	if open_run and ( db.actor ~= open_run.actor or level.name() ~= open_run.lvl or not alife() ) then
+		open_run = nil
+		return
 	end
-	if try_rob(st) then st.today = ( st.today or 0 ) + 1 end
-	try_revenge(st)
+	local st
+	if not open_run then
+		if not active() or olr_cfg.sleep_paused() or olr_cfg.grace_active() then return end
+		st = state()
+		local n = now()
+		if n < ( st.next or 0 ) then return end
+		st.next = n + config().rob_every_min * 60
+		note("passes")
+		olr_store.put(KEY, st) -- state() may be a fresh default: one table for the whole pass
+		local day = math.floor(n / 86400)
+		if st.day ~= day then st.day, st.today = day, 0 end
+		if ( st.today or 0 ) >= config().rob_max_per_day then return end
+		open_run = new_run(true)
+		open_run.actor, open_run.lvl = db.actor, level.name()
+	else
+		st = state()
+	end
+	local ps = open_run
+	local clock = olr_budget.clock()
+	if ps.phase == "pool" then
+		if pool_steps(ps, clock) then return true end
+		ps.phase = "rob"
+		if olr_budget.out(clock) then return true end
+	end
+	if ps.phase == "rob" then
+		if rob_steps(ps, st, clock) then return true end
+		ps.phase = "revenge"
+		if olr_budget.out(clock) then return true end
+	end
+	if revenge_steps(ps, st, clock) then return true end
+	open_run = nil
 	for key, h in pairs(st.held) do
 		if now() >= h.until_t then st.held[key] = nil end
 	end
-end
-
-function update()
-	if not active() or olr_cfg.sleep_paused() or olr_cfg.grace_active() then return end
-	local st = state()
-	local n = now()
-	if n < ( st.next or 0 ) then return end
-	st.next = n + config().rob_every_min * 60
-	note("passes")
-	run_pass(st)
 	olr_store.put(KEY, st)
 end
 

@@ -1,4 +1,12 @@
 
 function add(name, func, delay, fast)
-    dsh.timeout(delay, function() loadstring(func)() end)
+    -- [sivol 2026-12-17] a call over 20 ms is logged by its name (the stall log only names this script)
+    dsh.timeout(delay, function()
+        local t = profile_timer()
+        t:start()
+        loadstring(func)()
+        t:stop()
+        local ms = t:time() / 1000
+        if ms >= 20 then log2("[schedule] %s %.1f ms", tostring(name), ms) end
+    end)
 end

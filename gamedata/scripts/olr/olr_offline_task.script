@@ -64,6 +64,33 @@ local cache_stalker_tmp = {}
 local cache_monster_tmp = {}
 local cache_zombie_tmp = {}
 
+local function reverse_list(t)
+	local i, j = 1, #t
+	while i < j do
+		t[i], t[j] = t[j], t[i]
+		i, j = i + 1, j - 1
+	end
+end
+
+local function cache_one(id, obj)
+	if not obj.online and obj.health and obj:alive() then
+		local cls = obj:clsid()
+		if cls == clsid.script_stalker then
+			if not olr_protected.is_no_offline_alife_obj(obj:name()) then
+				local comm = obj:community()
+				if not cache_stalker_tmp[comm] then cache_stalker_tmp[comm] = {} end
+				table.insert(cache_stalker_tmp[comm], id)
+			end
+		elseif mutant_clsids[cls] then
+			if not olr_protected.is_protected_monster(obj) then
+				table.insert(cache_monster_tmp, id)
+			end
+		elseif cls == clsid.zombie_s or cls == clsid.zombie then
+			table.insert(cache_zombie_tmp, id)
+		end
+	end
+end
+
 local function rebuild_cache(full) -- [HE-PORT]
 	if not full and not cache_building and time_global() - cache_time < CACHE_TTL then return end
 	local sim = g_sim
@@ -79,23 +106,20 @@ local function rebuild_cache(full) -- [HE-PORT]
 
 	local scan_end = full and MAX_OBJ_ID or (cache_scan_pos + CACHE_SCAN_BATCH - 1) -- [HE-PORT]
 	if scan_end > MAX_OBJ_ID then scan_end = MAX_OBJ_ID end
-	for id = cache_scan_pos, scan_end do
-		local obj = sim:object(id)
-		if obj and not obj.online and obj.health and obj:alive() then
-			local cls = obj:clsid()
-			if cls == clsid.script_stalker then
-				if not olr_protected.is_no_offline_alife_obj(obj:name()) then
-					local comm = obj:community()
-					if not cache_stalker_tmp[comm] then cache_stalker_tmp[comm] = {} end
-					table.insert(cache_stalker_tmp[comm], id)
-				end
-			elseif mutant_clsids[cls] then
-				if not olr_protected.is_protected_monster(obj) then
-					table.insert(cache_monster_tmp, id)
-				end
-			elseif cls == clsid.zombie_s or cls == clsid.zombie then
-				table.insert(cache_zombie_tmp, id)
-			end
+	if full and cache_scan_pos == 1 then
+		-- [sivol 2026-12-17] a full scan walks the objects there are instead of every id up to MAX_OBJ_ID (the
+		-- first-frame prime was 43 ms). objects() runs from the highest id down (luabind crbegin), so each list is
+		-- turned round after: the same ascending lists as the id walk.
+		for id, obj in sim:objects() do
+			if id <= scan_end then cache_one(id, obj) end
+		end
+		for _, ids in pairs(cache_stalker_tmp) do reverse_list(ids) end
+		reverse_list(cache_monster_tmp)
+		reverse_list(cache_zombie_tmp)
+	else
+		for id = cache_scan_pos, scan_end do
+			local obj = sim:object(id)
+			if obj then cache_one(id, obj) end
 		end
 	end
 
@@ -238,7 +262,7 @@ local function migrate_stalker(kill, community_name)
 	if not xrs_utils.set_smart_terrain(kill, target) then return false end
 	if kill.brain then
 		kill:brain():can_choose_alife_tasks(true)
-		kill:brain():update(true)
+		olr_smart_index.brain_update(kill) -- [sivol] timed and counted (olr_init perf lines)
 	end
 	olr_population.on_migrated_human(from_lvl, target) -- [HE-PORT]
 	if olr_cfg.log_census() then log2("[olr_migrate] %s %s (%s): %s -> %s", olr_cfg.stamp(), kill:name(), kill:community(), tostring(exclude), tostring(target)) end
@@ -262,7 +286,7 @@ local function migrate_monster(kill, community_name)
 	if not xrs_utils.set_smart_terrain(kill, target) then return false end
 	if kill.brain then
 		kill:brain():can_choose_alife_tasks(true)
-		kill:brain():update(true)
+		olr_smart_index.brain_update(kill) -- [sivol] timed and counted (olr_init perf lines)
 	end
 	if not olr_monster_squads.is_spawned(kill.id) then olr_population.on_migrated(kill, from_lvl, target) end -- [HE-PORT]
 	local to_lvl = olr_smart_index.get_level(target) -- [sivol] cross-level monster moves, for the Cordon count
@@ -350,9 +374,28 @@ local function migration_step(pass, budget_ms)
 	return pass.i > #id_list
 end
 
+-- [sivol 2026-12-17] the timer-fired migrations (olr_monsters_sim.sim_kill_stalkers) ran whole in one call (a 12-stalker
+-- move was 71 ms): they now wait here and roam_update runs each as a sliced pass. Kinds and names only, never saved;
+-- a load (new actor) empties it, and the timers fire again on their own schedule.
+local migration_queue = {} -- { kind = "stalker", comm = name } or { kind = "monster" }
+local queue_actor = nil
+
+local function queue_owner_check()
+	if queue_actor ~= db.actor then
+		migration_queue, queue_actor = {}, db.actor
+	end
+end
+
+local function queue_migration(kind, comm)
+	queue_owner_check()
+	for _, q in ipairs(migration_queue) do
+		if q.kind == kind and q.comm == comm then return end -- already waiting
+	end
+	table.insert(migration_queue, { kind = kind, comm = comm })
+end
+
 local function faction_migration(community_name)
-	local pass = migration_prepare(community_name)
-	if pass then migration_step(pass, math.huge) end
+	queue_migration("stalker", community_name)
 end
 
 function ecologs_neutral_task_select()
@@ -490,23 +533,57 @@ local function sweep_one( sim, kill, comm, lname )
 	clear_wandering( kill:name() )
 end
 
+-- [sivol 2026-12-17] a pass over a snapshot of the published id lists (olr_budget, 12-18 ms in one call before): a few
+-- ms a call, each stalker looked at again on his turn; true while the pass is open
+local level_sweep = nil -- { comms, lists, c, i, actor, lvl }
+
 -- [HE-PORT]
 function monster_level_sweep()
-	if not db.actor then return end
-	if not olr_smart_index.ensure() then return end
 	local sim = g_sim
-	if not sim then return end
+	local pass = level_sweep
+	if pass and ( db.actor ~= pass.actor or level.name() ~= pass.lvl or not ( sim and alife() ) ) then
+		pass, level_sweep = nil, nil -- [sivol 2026-12-17] a load or level change: the rest is dropped
+		return
+	end
+	if not pass then
+		if not db.actor then return end
+		if not olr_smart_index.ensure() then return end
+		if not sim then return end
+		local comms, lists = {}, {} -- [sivol 2026-12-17] the cache lists are replaced, never changed: keep them
+		for comm, ids in pairs( stalker_ids_cache ) do
+			comms[ #comms + 1 ] = comm
+			lists[ #lists + 1 ] = ids
+		end
+		if #comms == 0 then return end
+		pass = { comms = comms, lists = lists, c = 1, i = 1, actor = db.actor, lvl = level.name() }
+		level_sweep = pass
+	end
+	local clock = olr_budget.clock() -- [sivol 2026-12-17]
 	local levels = olr_faction_policy.monster_levels
-	for comm, ids in pairs( stalker_ids_cache ) do
-		for _, id in ipairs( ids ) do
+	local light = 0
+	while pass.c <= #pass.lists do
+		local ids, comm = pass.lists[ pass.c ], pass.comms[ pass.c ]
+		while pass.i <= #ids do
+			local id = ids[ pass.i ]
+			pass.i = pass.i + 1
+			local moved = false
 			local kill = sim:object( id )
 			if live(kill) and not kill.online and levels[ kill.level_name ]
 				and not olr_protected.is_no_offline_alife_obj( kill:name() )
 			then
+				local n0 = olr_smart_index.move_stats()
 				pcall( sweep_one, sim, kill, comm, kill.level_name )
+				moved = olr_smart_index.move_stats() ~= n0
+			end
+			light = light + 1
+			if moved or light >= 16 then -- [sivol 2026-12-17] a move is a brain update: look at the clock
+				light = 0
+				if olr_budget.out( clock ) then return true end
 			end
 		end
+		pass.c, pass.i = pass.c + 1, 1
 	end
+	level_sweep = nil
 end
 
 -- [HE-PORT]
@@ -552,20 +629,12 @@ local function danger_one( sim, kill, comm, lname, pos, online )
 	clear_wandering( kill:name() )
 end
 
--- [HE-PORT]
-function danger_sweep()
-	if not db.actor then return end
-	if not olr_smart_index.ensure() then return end
-	local sim = g_sim
-	if not sim then return end
-	for comm, ids in pairs( stalker_ids_cache ) do
-		for _, id in ipairs( ids ) do
-			local kill = sim:object( id )
-			if live(kill) and not kill.online and not olr_protected.is_no_offline_alife_obj( kill:name() ) then
-				pcall( danger_one, sim, kill, comm, olr_smart_index.object_level( kill ), kill.position, false )
-			end
-		end
-	end
+-- [sivol 2026-12-17] the offline half walked every offline stalker in one call (5-9 ms every 10 s): it is now a pass
+-- over a snapshot of the cached ids, a few ms a frame, each one looked at again on his turn. The online half (NPCs
+-- around the player) still runs whole, at the start of a pass.
+local danger_pass = nil -- { ids, comms, i, actor, lvl, ms, frames }
+
+local function danger_online( sim )
 	local lname = level.name()
 	local actor_id = db.actor:id()
 	for id, _ in pairs( db.storage ) do
@@ -577,6 +646,59 @@ function danger_sweep()
 			end
 		end
 	end
+end
+
+-- [HE-PORT] olr_init every 10 s; true while a pass runs (olr_init calls again on the next frame)
+function danger_sweep()
+	local sim = g_sim
+	if not ( db.actor and sim ) then
+		danger_pass = nil
+		return false
+	end
+	local pass = danger_pass
+	if pass and ( pass.actor ~= db.actor or pass.lvl ~= level.name() ) then
+		pass, danger_pass = nil, nil -- a load or level change: the rest is dropped
+	end
+	if not pass then
+		if not olr_smart_index.ensure() then return false end
+		local ids, comms = {}, {}
+		for comm, list in pairs( stalker_ids_cache ) do
+			for _, id in ipairs( list ) do
+				ids[ #ids + 1 ] = id
+				comms[ #comms + 1 ] = comm
+			end
+		end
+		danger_online( sim )
+		if #ids == 0 then return false end
+		danger_pass = { ids = ids, comms = comms, i = 1, actor = db.actor, lvl = level.name(), ms = 0, frames = 0 }
+		return true
+	end
+	local timer = profile_timer()
+	timer:start()
+	local budget = olr_budget.step_ms() -- [sivol 2026-12-17] the shared OLR frame budget
+	local ids, comms = pass.ids, pass.comms
+	while pass.i <= #ids do
+		local i = pass.i
+		pass.i = i + 1
+		local kill = sim:object( ids[ i ] )
+		if live(kill) and not kill.online and not olr_protected.is_no_offline_alife_obj( kill:name() ) then
+			pcall( danger_one, sim, kill, comms[ i ], olr_smart_index.object_level( kill ), kill.position, false )
+		end
+		if pass.i % 4 == 0 then -- danger_one can teleport and attach (a brain update): look at the clock often
+			timer:stop()
+			if timer:time() / 1000 >= budget then break end
+			timer:start()
+		end
+	end
+	timer:stop()
+	pass.ms = pass.ms + timer:time() / 1000
+	pass.frames = pass.frames + 1
+	if pass.i <= #ids then return true end
+	danger_pass = nil
+	if pass.ms >= 20 then
+		log2( "[olr_perf] danger_sweep pass %.1f ms over %d frames for %d stalkers", pass.ms, pass.frames, #ids )
+	end
+	return false
 end
 
 -- [HE-PORT]
@@ -616,100 +738,27 @@ local roam_plan = {
 	"ecolog",
 }
 
--- [HE-PORT]
-local roam_pass = nil       -- [sivol] the migration pass in progress, stepped a little each frame
-local ROAM_BUDGET_MS = 3
-local roam_frames = 0
-
-local function step_ms(fn, ...)
-	local t = profile_timer()
-	t:start()
-	pcall(fn, ...)
-	t:stop()
-	return t:time() / 1000
-end
-
-function roam_update()
-	if not db.actor then return end
-	if device().precache_frame > 1 then return end
-	if olr_cfg.sleep_paused() then return end
-	if roam_pass then
-		roam_frames = roam_frames + 1
-		local ok, done = pcall(migration_step, roam_pass, ROAM_BUDGET_MS)
-		if not ok or done then
-			if olr_cfg.log_census() then
-				log2("[olr_perf] migration %s: %d stalkers looked at, %d moved, %.1f ms over %d frames%s", roam_pass.comm,
-					#roam_pass.ids, roam_pass.moved, roam_pass.ms_pick, roam_frames, ok and "" or ( ", error: " .. tostring(done) ))
-			end
-			roam_pass = nil
-		end
-		return
-	end
-	if time_global() < roam_next then return end
-	roam_next = time_global() + olr_cfg.get("migration_tick") * 1000
-	roam_idx = roam_idx + 1
-	if roam_idx > #roam_plan then roam_idx = 1 end
-	local ok, pass = pcall(migration_prepare, roam_plan[roam_idx])
-	roam_pass = ok and pass or nil
-	roam_frames = 0
-	local ms_bar = step_ms(bar_sweep)
-	if ms_bar >= 5 and olr_cfg.log_census() then log2("[olr_perf] bar_sweep %.1f ms", ms_bar) end
-	if olr_cfg.on("military_guests") then -- [HE-PORT]
-		local ms = step_ms(guest_sweep)
-		if ms >= 5 and olr_cfg.log_census() then log2("[olr_perf] guest_sweep %.1f ms", ms) end
-	end
-	if olr_cfg.on("cordon_unstick") then
-		cordon_unstick()
-	end
-end
-
--- [HE-PORT] olr_population.update, every half game hour or so: native monsters in free smarts, dt_h game hours since
--- the last pass, at most native_max_per_pass of them; the start is random so no part of the list is favoured
-function native_pass(dt_h)
-	if not db.actor then return 0 end
-	if not olr_smart_index.ensure() then return 0 end
+-- [sivol 2026-12-17] monster migration (dogs_task_select timer) ran whole in one call, a brain update per move: now a
+-- pass like the stalkers' over a snapshot of the monster ids, a few ms a frame
+local function monster_prepare()
+	if not db.actor then return nil end
+	if not olr_smart_index.ensure() then return nil end
 	rebuild_cache()
-	local list = monster_ids_cache
-	if not list or #list == 0 then return 0 end
-	local sim = g_sim or alife()
-	local left = olr_population.native_max_per_pass()
-	local moved = 0
-	local start = math.random(#list)
-	for k = 0, #list - 1 do
-		if left <= 0 then break end
-		local id = list[ ( start + k - 1 ) % #list + 1 ]
-		local kill = sim:object(id)
-		if live(kill) and not kill.online and kill:smart_terrain_id() ~= BAD_OBJ_ID
-			and not olr_monster_squads.is_spawned(id)
-		then
-			local p = olr_population.native_chance(kill, dt_h)
-			if p and math.random() < p then
-				left = left - 1
-				local comm = monster_comm_by_clsid[kill:clsid()]
-				if not comm then
-					local okc, c = pcall(function() return kill:community() end)
-					if okc then comm = c end
-				end
-				if comm then
-					local ok, res = pcall(migrate_monster, kill, comm)
-					if ok and res then moved = moved + 1 end
-				end
-			end
-		end
-	end
-	return moved
+	if not monster_ids_cache or #monster_ids_cache == 0 then return nil end
+	local ids = {}
+	for i, id in ipairs(monster_ids_cache) do ids[i] = id end
+	return { ids = ids, i = 1, moved = 0, ms_pick = 0 }
 end
 
-local function monster_migration()
-	if not db.actor then return end
-	if olr_cfg.sleep_paused() then return end
-	if not olr_smart_index.ensure() then return end
-	rebuild_cache()
-	if not monster_ids_cache or #monster_ids_cache == 0 then return end
+-- works through the pass until budget_ms of wall clock is spent (always at least one monster); true when done
+local function monster_step(pass, budget_ms)
 	local sim = g_sim
-	if not sim then return end
-
-	for _, id in ipairs(monster_ids_cache) do
+	if not sim then return true end
+	local timer = profile_timer()
+	timer:start()
+	while pass.i <= #pass.ids do
+		local id = pass.ids[pass.i]
+		pass.i = pass.i + 1
 		local kill = sim:object(id)
 		if live(kill) and not kill.online then
 			local strn_id = kill:smart_terrain_id()
@@ -723,12 +772,177 @@ local function monster_migration()
 						if okc then comm = c end
 					end
 					if comm then
-						pcall(migrate_monster, kill, comm)
+						local ok, res = pcall(migrate_monster, kill, comm)
+						if ok and res then pass.moved = pass.moved + 1 end
 					end
 				end
 			end
 		end
+		timer:stop()
+		local spent = timer:time() / 1000
+		timer:start()
+		if spent >= budget_ms then break end
 	end
+	timer:stop()
+	pass.ms_pick = pass.ms_pick + timer:time() / 1000
+	return pass.i > #pass.ids
+end
+
+-- [HE-PORT]
+local roam_pass = nil       -- [sivol] the migration pass in progress, stepped a little each frame
+
+local function roam_pass_step(pass, budget_ms)
+	if pass.kind == "monster" then return monster_step(pass, budget_ms) end
+	return migration_step(pass, budget_ms)
+end
+
+-- a monster pass is always logged; a stalker pass from 5 ms on, or with the census log on
+local function roam_pass_log(pass, ok, err)
+	if not ( pass.kind == "monster" or pass.ms_pick >= 5 or olr_cfg.log_census() ) then return end
+	local what = pass.kind == "monster" and "monsters" or pass.comm
+	log2("[olr_perf] migration %s%s: %d %s looked at, %d moved, %.1f ms over %d frames%s", what, pass.timer and " (timer)" or "",
+		#pass.ids, pass.kind == "monster" and "monsters" or "stalkers", pass.moved, pass.ms_pick, pass.frames,
+		ok and "" or ( ", error: " .. tostring(err) ))
+end
+
+local function roam_pass_start(kind, comm, from_timer)
+	local ok, pass
+	if kind == "monster" then
+		ok, pass = pcall(monster_prepare)
+	else
+		ok, pass = pcall(migration_prepare, comm)
+	end
+	roam_pass = ok and pass or nil
+	if roam_pass then
+		roam_pass.kind, roam_pass.timer, roam_pass.frames, roam_pass.actor = kind, from_timer, 0, db.actor
+	end
+end
+
+local function step_ms(fn, ...)
+	local t = profile_timer()
+	t:start()
+	pcall(fn, ...)
+	t:stop()
+	return t:time() / 1000
+end
+
+-- [sivol] true while a migration pass runs or one waits in the queue (olr_init then calls again on the next frame)
+function roam_update()
+	if not db.actor then return false end
+	if device().precache_frame > 1 then return false end
+	if olr_cfg.sleep_paused() then return false end
+	queue_owner_check()
+	if roam_pass and roam_pass.actor ~= db.actor then
+		roam_pass = nil -- a load: the old game's pass is dropped
+	end
+	if roam_pass then
+		roam_pass.frames = roam_pass.frames + 1
+		local ok, done = pcall(roam_pass_step, roam_pass, olr_budget.step_ms()) -- [sivol] shared OLR frame budget
+		if not ok or done then
+			roam_pass_log(roam_pass, ok, done)
+			roam_pass = nil
+		end
+		return roam_pass ~= nil or #migration_queue > 0
+	end
+	if #migration_queue > 0 then
+		local q = table.remove(migration_queue, 1)
+		roam_pass_start(q.kind, q.comm, true)
+		return roam_pass ~= nil or #migration_queue > 0
+	end
+	if time_global() < roam_next then return false end
+	roam_next = time_global() + olr_cfg.get("migration_tick") * 1000
+	roam_idx = roam_idx + 1
+	if roam_idx > #roam_plan then roam_idx = 1 end
+	roam_pass_start("stalker", roam_plan[roam_idx], false)
+	local ms_bar = step_ms(bar_sweep)
+	if ms_bar >= 5 and olr_cfg.log_census() then log2("[olr_perf] bar_sweep %.1f ms", ms_bar) end
+	if olr_cfg.on("military_guests") then -- [HE-PORT]
+		local ms = step_ms(guest_sweep)
+		if ms >= 5 and olr_cfg.log_census() then log2("[olr_perf] guest_sweep %.1f ms", ms) end
+	end
+	if olr_cfg.on("cordon_unstick") then
+		cordon_unstick()
+	end
+	return roam_pass ~= nil
+end
+
+-- [HE-PORT] olr_population.update, every half game hour or so: native monsters in free smarts, dt_h game hours since
+-- the last pass, at most native_max_per_pass of them; the start is random so no part of the list is favoured.
+-- [sivol 2026-12-17] resumable (olr_budget): native_start opens a pass over the published monster list (replaced, never
+-- changed, so it is kept), native_step runs it until the call's clock is out; native_pass is the whole pass at once.
+local native_run = nil -- { list, n, start, k, left, moved, dt_h, actor, lvl }
+
+-- true when a pass was opened
+function native_start(dt_h)
+	native_run = nil
+	if not db.actor then return false end
+	if not olr_smart_index.ensure() then return false end
+	rebuild_cache()
+	local list = monster_ids_cache
+	if not list or #list == 0 then return false end
+	local left = olr_population.native_max_per_pass()
+	local start = math.random(#list)
+	if left <= 0 then return false end
+	native_run = { list = list, n = #list, start = start, k = 0, left = left, moved = 0, dt_h = dt_h,
+		actor = db.actor, lvl = level.name() }
+	return true
+end
+
+-- clock: olr_budget.clock() of the call, nil for the rest at once. true while the pass is open; false, moved at its end
+function native_step(clock)
+	local run = native_run
+	if not run then return false, 0 end
+	local sim = g_sim or alife()
+	if not sim or db.actor ~= run.actor or level.name() ~= run.lvl then -- a load or level change: dropped
+		native_run = nil
+		return false, run.moved
+	end
+	local list, n, dt_h = run.list, run.n, run.dt_h
+	local light = 0
+	while run.k < n and run.left > 0 do
+		local id = list[ ( run.start + run.k - 1 ) % n + 1 ]
+		run.k = run.k + 1
+		local heavy = false
+		local kill = sim:object(id)
+		if live(kill) and not kill.online and kill:smart_terrain_id() ~= BAD_OBJ_ID
+			and not olr_monster_squads.is_spawned(id)
+		then
+			local p = olr_population.native_chance(kill, dt_h)
+			if p and math.random() < p then
+				run.left = run.left - 1
+				local comm = monster_comm_by_clsid[kill:clsid()]
+				if not comm then
+					local okc, c = pcall(function() return kill:community() end)
+					if okc then comm = c end
+				end
+				if comm then
+					heavy = true
+					local ok, res = pcall(migrate_monster, kill, comm)
+					if ok and res then run.moved = run.moved + 1 end
+				end
+			end
+		end
+		light = light + 1
+		if clock and ( heavy or light >= 16 ) then -- after every move (a brain update), else every 16 monsters
+			light = 0
+			if olr_budget.out(clock) then return true end
+		end
+	end
+	native_run = nil
+	return false, run.moved
+end
+
+function native_pass(dt_h)
+	if not native_start(dt_h) then return 0 end
+	local _, moved = native_step(nil)
+	return moved
+end
+
+-- [sivol 2026-12-17] queued: roam_update runs it as a sliced pass (monster_prepare / monster_step)
+local function monster_migration()
+	if not db.actor then return end
+	if olr_cfg.sleep_paused() then return end
+	queue_migration("monster", nil)
 end
 
 -- [HE-PORT] once per save: OLR people an earlier version left where they no longer belong

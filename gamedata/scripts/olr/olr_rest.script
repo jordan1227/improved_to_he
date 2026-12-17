@@ -114,66 +114,108 @@ end
 
 local night_names = {} -- [HE-PORT] truth audit G11: who moved to a fire at the last dusk, the night line's speakers
 
-local function dusk(st, lvl, forced)
+-- [sivol 2026-12-17] olr_budget: dusk in parts, so a pass can stop between men. dusk_begin counts the level (census,
+-- the heavy part: a unit of its own in a pass); dusk_one does one man (false when done; second value: he was moved);
+-- dusk_end logs and returns how many went. The state holds the counts, comm names and the published id list only.
+local function dusk_begin(lvl)
 	night_names = {}
+	local comms = {}
+	for comm in pairs(SIDES.stalker) do table.insert(comms, comm) end
+	return { lvl = lvl, by = census(lvl), comms = comms, ci = 1, ids = nil, i = 0, sent = 0, seen = 0 }
+end
+
+local function dusk_one(st, dk, forced)
 	local c = config()
+	if dk.sent >= c.rest_per_tick and not forced then return false end
+	local comm = dk.comms[dk.ci]
+	if not comm then return false end
+	if not dk.ids then dk.ids, dk.i = olr_offline_task.cached_stalkers(comm), 0 end
+	dk.i = dk.i + 1
+	local id = dk.ids[dk.i]
+	if not id then
+		dk.ci, dk.ids = dk.ci + 1, nil
+		return true, false
+	end
 	local sim = alife()
-	local by = census(lvl)
-	local sent, seen = 0, 0
-	for comm in pairs(SIDES.stalker) do
-		for _, id in ipairs(olr_offline_task.cached_stalkers(comm)) do
-			if sent >= c.rest_per_tick and not forced then break end
-			local se = sim:object(id)
-			if se and IsStalker(se) and se:alive() and not st.out[tostring(id)] and olr_smart_index.object_level(se) == lvl
-				and timid(se) and generic(se) and movable(se)
-			then
-				local sid = se:smart_terrain_id()
-				local home = sid and sid ~= BAD_OBJ_ID and sim:object(sid)
-				if not home or ( by[sid] or 0 ) < c.rest_min_people then
-					seen = seen + 1
-					local smart, d = fire_for(se, by)
-					if smart and olr_smart_index.move_or_stay(se, smart:name()) then
-						st.out[tostring(id)] = { n = se:name(), home = home and home:name() or "", at = smart:name() }
-						by[smart.id] = ( by[smart.id] or 0 ) + 1
-						sent = sent + 1
-						moves = moves + 1
-						table.insert(night_names, olr_trader_runs.display_name(se) or se:name())
-						rlog("%s id=%d (%s) goes from %s to the people at %s, %.0f m", se:name(), id, olr_amk_offline.tier_of(se),
-							home and home:name() or "nowhere", smart:name(), d)
-					end
-				end
+	local lvl, by = dk.lvl, dk.by
+	local se = sim:object(id)
+	if se and IsStalker(se) and se:alive() and not st.out[tostring(id)] and olr_smart_index.object_level(se) == lvl
+		and timid(se) and generic(se) and movable(se)
+	then
+		local sid = se:smart_terrain_id()
+		local home = sid and sid ~= BAD_OBJ_ID and sim:object(sid)
+		if not home or ( by[sid] or 0 ) < c.rest_min_people then
+			dk.seen = dk.seen + 1
+			local smart, d = fire_for(se, by)
+			if smart and olr_smart_index.move_or_stay(se, smart:name()) then
+				st.out[tostring(id)] = { n = se:name(), home = home and home:name() or "", at = smart:name() }
+				by[smart.id] = ( by[smart.id] or 0 ) + 1
+				dk.sent = dk.sent + 1
+				-- [sivol 2026-12-17] the level is done once its first man is at a fire (same step): a save later in the
+				-- pass and a load must not send another round
+				if dk.tonight then st.done[dk.lvl] = dk.tonight end
+				moves = moves + 1
+				table.insert(night_names, olr_trader_runs.display_name(se) or se:name())
+				rlog("%s id=%d (%s) goes from %s to the people at %s, %.0f m", se:name(), id, olr_amk_offline.tier_of(se),
+					home and home:name() or "nowhere", smart:name(), d)
 			end
+			return true, true
 		end
 	end
-	if sent > 0 or forced then rlog("dusk on %s: %d alone or nearly, %d went to a fire", lvl, seen, sent) end
-	return sent
+	return true, false
+end
+
+local function dusk_end(dk, forced)
+	if dk.sent > 0 or forced then rlog("dusk on %s: %d alone or nearly, %d went to a fire", dk.lvl, dk.seen, dk.sent) end
+	return dk.sent
+end
+
+-- the whole of it in one call (force_dusk)
+local function dusk(st, lvl, forced)
+	local dk = dusk_begin(lvl)
+	while dusk_one(st, dk, forced) do end
+	return dusk_end(dk, forced)
+end
+
+-- [sivol 2026-12-17] olr_budget: one key of st.out (looked up again: a key snapshot is walked); 1 if he went home
+local function dawn_one(st, key)
+	local r = st.out[key]
+	if not r then return 0 end
+	local sim = alife()
+	local se = sim:object(tonumber(key))
+	local sid = se and se:smart_terrain_id()
+	local now_at = sid and sid ~= BAD_OBJ_ID and sim:object(sid)
+	if not ( se and IsStalker(se) and se:name() == r.n and se:alive() ) then
+		st.out[key] = nil
+	elseif olr_trader_runs.on_run(se.id) or olr_patrols.is_member(se.id) or olr_protected.is_quest_bound(se)
+		or ( r.at and not ( now_at and now_at:name() == r.at ) )
+	then
+		-- [HE-PORT] a run, a party, a quest or a goal step took him from the fire: not ours to undo
+		rlog("%s id=%s left the fire for something else (now at %s), not sent home", r.n, key, now_at and now_at:name() or "none")
+		st.out[key] = nil
+	elseif movable(se) then
+		if r.home ~= "" and olr_smart_index.move_or_stay(se, r.home) then
+			rlog("%s id=%s goes home to %s", r.n, key, r.home)
+		else
+			rlog("%s id=%s stays where he spent the night (home %s would not have him)", r.n, key, r.home ~= "" and r.home or "none")
+		end
+		st.out[key] = nil
+		return 1
+	end
+	return 0
+end
+
+local function out_keys(st)
+	local keys = {}
+	for key in pairs(st.out) do table.insert(keys, key) end
+	return keys
 end
 
 local function dawn(st, limit)
-	local sim = alife()
 	local n = 0
-	for key, r in pairs(st.out) do
+	for _, key in ipairs(out_keys(st)) do
 		if n >= limit then break end
-		local se = sim:object(tonumber(key))
-		local sid = se and se:smart_terrain_id()
-		local now_at = sid and sid ~= BAD_OBJ_ID and sim:object(sid)
-		if not ( se and IsStalker(se) and se:name() == r.n and se:alive() ) then
-			st.out[key] = nil
-		elseif olr_trader_runs.on_run(se.id) or olr_patrols.is_member(se.id) or olr_protected.is_quest_bound(se)
-			or ( r.at and not ( now_at and now_at:name() == r.at ) )
-		then
-			-- [HE-PORT] a run, a party, a quest or a goal step took him from the fire: not ours to undo
-			rlog("%s id=%s left the fire for something else (now at %s), not sent home", r.n, key, now_at and now_at:name() or "none")
-			st.out[key] = nil
-		elseif movable(se) then
-			if r.home ~= "" and olr_smart_index.move_or_stay(se, r.home) then
-				rlog("%s id=%s goes home to %s", r.n, key, r.home)
-			else
-				rlog("%s id=%s stays where he spent the night (home %s would not have him)", r.n, key, r.home ~= "" and r.home or "none")
-			end
-			st.out[key] = nil
-			n = n + 1
-		end
+		n = n + dawn_one(st, key)
 	end
 	return n
 end
@@ -190,25 +232,75 @@ local function say_night(lvl)
 	sak.send_tip(game.translate_string(key), night_names[math.random(#night_names)], 0, 15, "default", "pda_news", "gray")
 end
 
+-- [sivol 2026-12-17] olr_budget (docs/OLR_FRAME_BUDGET_DESIGN.md): by day a pass sends rest_per_tick men home over a
+-- key snapshot of st.out; by night a pass is one level's dusk (census its own unit, then one man a unit), and
+-- st.done[lvl] is written when it ends. Returns true while the pass is open.
+local pass = nil
+
 function update()
-	if not active() or olr_cfg.sleep_paused() then return end
-	local st = state()
-	if not is_night() then
-		if next(st.out) then
-			dawn(st, config().rest_per_tick)
-			olr_store.put(KEY, st)
-		end
+	if pass and ( db.actor ~= pass.actor or level.name() ~= pass.lvl or not alife() ) then
+		pass = nil
 		return
 	end
-	local tonight = night_number()
-	for lvl in pairs(olr_smart_index.region_levels() or {}) do
-		if st.done[lvl] ~= tonight then
-			st.done[lvl] = tonight
-			if dusk(st, lvl) > 0 then say_night(lvl) end
-			olr_store.put(KEY, st)
-			return -- one level a tick
+	if not pass then
+		if not active() or olr_cfg.sleep_paused() then return end
+		local st = state()
+		if not is_night() then
+			if not next(st.out) then return end
+			pass = { actor = db.actor, lvl = level.name(), keys = out_keys(st), i = 0, n = 0, limit = config().rest_per_tick }
+		else
+			local tonight = night_number()
+			local dl = nil
+			for lvl in pairs(olr_smart_index.region_levels() or {}) do
+				if st.done[lvl] ~= tonight then
+					dl = lvl -- one level a pass
+					break
+				end
+			end
+			if not dl then return end
+			olr_store.put(KEY, st) -- state() may be a fresh default: one table for the whole pass
+			pass = { actor = db.actor, lvl = level.name(), dusk = dl, tonight = tonight }
 		end
 	end
+	local p = pass
+	local st = state()
+	local clock = olr_budget.clock()
+	if p.keys then
+		-- a man may be moved: the clock is read after each
+		while p.n < p.limit do
+			p.i = p.i + 1
+			local key = p.keys[p.i]
+			if not key then break end
+			p.n = p.n + dawn_one(st, key)
+			if p.n < p.limit and olr_budget.out(clock) then
+				olr_store.put(KEY, st)
+				return true
+			end
+		end
+		pass = nil
+		olr_store.put(KEY, st)
+		return
+	end
+	if not p.dk then
+		p.dk = dusk_begin(p.dusk)
+		p.dk.tonight = p.tonight -- [sivol 2026-12-17] dusk_one marks the level with its first move (force_dusk: none)
+		if olr_budget.out(clock) then return true end
+	end
+	local dk, k = p.dk, 0
+	while true do
+		local more, heavy = dusk_one(st, dk)
+		if not more then break end
+		-- the clock after every man who could be moved, else every 16
+		k = k + 1
+		if ( heavy or k % 16 == 0 ) and olr_budget.out(clock) then
+			olr_store.put(KEY, st)
+			return true
+		end
+	end
+	pass = nil
+	st.done[p.dusk] = p.tonight
+	if dusk_end(dk) > 0 then say_night(p.dusk) end
+	olr_store.put(KEY, st)
 end
 
 -- [sivol] olr_ledger: this session's counters (name -> number), kept per game day in the save
