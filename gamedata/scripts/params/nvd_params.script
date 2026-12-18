@@ -384,12 +384,18 @@ end
 -- ===== automatic brightness control =====
 local function sample_light()
     if type(nlc_stealth_actor_light) == "function" then
-        -- the engine luminosity has no dynamic lights; hanging lamps come separately (nlc-3.589.159)
-        local lum, sky, _, lamp = nlc_stealth_actor_light()
-        return math.max(tonumber(lum) or 0, tonumber(sky) or 0) + (tonumber(lamp) or 0) * LAMP_K
+        -- the engine luminosity has no dynamic lights; hanging lamps come separately (nlc-3.589.159).
+        -- k: the weather's ambient cube factor (docs/STEALTH_DESIGN.md 22), so the sky term follows the scene as the
+        -- screen lights it: a dark pre-dawn keeps the gain up, a lit dusk lowers it ( nil on older engines -> 1 )
+        local lum, sky, _, lamp, k = nlc_stealth_actor_light()
+        return math.max(tonumber(lum) or 0, (tonumber(sky) or 0) * (tonumber(k) or 1)) + (tonumber(lamp) or 0) * LAMP_K
     end
     if type(nlc_stealth_env_light) == "function" then
-        return tonumber(nlc_stealth_env_light()) or 0
+        local total, amb, hemi, sun, k = nlc_stealth_env_light()
+        if tonumber(k) and amb then
+            return (tonumber(amb) or 0) + (tonumber(hemi) or 0) * tonumber(k) + (tonumber(sun) or 0)
+        end
+        return tonumber(total) or 0
     end
     return 0
 end
@@ -519,12 +525,12 @@ update_nvd = function(force)
             nvd_mode, tostring(preset_sect), abc_light, abc_k, offset, gain, starved, sparkle, noise, scint, nvd_smooth)
         -- light parts: actor ROS luminocity (ambient + hemi + sun + lamps), sky term, sky visibility,
         -- and the environment after level modifiers (env_mod)
-        local lum, sky, vis, lamp = 0, 0, 0, 0
-        if type(nlc_stealth_actor_light) == "function" then lum, sky, vis, lamp = nlc_stealth_actor_light() end
+        local lum, sky, vis, lamp, cube = 0, 0, 0, 0, nil
+        if type(nlc_stealth_actor_light) == "function" then lum, sky, vis, lamp, cube = nlc_stealth_actor_light() end
         local env, amb, hemi, sun = 0, 0, 0, 0
         if type(nlc_stealth_env_light) == "function" then env, amb, hemi, sun = nlc_stealth_env_light() end
-        log_nvd("parts lum=%.4f sky=%.4f vis=%.3f lamp=%.4f env_amb=%.4f env_hemi=%.4f env_sun=%.4f weather=%s",
-            tonumber(lum) or 0, tonumber(sky) or 0, tonumber(vis) or 0, tonumber(lamp) or 0, tonumber(amb) or 0,
+        log_nvd("parts lum=%.4f sky=%.4f cube_k=%.2f vis=%.3f lamp=%.4f env_amb=%.4f env_hemi=%.4f env_sun=%.4f weather=%s",
+            tonumber(lum) or 0, tonumber(sky) or 0, tonumber(cube) or 1, tonumber(vis) or 0, tonumber(lamp) or 0, tonumber(amb) or 0,
             tonumber(hemi) or 0, tonumber(sun) or 0, tostring(level.get_weather()))
     end
 end

@@ -16,7 +16,7 @@ glow_enabled = true
 glow_distance = 60       -- metres from the actor
 glow_check_ms = 2000
 mode = "dark"            -- "dark": environment light below dark_below (engine nlc_stealth_env_light); "hours": night_from..night_to
-dark_below = 0.2         -- environment light (ambient + sky + sun): clear night 0.02 to 0.12, dusk 21:00 about 0.19, rainy day 0.28+; ctx() in sivol_stealth_test shows it
+dark_below = 0.2         -- environment light (ambient + sky x cube factor + sun, see env_light): clear 22:00 about 0.09, pre-dawn 04:30 about 0.07, dusk 21:45 about 0.25+ ( dark from about 21:50 ), rainy day 0.28+; ctx() in sivol_stealth_test shows the raw parts
 night_from = 20          -- hours mode: same hours as sr_light torches
 night_to = 5
 dark_levels = {          -- underground levels always count as dark (sr_light indoor levels)
@@ -48,9 +48,18 @@ function has_nvd(npc)
     return enabled and npc and wearers[npc:id()] == true
 end
 
+-- environment light with the sky term weighted by the weather's ambient cube (docs/STEALTH_DESIGN.md 22):
+-- ambient + hemi x cube_k + sun; an engine without the factor gives cube_k nil -> raw total
+local function env_light()
+    local total, amb, hemi, sun, k = nlc_stealth_env_light()
+    k = tonumber(k)
+    if not k or not amb then return tonumber(total) or 0 end
+    return (tonumber(amb) or 0) + (tonumber(hemi) or 0) * k + (tonumber(sun) or 0)
+end
+
 function is_night()
     if mode == "dark" and type(nlc_stealth_env_light) == "function" then
-        return dark_levels[level.name()] == true or nlc_stealth_env_light() < dark_below
+        return dark_levels[level.name()] == true or env_light() < dark_below
     end
     local h = level.get_time_hours()
     return h >= night_from or h <= night_to
