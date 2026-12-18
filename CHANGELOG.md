@@ -1,6 +1,713 @@
-<!-- nlc-changelog-head: b300bfef31b4a5a603f25d05363f73932e75b957 -->
+<!-- nlc-changelog-head: 7906b194c3fbe4a36a79131699d4bae9f2cce35a -->
 
 # NLC Improved changelog
+
+<!-- nlc-changelog-commit: 7906b194c3fbe4a36a79131699d4bae9f2cce35a -->
+## 19.12.26 02:31 МСК - Add particle lighting and fade improvements
+
+Commit: [7906b19](https://github.com/jordan1227/improved_to_he/commit/7906b194c3fbe4a36a79131699d4bae9f2cce35a)
+
+### Description
+
+Add weather- and torch-aware particle lighting, configurable particle fade behavior, and ambient sky-cube weighting for stealth visibility. Update the engine to nlc-3.612.53.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- A gamedata/config/environment/particle_light.ltx
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/config/ui/ui_mm_opt.xml
+- M gamedata/scripts/ui/ui_mm_opt_main.script
+- M gamedata/scripts/ui/ui_mm_opt_shaders.script
+- A gamedata/shaders/r3/nlc_particle.h
+- A gamedata/shaders/r3/nlc_particle_ps.h
+- A gamedata/shaders/r3/particle_aadd.ps
+- A gamedata/shaders/r3/particle_add.ps
+- A gamedata/shaders/r3/particle_blend.ps
+- A gamedata/shaders/r3/particle_mul.ps
+- A gamedata/shaders/r3/particle_mul2x.ps
+- A gamedata/shaders/r3/particle_nlc.vs
+- M gamedata/shaders/r3/particles_xadd.s
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/Layers/xrRender/Blender_Particle.cpp
+- M engine/ogsr_engine/Layers/xrRender/Blender_Recorder_StandartBinding.cpp
+- M engine/ogsr_engine/Layers/xrRender/ParticleEffect.cpp
+- M engine/ogsr_engine/Layers/xrRender/ParticleEffectDef.cpp
+- M engine/ogsr_engine/Layers/xrRender/ParticleEffectDef.h
+- M engine/ogsr_engine/Layers/xrRender/dxEnvironmentRender.cpp
+- M engine/ogsr_engine/Layers/xrRender/xrRender_console.cpp
+- M engine/ogsr_engine/Layers/xrRender/xrRender_console.h
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/Artifact.cpp
+- M engine/ogsr_engine/xrGame/Artifact.h
+- M engine/ogsr_engine/xrGame/CustomZone.cpp
+- M engine/ogsr_engine/xrGame/ParticlesObject.cpp
+- M engine/ogsr_engine/xrGame/ParticlesObject.h
+- M engine/ogsr_engine/xrGame/ParticlesPlayer.cpp
+- M engine/ogsr_engine/xrGame/ai/monsters/bloodsucker/bloodsucker_tactics.cpp
+- M engine/ogsr_engine/xrGame/nlc_stealth.cpp
+- M engine/ogsr_engine/xrGame/nlc_stealth.h
+- M engine/ogsr_engine/xrParticles/particle_manager.cpp
+- M engine/ogsr_engine/xrParticles/particle_manager.h
+- M engine/ogsr_engine/xrParticles/psystem.h
+- M engine/ogsr_engine/xr_3da/Environment.cpp
+- M engine/ogsr_engine/xr_3da/Environment.h
+- M engine/ogsr_engine/xr_3da/Environment_misc.cpp
+
+<!-- nlc-changelog-commit: 785db14494de3560f0440d39d96b0bb16ed319ba -->
+## 19.12.26 02:09 МСК - Tune night weather lighting and NVD response
+
+Commit: [785db14](https://github.com/jordan1227/improved_to_he/commit/785db14494de3560f0440d39d96b0bb16ed319ba)
+
+### Description
+
+Adjust sky, fog, and cloud lighting across weather presets, including foggy transitions. Weight stealth and NVD light sampling by the weather’s ambient-cube factor.
+
+### Game files changed
+
+- M gamedata/config/environment/weathers/default_np_alpha.ltx
+- M gamedata/config/environment/weathers/default_np_clear2.ltx
+- M gamedata/config/environment/weathers/default_np_clear3.ltx
+- M gamedata/config/environment/weathers/default_np_clear4.ltx
+- M gamedata/config/environment/weathers/default_np_cloudy.ltx
+- M gamedata/config/environment/weathers/default_np_cloudy2.ltx
+- M gamedata/config/environment/weathers/default_np_cloudy2_redmoon.ltx
+- M gamedata/config/environment/weathers/default_np_cloudy3.ltx
+- M gamedata/config/environment/weathers/default_np_cloudy4.ltx
+- M gamedata/config/environment/weathers/default_np_cloudy5.ltx
+- M gamedata/config/environment/weathers/default_np_foggy.ltx
+- M gamedata/config/environment/weathers/default_np_foggy_dark.ltx
+- M gamedata/config/environment/weathers/default_np_foggy_nosun.ltx
+- M gamedata/config/environment/weathers/default_np_rain.ltx
+- M gamedata/config/environment/weathers/default_np_thunder.ltx
+- M gamedata/scripts/params/nvd_params.script
+- M gamedata/scripts/sivol/sivol_stealth_cfg.script
+- M gamedata/scripts/sivol/sivol_stealth_nvd.script
+
+<!-- nlc-changelog-commit: 0c387269b81a00d18265117cae6c16ca08724673 -->
+## 19.12.26 01:09 МСК - Update sivol_actor_crit.script
+
+Commit: [0c38726](https://github.com/jordan1227/improved_to_he/commit/0c387269b81a00d18265117cae6c16ca08724673)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/scripts/sivol/sivol_actor_crit.script
+
+<!-- nlc-changelog-commit: 94c4bc32a4568b9b8cf4ea5607b46cf2ad73e8d8 -->
+## 19.12.26 00:55 МСК - Update zone_sakbuzz.ltx
+
+Commit: [94c4bc3](https://github.com/jordan1227/improved_to_he/commit/94c4bc32a4568b9b8cf4ea5607b46cf2ad73e8d8)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/misc/zone_sakbuzz.ltx
+
+<!-- nlc-changelog-commit: f679ae137684b7ef61ac3983808c8935e0e52cc4 -->
+## 18.12.26 14:38 МСК - манифест
+
+Commit: [f679ae1](https://github.com/jordan1227/improved_to_he/commit/f679ae137684b7ef61ac3983808c8935e0e52cc4)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: aeddb36a2ca14b06dfb9787df7c321b75781836f -->
+## 18.12.26 14:38 МСК - Include sun breaks in puddle shader
+
+Commit: [aeddb36](https://github.com/jordan1227/improved_to_he/commit/aeddb36a2ca14b06dfb9787df7c321b75781836f)
+
+### Description
+
+Include `nlc_sun_breaks.h` directly so the puddle shader's specular cutoff remains available when SSFX fog is disabled.
+
+### Game files changed
+
+- M gamedata/shaders/r3/water_puddles.ps
+
+<!-- nlc-changelog-commit: 10f0e2d2f3cb210c2e9bab9fad2d3758067ad701 -->
+## 18.12.26 00:21 МСК - манифест
+
+Commit: [10f0e2d](https://github.com/jordan1227/improved_to_he/commit/10f0e2d2f3cb210c2e9bab9fad2d3758067ad701)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 2fc68ecb059ba6c74ecf2885ba1efd4a6759088a -->
+## 18.12.26 00:20 МСК - Port SSS 24 and renderer optimizations
+
+Commit: [2fc68ec](https://github.com/jordan1227/improved_to_he/commit/2fc68ecb059ba6c74ecf2885ba1efd4a6759088a)
+
+### Description
+
+Update the engine to nlc-3.612.51 with SSS 24 terrain, water, rain, and contact-shadow features. Add grass LOD and occlusion, terrain and lamp-shadow caching, load-hitch profiling, and isolated Tracy builds; update presets and shader options.
+
+## Производительность: трава после телепорта, тени ламп, журнал подгрузок (движок nlc-3.612.49-3.612.50, 16-17.12.26)
+
+Перенесены несколько идей из движка Quark (форк для Anomaly/GAMMA): меньше рывков при телепорте и загрузке, при разбитых лампах, и экспериментальный кэш теней от ламп. Каждая функция включается и выключается своей командой в консоли, чтобы её можно было проверить отдельно. Нужен новый exe (не старше nlc-3.612.50) и перезапуск игры; старые сохранения подходят. Шейдеры и скрипты не менялись.
+
+1. **Трава после телепорта и загрузки строится на всех ядрах.**
+   - Когда камера резко переносится (телепорт, загрузка, переход), травы вокруг нужно построить сразу много. Раньше это делалось на одном ядре, и первый кадр подвисал. Теперь работа делится на все ядра процессора.
+   - Включено по умолчанию. Консоль: `r__detail_mt_decompress 1`, `0` - как раньше.
+2. **Разбитая лампа больше не заставляет игру ждать видеокарту.** Раньше при уничтожении источника света (разбитая лампа, погасший свет) игра ждала, пока видеокарта закончит проверку его видимости, и кадр мог подвиснуть. Теперь проверка просто отбрасывается.
+3. **Кэш теней от неподвижных ламп - экспериментально, по умолчанию выключен.**
+   - Тень от стен и неподвижных предметов под лампой сохраняется и не перерисовывается каждый кадр. Двигающиеся NPC, мутанты, двери и предметы рисуются в тень как обычно, каждый кадр.
+   - Может дать прирост в помещениях с большим количеством ламп (подземелья, лаборатории).
+   - Консоль: `r__light_shadow_cache 1` - включить, `0` - выключить (работает сразу).
+   - Тени от ламп чуть дешевле и с выключенным кэшем: проверка видимости тени теперь учитывает только неподвижную геометрию. Сама тень от этого не меняется.
+4. **Журнал подгрузок во время игры.** Если модель или текстура подгружается посреди игры дольше 4 мс (обычно это и есть рывок, когда NPC появляется или что-то впервые попадает в кадр), в лог пишется строка `[LOAD HITCH]` с именем файла и временем. Во время загрузки уровня строки не пишутся. Включено по умолчанию, консоль: `r__load_hitch_log 0/1`.
+5. **Две функции Quark в замерах не дали прироста и выключаются.**
+   - Предварительный проход рельефа (`r2_terrain_z_prepass`) и отсечение травы плитками (`r__detail_occlusion`) в наших замерах оказались медленнее на 0.3-0.45 мс за кадр, в том числе при максимальной траве.
+   - В exe nlc-3.612.50 они ещё включены по умолчанию, в следующей сборке будут выключены. Пока выключите их сами (команды ниже). `r2_terrain_z_prepass` применяется только после полного перезапуска игры, загрузки сохранения недостаточно.
+
+## Что проверять
+
+- Телепорты, загрузки и переходы между уровнями: трава вокруг появляется без заметного подвисания первого кадра.
+- Разбейте несколько ламп (например, в подземелье Агропрома): нет подвисаний в момент, когда лампа гаснет.
+- С `r__light_shadow_cache 1` в помещениях с лампами (подземелье Агропрома, лаборатории):
+  - тени от NPC, мутантов, дверей и брошенных предметов двигаются вместе с ними и не остаются на месте;
+  - после того как лампа разбита, её тень не остаётся;
+  - FPS в таких помещениях с кэшем и без него (если заметна разница - напишите, где).
+- Если игра подвисла, когда появился NPC или что-то впервые попало в кадр, приложите лог: строки `[LOAD HITCH]` покажут, что грузилось.
+
+```
+r2_terrain_z_prepass 0
+r__detail_occlusion 0
+r__light_shadow_cache 1
+```
+
+Если что-то сломалось, можно вернуться на прошлый exe (nlc-3.612.48): эти функции живут только в движке, сохранения и скрипты от них не зависят.
+
+## Шейдеры SSS 24: контактные тени, AO, свечение травы, капли дождя, вода, рельеф (движок nlc-3.612.47-3.612.48, шейдеры и меню, 16-17.12.26)
+
+Шейдеры Screen Space Shaders обновлены с версии 23.5 до 24 и перенесены поверх наших доработок (туман, отражения, лужи, вода). Лёд и снег не переносились. Нужен новый exe (не старше nlc-3.612.48), обновлённые шейдеры, текстуры воды и перезапуск игры; старые сохранения подходят. Если что-то выглядит странно сразу после обновления, сначала очистите кэш шейдеров.
+
+1. **Контактные тени (SSS) - новый луч из SSS 24.**
+   - Тени точнее и резче, отдельные настройки для травы, рельефа и оружия в руках.
+   - Луч читает точную глубину сцены: на стенах, освещённых солнцем под острым углом, тень не мерцает и не рисует полосы.
+   - Консоль: `ssfx_sss_v24 1` (по умолчанию) - новый луч, `0` - старый, для сравнения. Длина луча - `ssfx_sss_length`, `0` выключает контактные тени сразу (`ssfx_sss_enable` работает только после перезапуска).
+2. **Контактные тени от ламп на всех поверхностях** - новая строка в меню "Шейдеры", красная (дорогая), по умолчанию выключена.
+   - В тесте: около 10% FPS в освещённом помещении ради мелких дополнительных теней. Консоль: `ssfx_sss_lights_all 0/1`.
+   - Фонарик игрока на дополнительные поверхности теней не даёт (его тени всё равно не видны).
+3. **Затенение (AO) - формула SSS 24.**
+   - Мягче и точнее старого SSFX AO, который был слишком агрессивным. Наша поправка радиуса сохранена. Трава тоже получает затенение.
+   - Включено во всех пресетах. Консоль: `ssfx_ao_radius_fix 2` (новое, по умолчанию), `1` - прошлая версия, `0` - исходный SSFX.
+4. **Свечение травы и листвы против солнца переделано.**
+   - Раньше вокруг игрока было кольцо примерно 5 м: трава рядом тёмная, а дальше ярко светилась, и кольцо двигалось вместе с игроком.
+   - Теперь растения светятся только когда смотришь в сторону низкого солнца (утро, вечер), свечение нарастает плавно и не ярче самого освещения. В полдень его нет. Листва деревьев против солнца тоже мягко светится.
+   - Сила - первое число `ssfx_florafixes_2` (как и раньше, ваше значение подходит).
+5. **Капли дождя на воде, лужах и крышах** - настоящие расходящиеся круги без повторяющегося узора (симуляция на видеокарте, в сухую погоду ничего не стоит). Круги от шагов и попаданий остались.
+   - Консоль: `ssfx_rain_ripples_sim 1` (по умолчанию), `0` - старая текстура.
+6. **Рельеф с параллаксом:**
+   - Высоты всех слоёв земли собраны в одну текстуру: меньше выборок, меньше размазывания при TAA и DLSS. На уровнях с двумя наборами земли (например, Кордон) работает прежний способ, это нормально.
+   - Параллакс на стенах и камнях вдали меньше мерцает.
+7. **Вода из SSS 24:**
+   - Новые волны, каустики на дне (нейтрального цвета, без золотых полос), блики солнца, полосы от ветра. Заменены три текстуры воды.
+   - Наш туман над водой, отражения, круги от шагов и попаданий, мутность и мягкий край у берега сохранены.
+   - Отражение неба на воде теперь берётся из неба с облаками, как его видно на экране. Раньше в пасмурную погоду вода отражала небо без облаков и выглядела светлее самого неба.
+8. **Новые настройки для слабых ПК** (по умолчанию выключены, на мощном ПК разницы почти нет):
+   - `ssfx_cascades_delay 1,2,4` - дальние каскады солнечных теней обновляются не каждый кадр (по умолчанию `1,1,1`). Помогает, если упираетесь в процессор.
+   - `r__detail_lod_distance 30` - дальняя трава рисуется упрощённым шейдером (по умолчанию `0`, выключено).
+   - `r__detail_lod_layers 16` - дальняя трава, на которую смотришь под острым углом, прореживается (по умолчанию `0`, выключено). Какие травинки остаются - всегда одни и те же, мерцания нет.
+9. **Экспериментально:** `r__trees_branches_cull_none 1` и перезапуск - ветви деревьев рисуются с обеих сторон, кроны плотнее. Нужен ваш отзыв: лучше или хуже.
+10. **Мелкое:** исправлена запись параметров размытия в движении и размытия оружия в шейдеры (движок записывал больше, чем нужно, и мог портить соседние значения).
+
+## Что проверять
+
+- Главное меню: версия не ниже `nlc-3.612.48`; в меню "Шейдеры" есть красная строка контактных теней от ламп, выключена.
+- Стена дома, освещённая солнцем почти вдоль (Тёмная долина, кирпичные стены): при повороте камеры тень не мерцает и не рисует полосы, `ssfx_sss_length` 0.3, 1 и 2.
+- Затенение в углах и под объектами мягкое, у травы есть затенение; сравнить `ssfx_ao_radius_fix` 0 / 1 / 2.
+- Трава на открытом поле против низкого солнца: нет яркого кольца вокруг игрока, свечение только в сторону солнца; днём свечения нет.
+- Дождь над водой и лужами: круги без повторяющегося узора; круги от шагов на месте; в сухую погоду FPS как раньше.
+- Болота и река: волны, каустики на дне без золотых полос; в пасмурную погоду вода не светлее неба над горизонтом; при наклоне камеры вниз нет резкого шва в отражении; вода в прицеле выглядит так же.
+- Рельеф у луж и вдали: нет чёрной ряби и растяжений, края луж чистые.
+- В логе на уровне: `* [SSFX] terrain height atlas built: ...` или `~ [SSFX] terrain height atlas off ...` (второе нормально для уровней с двумя наборами земли).
+- Пресет "Низкие" и `ssfx_effects_off on`: картинка как без шейдеров SSS, в логе нет ошибок.
+
+Консоль для сравнения: `ssfx_sss_v24 0/1`, `ssfx_ao_radius_fix 0/1/2`, `ssfx_rain_ripples_sim 0/1`, `ssfx_florafixes_2 4, 1, 0, 0`, `ssfx_sss_lights_all 0/1`.
+
+Если с новым движком что-то не так, напишите и приложите лог; со старым exe новые шейдеры работают неправильно, используйте их только вместе.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/rspec_default.ltx
+- M gamedata/config/rspec_extreme.ltx
+- M gamedata/config/rspec_high.ltx
+- M gamedata/config/rspec_low.ltx
+- M gamedata/config/rspec_minimum.ltx
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/config/ui/ui_mm_opt.xml
+- M gamedata/scripts/ui/ui_mm_opt_shaders.script
+- A gamedata/shaders/r3/common_brdf.h
+- M gamedata/shaders/r3/deffer_grass.vs
+- A gamedata/shaders/r3/deffer_grass_lod.vs
+- M gamedata/shaders/r3/deffer_terrain_high_flat.ps
+- M gamedata/shaders/r3/details_blend.s
+- M gamedata/shaders/r3/effects_water.s
+- M gamedata/shaders/r3/effects_waterryaska.s
+- M gamedata/shaders/r3/effects_waterstuden.s
+- M gamedata/shaders/r3/effects_waterunderground.s
+- M gamedata/shaders/r3/mblur.h
+- M gamedata/shaders/r3/nlc_ripples.h
+- M gamedata/shaders/r3/rain.s
+- M gamedata/shaders/r3/rain_patch_normal.ps
+- A gamedata/shaders/r3/screenspace_dof.h
+- M gamedata/shaders/r3/settings_screenspace_FLORA.h
+- M gamedata/shaders/r3/settings_screenspace_SSFX_WATER.h
+- A gamedata/shaders/r3/shadow_direct_terrain.vs
+- A gamedata/shaders/r3/sload.h
+- M gamedata/shaders/r3/ssfx_ao.ps
+- A gamedata/shaders/r3/ssfx_rain_ripples.ps
+- A gamedata/shaders/r3/ssfx_rain_ripples_build.ps
+- A gamedata/shaders/r3/ssfx_rain_sim.s
+- M gamedata/shaders/r3/ssfx_sss.h
+- M gamedata/shaders/r3/ssfx_sss.ps
+- M gamedata/shaders/r3/ssfx_sss_lights.ps
+- M gamedata/shaders/r3/ssfx_temporal.h
+- A gamedata/shaders/r3/ssfx_terrain_build.ps
+- A gamedata/shaders/r3/ssfx_timedelta.h
+- M gamedata/shaders/r3/ssfx_water.ps
+- M gamedata/shaders/r3/ssfx_water_pass.s
+- M gamedata/shaders/r3/ssfx_water_ssr.ps
+- M gamedata/shaders/r3/ssfx_water_waves.ps
+- A gamedata/shaders/r3/ssfx_water_waves_build.ps
+- M gamedata/textures/fx/ssfx_water_normal.dds
+- M gamedata/textures/fx/ssfx_water_wind.dds
+- M gamedata/textures/water/ssfx_water_perlin.dds
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/nlc_tools/build_release.ps1
+- M engine/ogsr_engine/Engine_lib_properties.props
+- M engine/ogsr_engine/Engine_properties.props
+- M engine/ogsr_engine/Layers/xrRender/Blender_BmmD.cpp
+- M engine/ogsr_engine/Layers/xrRender/Blender_Recorder_StandartBinding.cpp
+- M engine/ogsr_engine/Layers/xrRender/Blender_tree.cpp
+- M engine/ogsr_engine/Layers/xrRender/DetailManager.cpp
+- M engine/ogsr_engine/Layers/xrRender/DetailManager.h
+- M engine/ogsr_engine/Layers/xrRender/DetailManager_CACHE.cpp
+- M engine/ogsr_engine/Layers/xrRender/DetailManager_Decompress.cpp
+- M engine/ogsr_engine/Layers/xrRender/ModelPool.cpp
+- M engine/ogsr_engine/Layers/xrRender/ModelPool.h
+- M engine/ogsr_engine/Layers/xrRender/Shader.cpp
+- M engine/ogsr_engine/Layers/xrRender/Shader.h
+- M engine/ogsr_engine/Layers/xrRender/light.cpp
+- M engine/ogsr_engine/Layers/xrRender/light.h
+- M engine/ogsr_engine/Layers/xrRender/r__dsgraph_build.cpp
+- M engine/ogsr_engine/Layers/xrRender/r__dsgraph_render.cpp
+- M engine/ogsr_engine/Layers/xrRender/r__dsgraph_structure.h
+- M engine/ogsr_engine/Layers/xrRender/xrRender_console.cpp
+- M engine/ogsr_engine/Layers/xrRender/xrRender_console.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10ConstantBuffer_impl.h
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10DetailManager_VS.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10ResourceManager_Scripting.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10SH_RT.cpp
+- M engine/ogsr_engine/Layers/xrRenderDX10/dx10SH_Texture.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/light_smapvis.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r2_R_lights.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r2_types.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_R_render.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_loader.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget_phase_ssfx.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/render_phase_sun.cpp
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/render_phase_sun.h
+- M engine/ogsr_engine/Layers/xrRenderPC_R4/ssfx_features.h
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xr_3da/Environment.cpp
+- M engine/ogsr_engine/xr_3da/Environment.h
+
+<!-- nlc-changelog-commit: 8d680e49ed780913c2a47442e653188a42dbbbb1 -->
+## 18.12.26 00:19 МСК - Spread OLR work across frames
+
+Commit: [8d680e4](https://github.com/jordan1227/improved_to_he/commit/8d680e49ed780913c2a47442e653188a42dbbbb1)
+
+### Description
+
+Add a shared frame budget and resumable passes for costly OLR, artefact, and SAK scans. Add timing diagnostics and preserve pass state across frames.
+
+## Плавность: рывки A-life и старых скриптов разложены по кадрам (скрипты, 17.12.26)
+
+Игра время от времени подвисала на долю секунды, а раз в три игровых дня утром - примерно на 4 секунды. Причина: A-life и несколько старых скриптов делали большую работу за один кадр (от 20 мс до 4 секунд). Теперь эта работа идёт частями по нескольку кадров, с общим бюджетом около 3 мс за кадр. Правила, шансы и результаты те же, меняется только то, как работа распределена по времени. Новый exe не нужен, но игру нужно перезапустить.
+
+1. **Утренний фриз раз в три дня убран.** Объявления о продаже артефактов каждое третье утро проверяли всех сталкеров Зоны за один кадр, и игра замирала примерно на 4 секунды. Теперь это около 50 мс, растянутых на 20 кадров.
+   - Исправлено: одно и то же объявление иногда приходило дважды, а другое при этом пропадало.
+   - Новые объявления, как и раньше, появляются после следующей загрузки или перехода на другой уровень.
+2. **Офлайн-жизнь A-life по кадрам.** Около 20 модулей A-life (торговые ходки, отдых у костров, вылазки, ремонт, грабежи, охоты, патрули, ночная жизнь мутантов, подземелья, отряды, население и другие) работают частями в общем бюджете. Раньше отдельные вызовы занимали 10-280 мс в одном кадре.
+   - Переходы сталкеров между лагерями по таймеру и переходы мутантов тоже разложены по кадрам.
+   - Перемещение Монолита и сюжетных NPC (раз в 20 минут) занимало 154 мс за кадр, теперь около 20 мс за 3 кадра.
+   - Сохранение, загрузка и переход на другой уровень посреди такой работы безопасны: недоделанная часть просто не продолжается, ничего не делается дважды.
+3. **Порча еды и частей мутантов** (дважды за игровые сутки) больше не даёт рывок 30-50 мс: проверка идёт около 20 кадров.
+4. **Выброс.**
+   - Уборка после выброса (старые артефакты на земле, телепорты, банки) раньше занимала до 264 мс одним кадром, теперь идёт по кадрам.
+   - Новые артефакты выброса появляются после того, как уборка закончится, чтобы она их не забрала.
+   - Квестовые события после выброса и шанс сгорания ПДА проверяются в самом начале уборки, поэтому сохранение посреди неё их не пропустит.
+5. **После загрузки меньше рывков.**
+   - Подсчёт трупов по Зоне (раньше 33-119 мс за кадр) идёт по кадрам.
+   - Первый подсчёт населения после загрузки идёт по кадрам сразу после загрузки, а не одним рывком через 10 секунд.
+   - Поиск NPC для перемещений больше не перебирает всю Зону каждые 5 секунд.
+
+Что пока осталось: включение и выключение аномалий в начале и в конце выброса (около 200 мс, во время самого выброса), генератор новостей ПДА при ускоренном времени и сам первый кадр после загрузки.
+
+## Что проверять
+
+- Обычная игра 10 минут и дольше: нет коротких подвисаний каждые несколько секунд.
+- Утро 3-го, 6-го, 9-го дня и так далее: нет фриза на 4 секунды, объявления об артефактах не повторяются.
+- Выброс: старые артефакты с земли убираются, после выброса появляются новые, телепорты исчезают как раньше.
+- Еда и части мутантов портятся как раньше.
+- Сохранение и загрузка в любой момент, переходы между уровнями - без вылетов.
+- A-life живёт как раньше: торговцы ходят, сталкеры отдыхают у костров, мутанты возвращаются в логова.
+
+В логе строки `[olr_perf]` показывают работу A-life длиннее 5 мс, строки `[schedule]` и `[timers]` - отложенные действия старых скриптов длиннее 20 мс (с именем). Если игра подвисла - приложите лог: по этим строкам видно, что именно тормозило.
+
+```
+fl olr_census.health()
+```
+
+Движок не менялся, это только скрипты.
+
+### Game files changed
+
+- M gamedata/scripts/alpet/schedule.script
+- M gamedata/scripts/amk/amk_mod.script
+- M gamedata/scripts/common/timers.script
+- M gamedata/scripts/kotovod/trade_arts_news.script
+- M gamedata/scripts/nlc_corpse_census.script
+- M gamedata/scripts/olr/olr_amk_offline.script
+- A gamedata/scripts/olr/olr_budget.script
+- M gamedata/scripts/olr/olr_daytrips.script
+- M gamedata/scripts/olr/olr_gear.script
+- M gamedata/scripts/olr/olr_init.script
+- M gamedata/scripts/olr/olr_lives.script
+- M gamedata/scripts/olr/olr_monster_squads.script
+- M gamedata/scripts/olr/olr_monsters_sim.script
+- M gamedata/scripts/olr/olr_night.script
+- M gamedata/scripts/olr/olr_offline_hunts.script
+- M gamedata/scripts/olr/olr_offline_task.script
+- M gamedata/scripts/olr/olr_offline_walk.script
+- M gamedata/scripts/olr/olr_online_depart.script
+- M gamedata/scripts/olr/olr_patrols.script
+- M gamedata/scripts/olr/olr_population.script
+- M gamedata/scripts/olr/olr_post_watch.script
+- M gamedata/scripts/olr/olr_reactive.script
+- M gamedata/scripts/olr/olr_regroup.script
+- M gamedata/scripts/olr/olr_rest.script
+- M gamedata/scripts/olr/olr_roadwatch.script
+- M gamedata/scripts/olr/olr_robbery.script
+- M gamedata/scripts/olr/olr_services.script
+- M gamedata/scripts/olr/olr_smart_index.script
+- M gamedata/scripts/olr/olr_squads.script
+- M gamedata/scripts/olr/olr_timers.script
+- M gamedata/scripts/olr/olr_trader_runs.script
+- M gamedata/scripts/olr/olr_underground.script
+- M gamedata/scripts/sak/sak.script
+
+<!-- nlc-changelog-commit: 5c110eb41efe09854d4ed866cb7a1f5b5e203547 -->
+## 17.12.26 16:16 МСК - Spread corpse census across update frames
+
+Commit: [5c110eb](https://github.com/jordan1227/improved_to_he/commit/5c110eb41efe09854d4ed866cb7a1f5b5e203547)
+
+### Description
+
+Run timed census scans within a per-frame budget to reduce single-frame stalls. Log OLR handlers taking 5 ms or more and include first-update handlers in profiling.
+
+### Game files changed
+
+- M gamedata/scripts/nlc_corpse_census.script
+- M gamedata/scripts/olr/olr_init.script
+
+<!-- nlc-changelog-commit: 87c217b81fe24f66a997ebd5cd12a07899d7bd00 -->
+## 16.12.26 14:33 МСК - манифест
+
+Commit: [87c217b](https://github.com/jordan1227/improved_to_he/commit/87c217b81fe24f66a997ebd5cd12a07899d7bd00)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M manifest.txt
+
+<!-- nlc-changelog-commit: 032a4e5d074865360897e29e9dd2e54e5a37974c -->
+## 16.12.26 14:15 МСК - Add gait clock and locomotion systems
+
+Commit: [032a4e5](https://github.com/jordan1227/improved_to_he/commit/032a4e5d074865360897e29e9dd2e54e5a37974c)
+
+### Description
+
+Introduce engine gait synchronization for footsteps, animation, and camera/HUD bob, plus inertia-based player movement with mass, stamina, and exoskeleton modifiers. Add configuration, options, and script integrations; update the engine build to nlc-3.612.46.
+
+## Походка: шаги, покачивание головы и оружия, ноги тела, инерция движения (движок nlc-3.612.42-3.612.46, конфиги и скрипты, 11-15.12.26)
+
+Шаги, покачивание камеры, покачивание оружия, ноги тени и видимого тела теперь идут от одних "часов походки": шаг звучит в момент, когда нога ставится на землю, камера проседает на этом же шаге, а темп зависит от настоящей скорости. Движение получило лёгкую инерцию: разгон, остановка и повороты почти как раньше, вес и броня чуть замедляют только разгон. Нужен новый exe nlc-3.612.46 и перезапуск игры; старые сохранения подходят.
+
+1. **Шаги в такт ногам.** Звук шага совпадает с постановкой ноги у тени и у видимого тела.
+   - Темп шагов следует за реальной скоростью: при перегрузе, ранении ног или усталости шаги реже.
+   - Упёрлись в стену и держите клавишу - шагов нет.
+   - Шаги вбок, назад и по диагонали тоже в такт.
+2. **Покачивание головы.** Камера проседает на каждом шаге и слегка качается в стороны.
+   - Сила зависит от скорости и походки: шагом слабее, бегом сильнее, спринтом сильнее всего, вприсядку мягче.
+   - Новый ползунок "Покачивание головы" (0-2, по умолчанию 1; 0 - выключено).
+   - Смена походки (бег, шаг на Ctrl, спринт, присед, прицеливание) и смена направления (A-D-W-S) - без рывка камеры, переход плавный.
+   - Остановка: шаг доигрывается за четверть секунды, камера мягко успокаивается.
+3. **Хромота.** Раненая нога: камера сильнее проседает на её шаге, шаги неровные.
+   - Отдельный ползунок "Покачивание при хромоте" (0-2, по умолчанию 1).
+   - Низкая стамина хромотой больше не считается.
+4. **Усталость.** Стамина ниже 35%: покачивание чуть сильнее, а стоя камера слегка "дышит" вместе с руками.
+5. **Приземление.** После прыжка или падения камера коротко приседает и возвращается. Маленький подскок - без эффекта, обычный прыжок - слегка, падение с высоты - сильнее; вприсядку мягче. Зависит от ползунка "Покачивание головы".
+6. **Покачивание оружия.** Оружие качается в такт шагам вместе с камерой и по реальной скорости.
+   - В режиме "только при прицеливании" покачивание при ходьбе с прицелом ровное: один кивок на шаг.
+   - Упёрлись в стену - оружие перестаёт качаться, анимация ходьбы меняется на обычную через четверть секунды.
+   - Спринт в стену: оружие доигрывает выход из спринта и переходит в обычную стойку; спринт возвращается, когда вы снова двигаетесь. Касается и автоматов с подствольником (АК и подобные).
+   - Анимации ходьбы и спринта на оружии и пустых руках играют быстрее или медленнее по скорости.
+7. **Громкость шагов.** Новый ползунок "Громкость шагов" во вкладке звука (0-2, по умолчанию 1). Меняет только то, что слышите вы: противники слышат ваши шаги одинаково.
+8. **Ноги тени и видимого тела.** Ноги не скользят по земле и ставятся в такт шагам. Исправлен рывок в конце цикла анимации ходьбы и приседа (нога "перескакивала" в начало) - касается всех зацикленных анимаций, в том числе у NPC.
+9. **Инерция движения.** Разгон около 0.15-0.2 с, остановка около 0.1 с, поворот на спринте около 0.2 с - почти как раньше, но без мгновенных рывков.
+   - Груз и броня чуть замедляют только разгон (не больше 0.05 с), остановку и повороты - нет. Перегруз даёт небольшое ограниченное замедление разгона.
+   - Экзоскелет чуть тяжелее в разгоне и поворотах.
+   - Отпустили спринт, надели противогаз, присели - скорость меняется плавно за 0.1 с, а не скачком.
+10. **Бег по диагонали.** W+A / W+D больше не даёт прибавки скорости: около 0.8 от скорости вперёд.
+
+## Что проверять
+
+- Шаги совпадают с ногами тени и видимого тела на бегу, шагом, вприсядку, назад и вбок; у стены шагов нет.
+- Нет рывка камеры при смене походки, направления, при прицеливании на ходу.
+- Ходьба с прицелом: оружие кивает ровно, по разу на шаг.
+- Остановка: камера успокаивается быстро и мягко.
+- Прыжок и падение: камера приседает вниз, без перебора.
+- Спринт в стену с пистолетом и с АК: анимация спринта прекращается.
+- Разгон и остановка: не "коньки", движение почти как раньше; с тяжёлым грузом - то же, разгон чуть медленнее.
+- Ползунки "Покачивание головы", "Покачивание при хромоте", "Громкость шагов" работают и сохраняются.
+
+Консоль:
+
+```
+g_nlc_gait_clock 0
+g_nlc_loco 0
+g_nlc_gait_debug 1
+fl params.dump_speed_chain()
+```
+
+`g_nlc_gait_clock 0` - старые шаги и покачивание, `g_nlc_loco 0` - старое мгновенное движение без инерции (1 - вернуть новое). `g_nlc_gait_debug 1` пишет в лог походку, скорость и темп шагов; `fl params.dump_speed_chain()` - всё, что влияет на вашу скорость. Если что-то сломано - приложите лог и скажите, помогает ли `g_nlc_gait_clock 0` или `g_nlc_loco 0`. На старом движке этих изменений нет.
+
+### Game files changed
+
+- M bin_x64/xrEngine.exe
+- M gamedata/config/creatures/m_stalker.ltx
+- M gamedata/config/misc/all_outfits_nlc.ltx
+- M gamedata/config/misc/items/anim_items/anm_other.ltx
+- A gamedata/config/misc/nlc_gait.ltx
+- A gamedata/config/misc/nlc_locomotion.ltx
+- M gamedata/config/system.ltx
+- M gamedata/config/text/eng/ui_st_mm.xml
+- M gamedata/config/text/rus/ui_st_mm.xml
+- M gamedata/config/ui/ui_mm_opt.xml
+- M gamedata/scripts/params/params.script
+- M gamedata/scripts/sivol/sivol.script
+- M gamedata/scripts/sivol/sivol_exo.script
+- M gamedata/scripts/sivol/sivol_sprint_hands.script
+- M gamedata/scripts/sivol/sivol_visible_body.script
+- M gamedata/scripts/sivol/sivol_weapon_inertia.script
+- M gamedata/scripts/ui/ui_mm_opt_gameplay.script
+- M gamedata/scripts/ui/ui_mm_opt_main.script
+- M gamedata/scripts/ui/ui_mm_opt_sound.script
+
+### Other repository files changed
+
+- M engine/CHANGELOG_NLC.md
+- M engine/ENGINE_VERSION.md
+- M engine/ogsr_engine/Include/xrRender/animation_blend.h
+- M engine/ogsr_engine/Layers/xrRender/SkeletonAnimated.cpp
+- M engine/ogsr_engine/xrCore/xrCore.cpp
+- M engine/ogsr_engine/xrGame/Actor.cpp
+- M engine/ogsr_engine/xrGame/ActorAnimation.cpp
+- M engine/ogsr_engine/xrGame/Actor_Movement.cpp
+- M engine/ogsr_engine/xrGame/Actor_Network.cpp
+- M engine/ogsr_engine/xrGame/CustomOutfit.cpp
+- M engine/ogsr_engine/xrGame/CustomOutfit.h
+- M engine/ogsr_engine/xrGame/EffectorBobbing.cpp
+- M engine/ogsr_engine/xrGame/EffectorBobbing.h
+- M engine/ogsr_engine/xrGame/HUDManager.cpp
+- M engine/ogsr_engine/xrGame/HudItem.cpp
+- M engine/ogsr_engine/xrGame/HudItem.h
+- M engine/ogsr_engine/xrGame/WeaponMagazinedWGrenade.cpp
+- M engine/ogsr_engine/xrGame/console_commands.cpp
+- M engine/ogsr_engine/xrGame/level_script.cpp
+- A engine/ogsr_engine/xrGame/nlc_gait.cpp
+- A engine/ogsr_engine/xrGame/nlc_gait.h
+- A engine/ogsr_engine/xrGame/nlc_locomotion.cpp
+- A engine/ogsr_engine/xrGame/nlc_locomotion.h
+- M engine/ogsr_engine/xrGame/player_hud.cpp
+- M engine/ogsr_engine/xrGame/player_hud.h
+- M engine/ogsr_engine/xrGame/step_manager.cpp
+- M engine/ogsr_engine/xrGame/step_manager.h
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj
+- M engine/ogsr_engine/xrGame/xrGame.vcxproj.filters
+- M engine/ogsr_engine/xrSound/Sound.h
+- M engine/ogsr_engine/xrSound/SoundRender_Core.cpp
+- M engine/ogsr_engine/xrSound/SoundRender_Emitter_StartStop.cpp
+- M engine/ogsr_engine/xr_3da/SkeletonMotions.cpp
+- M engine/ogsr_engine/xr_3da/SkeletonMotions.h
+
+<!-- nlc-changelog-commit: a27711fe52a5e731f58bcc328e16d3e87771a6d8 -->
+## 16.12.26 14:14 МСК - Improve OLR simulation and restore gulag jobs
+
+Commit: [a27711f](https://github.com/jordan1227/improved_to_he/commit/a27711fe52a5e731f58bcc328e16d3e87771a6d8)
+
+### Description
+
+Add population target drift, constrain cross-level monster migration, tune alpha timing and expedition targets, and spread costly population and stalker counts across frames. Add saved daily activity ledgers and health diagnostics. Restore named NPC stops and underground soldier jobs, with re-homing and fixes for stale gulag object references.
+
+## A-life: проверка здоровья - застрявшие NPC, мутанты на Кордоне, квестовые мутанты, экспедиции, рывки (скрипты и конфиги, 13-16.12.26)
+
+Проверка A-life на сохранении тестера (7 игровых дней, пресет по умолчанию). Нашлось несколько мест, где NPC и мутанты застревали навсегда не там, где должны, мутанты стягивались через всю Зону на самый пустой уровень, а квестовые мутанты могли уйти со своего места. Движок не менялся, новый exe не нужен. Старые сохранения подходят: при загрузке застрявшие NPC и мутанты один раз отпускаются и уходят к себе.
+
+1. **Мутанты больше не копятся на Кордоне.**
+   - Новые стаи OLR, появившиеся на Свалке или в Тёмной лощине, до перезагрузки не знали своего логова, и игра селила их в свободные логова на Кордоне. Там они оставались навсегда: за неделю на Кордоне было 34-48 мутантов при норме 17, а на соседних уровнях их не хватало. Теперь стая сразу знает своё логово. На загрузке старого сохранения такие мутанты отпускаются и возвращаются домой (на сохранении тестера - 24 мутанта).
+   - Мутант без логова раньше мог выбрать логово на любом уровне Зоны, без учёта расстояния: самый пустой уровень стягивал мутантов отовсюду (собаки с Радара шли на Кордон через четыре уровня). Теперь мутант переходит только на соседний уровень и только пока там меньше нормы. Подземелья и лаборатории своих мутантов наружу не отдают.
+2. **Уровни живут по-разному.** Норма мутантов на каждом уровне медленно плавает (от 0.85 до 1.25 от прежней, смена раз в 2 игровых дня, у каждого уровня своя). Уровни то пустеют, то наполняются, и мутанты перебираются туда, где стало просторнее, вместо того чтобы навсегда замереть на месте. Значения привязаны к прохождению: после перезагрузки те же.
+3. **Квестовые мутанты остаются на месте.** Мутанты Вронского (кровососы, бюреры, полтергейсты, химеры, снорки, псевдособаки) и другие мутанты, поставленные скриптом на своё место, больше не уходят ночью на охоту, не идут к трупам, не гибнут в оффлайн-стычках и не становятся альфами. Раньше ночная охота могла увести их от метки на карте.
+4. **Экспедиции идут на настоящие логова.** Группа опытных сталкеров раньше выбирала цель наугад и почти всегда шла на тушканов или слабых собак: все победы, без потерь. Теперь чаще выбираются кабаны, псевдособаки, снорки и кровососы, а мелочь (плоти, слабые собаки, тушканы) - изредка; на крыс не ходят. Сталкеры по-прежнему взвешивают шансы и часто остаются дома, а пошедшие могут вернуться без одного-двух человек.
+5. **Солдаты в подземельях Агропрома на месте.** Группа солдат в коллекторах (kat_soldier) снова стоит в подземельях и ждёт первого визита игрока. Раньше у них не было своего места, и они разбредались по Зоне: одного видели на Кордоне на второй день, где он погиб в "электре" в тоннеле. Ушедшие солдаты один раз возвращаются домой (не пока вы в подземельях).
+6. **Воробей, Диадор и Умник ходят по своим местам.** Им вернули их точки (Диадор - Бар и Военные склады, Умник - Болото днём и Бар вечером, Воробей - Тёмная долина, Кордон и Военные склады), раньше они могли осесть в чужом лагере навсегда.
+7. **Свобода не живёт у бандитов.** Свободовцы больше не заходят в лагеря бандитов как гости: один такой мог занять место бандита и остаться там навсегда (Прут у тепловоза, где после квеста Шустрого стоят бандиты). На загрузке такие свободовцы отпускаются и находят себе другой лагерь.
+8. **Альфы раньше.** Если альфа не появилась от убийств, Зона сама делает первую через 2-4 дня новой игры (было 5-8), дальше - раз в 3-6 дней. Альф может быть несколько одновременно (до 6, не больше одной на уровень). В старых сохранениях дата следующей альфы не меняется.
+9. **Меньше рывков.**
+   - Переходы сталкеров между лагерями раньше считались за один кадр (рывок 25-55 мс раз в 20 минут). Теперь это растянуто на несколько кадров по 3-5 мс.
+   - Подсчёт населения Зоны (рывок 25-54 мс примерно раз в 2 минуты) тоже растянут: около 3 мс за кадр на 12-14 кадров.
+10. **Редкий вылет в лагерях.** Лагерь мог держать ссылку на NPC, который успел уйти в оффлайн и вернуться, пока сам лагерь был далеко от игрока; при раздаче работ игра падала (c0000005, чаще при ускорении времени). Теперь лагерь каждый раз берёт NPC заново у движка.
+
+Где менять частоту появления мутантов: настройки `balance_*.ltx [respawn] idle_coef_*` не работают (скрипт их не читает). На пресете по умолчанию число мутантов на уровне задаёт `[population] pop_factor` в `gamedata\config\misc\olr_alife.ltx` (доля от вместимости логов, по главам), колебание нормы - `pop_drift_m` (`1,1` выключает), частоту - `respawn_monster_*` в `[preset_default]` того же файла. Цели экспедиций - `exp_target_weights` в `[offline_hunts]`.
+
+Для любопытных - одна команда в консоли показывает состояние A-life по всем уровням (строки `[olr_health]` в логе):
+
+```
+fl olr_census.health(true)
+fl olr_census.health()
+```
+
+Первая - только итог (OK / LOOK), вторая - итог и все отчёты подряд. Счётчики активности хранятся в сохранении по игровым дням, поэтому через сутки игры после загрузки уже видно, что делали сталкеры и мутанты. Уровни, где вы ещё не были, идут отдельной строкой "not seeded yet": мутанты там появляются с первым визитом, это не ошибка.
+
+### Game files changed
+
+- M gamedata/config/misc/gulag_escape.ltx
+- M gamedata/config/misc/olr_alife.ltx
+- M gamedata/scripts/gulag/gulag_agroprom_underground.script
+- M gamedata/scripts/gulag/gulag_bar.script
+- M gamedata/scripts/logic/smart_terrain.script
+- M gamedata/scripts/ogse/ogse_signals_addons_list.script
+- M gamedata/scripts/olr/olr_alpha.script
+- M gamedata/scripts/olr/olr_amk_offline.script
+- M gamedata/scripts/olr/olr_census.script
+- M gamedata/scripts/olr/olr_daytrips.script
+- M gamedata/scripts/olr/olr_faction_policy.script
+- M gamedata/scripts/olr/olr_gear.script
+- M gamedata/scripts/olr/olr_init.script
+- A gamedata/scripts/olr/olr_ledger.script
+- M gamedata/scripts/olr/olr_monster_squads.script
+- M gamedata/scripts/olr/olr_offline_hunts.script
+- M gamedata/scripts/olr/olr_offline_task.script
+- M gamedata/scripts/olr/olr_population.script
+- M gamedata/scripts/olr/olr_protected.script
+- M gamedata/scripts/olr/olr_reactive.script
+- M gamedata/scripts/olr/olr_regroup.script
+- M gamedata/scripts/olr/olr_rest.script
+- M gamedata/scripts/olr/olr_roadwatch.script
+- M gamedata/scripts/olr/olr_robbery.script
+- M gamedata/scripts/olr/olr_services.script
+- M gamedata/scripts/olr/olr_smart_index.script
+- M gamedata/scripts/olr/olr_trader_runs.script
+- M gamedata/scripts/se/se_stalker.script
+- A gamedata/scripts/sivol/sivol_gulag_restore.script
+- M gamedata/scripts/xr/xr_gulag.script
+
+<!-- nlc-changelog-commit: 319ba44d4c93f0fe91a5a34077355617ef8f00b1 -->
+## 14.12.26 01:19 МСК - Improve Wolf's Cordon mutant-cull quest
+
+Commit: [319ba44](https://github.com/jordan1227/improved_to_he/commit/319ba44d4c93f0fe91a5a34077355617ef8f00b1)
+
+### Description
+
+Extend the quest to 15 hours with progress and failure dialogue, localized task details, and lair-location hints. Also pause news encounter ticks until the player has a PDA and gate the Agroprom sighting behind its skirmish infoportion.
+
+### Game files changed
+
+- M gamedata/config/gameplay/character_desc_nlc30_spawn.xml
+- M gamedata/config/gameplay/dialogs.xml
+- M gamedata/config/gameplay/game_tasks.xml
+- M gamedata/config/gameplay/info_portions_nlc30.xml
+- M gamedata/config/gameplay/storyline_info_taskmanager.xml
+- M gamedata/config/misc/he_zone_encounters.ltx
+- M gamedata/config/text/eng/string_table_he_news_gen.xml
+- M gamedata/config/text/eng/string_table_tasks_standart.xml
+- M gamedata/config/text/rus/string_table_tasks_standart.xml
+- M gamedata/scripts/new_quests.script
+- M gamedata/scripts/news/news_data.script
+- M gamedata/scripts/news/news_encounters.script
+- M gamedata/scripts/news/news_main.script
+
+<!-- nlc-changelog-commit: d071310124f344340052ba60a246316fdbf3f333 -->
+## 11.12.26 10:20 МСК - манифест
+
+Commit: [d071310](https://github.com/jordan1227/improved_to_he/commit/d071310124f344340052ba60a246316fdbf3f333)
+
+### Description
+
+_(No additional description.)_
+
+### Game files changed
+
+- M gamedata/config/text/eng/ui_st_other.xml
+- M gamedata/config/text/rus/ui_st_other.xml
+
+### Other repository files changed
+
+- M CHANGELOG.md
+- M manifest.txt
 
 <!-- nlc-changelog-commit: b300bfef31b4a5a603f25d05363f73932e75b957 -->
 ## 11.12.26 10:18 МСК - Add in-game world placement tool
