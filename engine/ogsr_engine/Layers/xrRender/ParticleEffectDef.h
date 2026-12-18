@@ -91,6 +91,29 @@ public:
 
     bool m_copFormat{};
 
+    // NLC .52: emissive class for the particle lighting ( nlc_ptcl_class, docs/PARTICLE_LIGHTING_DESIGN.md A3 ), resolved
+    // at the first draw and again after ssfx_ptcl_reload ( generation 0 = not resolved yet )
+    std::atomic<float> m_nlc_emissive{1.f};
+    std::atomic<u32> m_nlc_class_gen{0};
+    float nlc_emissive();
+
+    // NLC .53: end-of-life fade ( PARTICLE_LIGHTING_DESIGN.md 13 ). Kill age from the action list ( CParticleEffect::Compile,
+    // -2 = not read yet, -1 = no PAKillOld ); window and mode resolved once per config generation
+    enum : int
+    {
+        nlcFadeNone = -1,
+        nlcFadeAlpha = 0, // blend: alpha
+        nlcFadeColor = 1, // add: rgb ( the blend ignores alpha )
+        nlcFadeBoth = 2, // rgb and alpha ( unused: alpha_add shows rgb x alpha, rgb alone fades it linearly )
+    };
+    std::atomic<float> m_nlc_kill_age{-2.f};
+    std::atomic<float> m_nlc_fade_window{0.f};
+    std::atomic<int> m_nlc_fade_mode{nlcFadeNone};
+    std::atomic<u32> m_nlc_fade_gen{0};
+    void nlc_set_kill_age(float age) { m_nlc_kill_age.store(age, std::memory_order_relaxed); }
+    // nlcFadeNone or the mode; window ( seconds before the kill age ) and kill age through the arguments
+    int nlc_end_fade(float& window, float& kill_age);
+
     DEFINE_VECTOR(EParticleAction*, EPAVec, EPAVecIt);
     EPAVec m_EActionList;
 

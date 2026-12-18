@@ -714,7 +714,7 @@ bool CAI_Bloodsucker::nlc_cloak_keeps_gait()
 bool CAI_Bloodsucker::nlc_tac_night()
 {
     float bright = 1.f;
-    nlc_stealth::sky_light(this, nullptr, &bright);
+    nlc_stealth::sky_light(this, nullptr, &bright, false); // raw hemi: tac_night_brightness is tuned on it
     return bright < m_nlc_b.tac_night_brightness;
 }
 

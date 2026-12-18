@@ -4,6 +4,7 @@
 #include "ParticleEffectDef.h"
 #include "ParticleEffect.h"
 #include "ParticleEffectActions.h"
+#include "../../xr_3da/environment.h" // NLC .52: nlc_ptcl_class
 
 //---------------------------------------------------------------------------
 using namespace PAPI;
@@ -43,6 +44,55 @@ CPEDef::~CPEDef()
 u32 CPEDef::GetUStep() const { return m_uStep * ps_particle_update_coeff; }
 
 float CPEDef::GetFStep() { return m_fStep * ps_particle_update_coeff; }
+
+// NLC .52: emissive share of this effect for the particle lighting, resolved once per config generation ( any render
+// thread; nlc_ptcl_class locks its lists, a race only resolves twice )
+float CPEDef::nlc_emissive()
+{
+    const u32 gen = nlc_ptcl_cfg_gen();
+    if (m_nlc_class_gen.load(std::memory_order_acquire) != gen)
+    {
+        m_nlc_emissive.store(nlc_ptcl_class(m_Name.c_str(), m_ShaderName.c_str(), m_TextureName.c_str()), std::memory_order_relaxed);
+        m_nlc_class_gen.store(gen, std::memory_order_release);
+    }
+    return m_nlc_emissive.load(std::memory_order_relaxed);
+}
+
+// NLC .53: end-of-life fade of this effect's particles ( any render thread, same caching as nlc_emissive )
+int CPEDef::nlc_end_fade(float& window, float& kill_age)
+{
+    kill_age = m_nlc_kill_age.load(std::memory_order_relaxed);
+    if (kill_age <= 0.f)
+        return nlcFadeNone; // not compiled yet or no PAKillOld: B2 fades these when their object is let go
+
+    const u32 gen = nlc_ptcl_cfg_gen();
+    if (m_nlc_fade_gen.load(std::memory_order_acquire) != gen)
+    {
+        const SNlcPtclCfg& cfg = nlc_ptcl_cfg();
+        int mode = nlcFadeNone;
+        float w = 0.f;
+        if (kill_age >= cfg.end_fade_min_age && nlc_ptcl_fade_end(m_Name.c_str()))
+        {
+            xr_string sh = m_ShaderName.c_str() ? m_ShaderName.c_str() : "";
+            for (char& ch : sh)
+                ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+            if (sh.find("mul") != xr_string::npos)
+                mode = nlcFadeNone; // a fade there is a lerp to neutral, not a scale
+            else if (sh.find("add") != xr_string::npos)
+                mode = nlcFadeColor; // add / xadd ignore alpha; alpha_add shows rgb x alpha, so scaling rgb alone fades linearly
+            else
+                mode = nlcFadeAlpha;
+            w = std::min(cfg.end_fade_frac * kill_age, float(cfg.end_fade_ms) * 0.001f);
+            if (w <= 0.f)
+                mode = nlcFadeNone;
+        }
+        m_nlc_fade_window.store(w, std::memory_order_relaxed);
+        m_nlc_fade_mode.store(mode, std::memory_order_relaxed);
+        m_nlc_fade_gen.store(gen, std::memory_order_release);
+    }
+    window = m_nlc_fade_window.load(std::memory_order_relaxed);
+    return m_nlc_fade_mode.load(std::memory_order_relaxed);
+}
 
 
 void CPEDef::CreateShader()

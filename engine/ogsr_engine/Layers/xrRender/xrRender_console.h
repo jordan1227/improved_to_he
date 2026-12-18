@@ -142,6 +142,10 @@ extern float ps_r3_rain_wind_slant, ps_r3_rain_map_radius; // NLC .211 / .212
 extern int ps_r3_rain_map_trees; // NLC .215
 extern int ps_ssfx_haze_max, ps_ssfx_haze_samples, ps_ssfx_haze_split, ps_ssfx_haze_order, ps_ssfx_haze_debug;
 extern Fvector4 ps_ssfx_haze_light;
+// NLC .52: particle lighting ( docs/PARTICLE_LIGHTING_DESIGN.md ): env saved, the rest session overrides ( < 0 = config )
+extern float ps_ssfx_ptcl_env, ps_ssfx_ptcl_floor, ps_ssfx_ptcl_curve, ps_ssfx_ptcl_torch;
+extern int ps_ssfx_ptcl_fog_fix, ps_ssfx_ptcl_debug;
+void nlc_ptcl_env_values(Fvector4& env, Fvector4& env2, Fvector4& env3); // Blender_Recorder_StandartBinding.cpp
 extern u32 ps_ssfx_haze_stat_drawn;
 extern float ps_ssfx_haze_stat_cover;
 extern Fmatrix ps_ssfx_fog_map_xform;

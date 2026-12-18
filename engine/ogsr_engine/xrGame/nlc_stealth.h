@@ -57,8 +57,11 @@ void on_combat_reg(const CAI_Stalker* stalker, bool on);
 void on_enemy_from_memory(const CAI_Stalker* stalker, const CEntityAlive* enemy, LPCSTR source);
 
 // AI sky light for an object: env hemisphere brightness x sky visibility (0..1 each);
-// the engine's own luminosity scales sky visibility by the render constant 0.08
-float sky_light(const CGameObject* object, float* visibility = nullptr, float* brightness = nullptr);
+// the engine's own luminosity scales sky visibility by the render constant 0.08.
+// cube_weighted: hemi x sky_cube_k() ( docs/STEALTH_DESIGN.md 22 ); false = raw hemi
+float sky_light(const CGameObject* object, float* visibility = nullptr, float* brightness = nullptr, bool cube_weighted = true);
+// weather ambient cube factor for the sky term, 1 when off ( sky_cube_ref 0 ) or the cube is not measured
+float sky_cube_k();
 
 // additive light for the actor as seen by an observer: sky (stalkers), observer torch cone (stalkers),
 // muzzle flash after an unsuppressed shot (all observers), near-range contrast (stalkers);

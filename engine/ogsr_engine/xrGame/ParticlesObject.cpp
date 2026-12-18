@@ -8,6 +8,7 @@
 #include "../Include/xrRender/ParticleCustom.h"
 #include "..\xr_3da\render.h"
 #include "..\xr_3da\IGame_Persistent.h"
+#include "..\xr_3da\Environment.h" // NLC .52: nlc_ptcl_*
 
 CParticlesObject::CParticlesObject(LPCSTR p_name, BOOL bAutoRemove, bool destroy_on_game_load) : inherited(destroy_on_game_load)
 {
@@ -58,6 +59,8 @@ void CParticlesObject::Init(LPCSTR p_name, IRender_Sector::sector_id_t sector_id
 //----------------------------------------------------
 CParticlesObject::~CParticlesObject()
 {
+    if (m_nlc_released)
+        nlc_ptcl_released_add(-1); // NLC .52
     //	we do not need this since CPS_Instance does it
     //	shedule_unregister(true);
 }
@@ -138,9 +141,62 @@ void CParticlesObject::Stop(BOOL bDefferedStop)
     V->Stop(bDefferedStop);
 }
 
+void CParticlesObject::SoftRelease(CParticlesObject*& p, u32 max_ms)
+{
+    if (!p)
+        return;
+    CParticlesObject* o = p;
+    p = nullptr;
+    if (o->m_bDead)
+        return;
+
+    const SNlcPtclCfg& cfg = nlc_ptcl_cfg();
+    const bool too_far = o->Position().distance_to_sqr(Device.vCameraPosition) > _sqr(cfg.release_dist); // "far" is a Windows macro
+    if (!max_ms || too_far || !o->IsPlaying() || nlc_ptcl_released_add(0) >= int(cfg.release_max))
+    {
+        o->PSI_destroy();
+        return;
+    }
+
+    o->Stop(TRUE); // sources silent, the particles live out their age
+    o->m_bAutoRemove = FALSE; // the fade timer decides
+    o->m_nlc_fade_left = max_ms;
+    if (!o->m_nlc_released)
+    {
+        o->m_nlc_released = true;
+        nlc_ptcl_released_add(1);
+    }
+}
+
 void CParticlesObject::shedule_Update(u32 _dt)
 {
+    // NLC .52 ( B1 ): an auto-removed effect of [particle_fade_grace] keeps its last particles past its time limit ( the
+    // effect / group already stopped its sources there; CPS_Instance would destroy it in this tick ), until they are gone
+    // or grace_ms passed
+    if (m_bAutoRemove && !m_bDead && !m_nlc_grace_checked && m_iLifeTime <= int(_dt))
+    {
+        m_nlc_grace_checked = true;
+        if (const u32 ms = nlc_ptcl_grace_ms(Name().c_str()); ms && IsPlaying())
+        {
+            Stop(TRUE);
+            m_bAutoRemove = FALSE;
+            m_nlc_fade_left = ms;
+        }
+    }
+
     inherited::shedule_Update(_dt);
+
+    // NLC .52 ( B1 / B2 ): fading out, destroyed once empty or when the time is up
+    if (const u32 left = m_nlc_fade_left; left && !m_bDead)
+    {
+        if (!IsPlaying() || left <= _dt)
+        {
+            m_nlc_fade_left = 0;
+            PSI_destroy();
+            return;
+        }
+        m_nlc_fade_left = left - _dt;
+    }
 
     if (market < Device.dwFrame - (30 + Random.randI(60))) // если не рендерили на прошлом кадре - ГГ не видит
     {

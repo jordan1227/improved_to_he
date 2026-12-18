@@ -221,6 +221,13 @@ float ps_ssfx_fog_interior_dim{0.4f}; // .205: 0.2 -> 0.4
 float ps_ssfx_fog_hemi_lo{0.10f}, ps_ssfx_fog_hemi_hi{0.35f};
 int ps_ssfx_fog_gate_mode{2}; // 0 off, 1 camera rays + surface hemi, 2 view ray through the rain depth map
 // NLC: anomaly haze ( docs/ANOMALY_HAZE_DESIGN.md ); ssfx_haze / ssfx_haze_particles live in xr_3da ( Environment.h )
+// NLC .52: particle lighting ( docs/PARTICLE_LIGHTING_DESIGN.md A5 )
+float ps_ssfx_ptcl_env{1.f}; // saved: strength x the config's, 0 = particles as authored
+float ps_ssfx_ptcl_floor{-1.f}; // session: night floor, < 0 = config
+float ps_ssfx_ptcl_curve{-1.f}; // session: exponent on the weather light, <= 0 = config
+float ps_ssfx_ptcl_torch{-1.f}; // session: torch on lit particles, < 0 = config
+int ps_ssfx_ptcl_fog_fix{-1}; // session: fog for ADD / MUL, -1 = config
+int ps_ssfx_ptcl_debug{}; // session: 1 class colours, 2 light factor
 float ps_ssfx_haze_density{1.f}; // global density multiplier
 float ps_r3_rain_wind_slant{1.f}; // NLC .212: the rain's lean for the cover tests ( 0 = straight down, 1 = as the drops, capped 30 deg ): .217 mode 0 the upwind test, mode 1 the map
 int ps_r3_rain_map_trees{}; // NLC .215: tree trunks in the rain depth map ( 0 = left out: no rain shadow of trees )
@@ -1013,6 +1020,31 @@ public:
     void Execute(LPCSTR) override { nlc_haze_reload(); }
 };
 
+// NLC .52: particle lighting ( docs/PARTICLE_LIGHTING_DESIGN.md A5 )
+class CCC_SsfxPtclReload final : public IConsole_Command
+{
+public:
+    CCC_SsfxPtclReload(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; }
+    void Execute(LPCSTR) override { nlc_ptcl_reload(); }
+};
+
+class CCC_SsfxPtclInfo final : public IConsole_Command
+{
+public:
+    CCC_SsfxPtclInfo(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; }
+    void Execute(LPCSTR) override
+    {
+        nlc_ptcl_dump();
+        Fvector4 e, e2, e3;
+        nlc_ptcl_env_values(e, e2, e3);
+        const float raw = std::clamp(e.x + e.y * e2.y, 0.f, 1.f);
+        Msg("~ [ptcl] now: ambient ratio %.3f, sun ratio %.3f, camera sky %.2f -> light %.3f in the open at the camera ( ^%.2f, floor %.3f ), strength %.2f; "
+            "rain map %s, fog fix %d, debug %d, underground %d",
+            e.x, e.y, e2.y, std::max(std::pow(raw, e3.x), e.z), e3.x, e.z, e.w, e2.x > 0.5f ? "valid ( per-particle sky test )" : "not drawn ( camera openness )",
+            e2.z > 0.5f ? 1 : 0, int(e2.w), ps_ssfx_is_underground);
+    }
+};
+
 void xrRender_initconsole()
 {
     if (!FS.path_exist(fsgame::game_weathers))
@@ -1471,6 +1503,16 @@ void xrRender_initconsole()
     CMD4(CCC_Vector4, "ssfx_haze_light", &ps_ssfx_haze_light, (Fvector4{0, 0, 0, 0}), (Fvector4{4, 4, 4, 4}));
     CMD1(CCC_SsfxHazeReload, "ssfx_haze_reload");
     CMD1(CCC_SsfxHazeInfo, "ssfx_haze_info");
+
+    // NLC .52: particle lighting ( docs/PARTICLE_LIGHTING_DESIGN.md A5 ), all live; tuning in particle_light.ltx
+    CMD4(CCC_Float, "ssfx_ptcl_env", &ps_ssfx_ptcl_env, 0.f, 1.f);
+    CMD4(CCC_SsfxSessionFloat, "ssfx_ptcl_floor", &ps_ssfx_ptcl_floor, -1.f, 1.f);
+    CMD4(CCC_SsfxSessionFloat, "ssfx_ptcl_curve", &ps_ssfx_ptcl_curve, -1.f, 8.f);
+    CMD4(CCC_SsfxSessionFloat, "ssfx_ptcl_torch", &ps_ssfx_ptcl_torch, -1.f, 4.f);
+    CMD4(CCC_SsfxSessionInt, "ssfx_ptcl_fog_fix", &ps_ssfx_ptcl_fog_fix, -1, 1);
+    CMD4(CCC_SsfxSessionInt, "ssfx_ptcl_debug", &ps_ssfx_ptcl_debug, 0, 2);
+    CMD1(CCC_SsfxPtclReload, "ssfx_ptcl_reload");
+    CMD1(CCC_SsfxPtclInfo, "ssfx_ptcl_info");
 
     CMD4(CCC_Integer, "ssfx_bloom_use_presets", &ps_ssfx_bloom_use_presets, 0, 1);
     CMD4(CCC_Vector4, "ssfx_bloom_1", &ps_ssfx_bloom_1, (Fvector4{1, 1, 0, 0}), (Fvector4{10, 100, 100, 10}));

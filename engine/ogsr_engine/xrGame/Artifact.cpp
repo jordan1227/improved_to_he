@@ -169,7 +169,7 @@ void CArtefact::OnH_A_Chield()
 
     StopLights();
 
-    SwitchAfParticles(false);
+    SwitchAfParticles(false, true); // NLC .52: picked up, the particles fade where it lay
 
     if (m_detectorObj)
     {
@@ -463,7 +463,7 @@ void CArtefact::SwitchVisibility(bool b)
         m_detectorObj->SetVisible(b);
 }
 
-void CArtefact::SwitchAfParticles(bool bOn)
+void CArtefact::SwitchAfParticles(bool bOn, bool soft_stop)
 {
     if (m_sParticlesName.size() == 0)
         return;
@@ -476,7 +476,9 @@ void CArtefact::SwitchAfParticles(bool bOn)
     }
     else
     {
-        CParticlesPlayer::StopParticles(m_sParticlesName, BI_NONE, true);
+        // NLC .52: picked up: fades out ( CParticlesObject::SoftRelease, PARTICLE_LIGHTING_DESIGN.md B2.4 ); hidden by the
+        // detector support: cut, so fading particles do not give the invisible artefact away
+        CParticlesPlayer::StopParticles(m_sParticlesName, BI_NONE, !soft_stop);
     }
 }
 

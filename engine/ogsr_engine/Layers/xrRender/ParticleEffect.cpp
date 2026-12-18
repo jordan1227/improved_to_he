@@ -205,6 +205,7 @@ BOOL CParticleEffect::Compile(CPEDef* def)
         IReader F(m_Def->m_Actions.pointer(), m_Def->m_Actions.size());
 
         ParticleManager()->LoadActions(m_HandleActionList, F, m_Def->m_copFormat);
+        m_Def->nlc_set_kill_age(ParticleManager()->GetKillAge(m_HandleActionList)); // NLC .53: end-of-life fade
         ParticleManager()->SetMaxParticles(m_HandleEffect, m_Def->m_MaxParticles);
         ParticleManager()->SetCallback(m_HandleEffect, OnEffectParticleBirth, OnEffectParticleDead, this, 0);
 
@@ -428,9 +429,29 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
     // But it must be 0xFFFFFFFF or otherwise some particles won't play
     float angle = float(0xFFFFFFFF); // XXX: check if we can replace with flt_max
 
+    // NLC .53: end-of-life fade of listed effects ( CPEDef::nlc_end_fade, PARTICLE_LIGHTING_DESIGN.md 13 ): the last
+    // part of each particle's life before its PAKillOld age, render only ( the simulation is unchanged )
+    float fade_window{}, fade_kill{};
+    const int fade_mode = pPE.m_Def->nlc_end_fade(fade_window, fade_kill);
+
     for (u32 i = p_from; i < p_to; i++)
     {
         Particle& m = particles[i];
+
+        float fade_rgb = 1.f, fade_a = 1.f;
+        if (fade_mode != CPEDef::nlcFadeNone)
+        {
+            const float left = fade_kill - m.age;
+            if (left < fade_window)
+            {
+                const float f = std::clamp(left / fade_window, 0.f, 1.f);
+                if (fade_mode != CPEDef::nlcFadeAlpha)
+                    fade_rgb = f;
+                if (fade_mode != CPEDef::nlcFadeColor)
+                    fade_a = f;
+            }
+        }
+        const u32 clr = color_rgba_f(m.colorR * fade_rgb, m.colorG * fade_rgb, m.colorB * fade_rgb, m.colorA * fade_a);
 
         Fvector2 lt, rb;
         lt.set(0.f, 0.f);
@@ -478,11 +499,11 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
                     Fvector p;
                     pPE.m_XFORM.transform_tiny(p, m.pos);
                     M.mulA_43(pPE.m_XFORM);
-                    FillSprite(pv, M.k, M.i, p, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, M.k, M.i, p, lt, rb, r_x, r_y, clr, sina, cosa);
                 }
                 else
                 {
-                    FillSprite(pv, M.k, M.i, m.pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, M.k, M.i, m.pos, lt, rb, r_x, r_y, clr, sina, cosa);
                 }
             }
             else if ((speed >= EPS_S) && pPE.m_Def->m_Flags.is(CPEDef::dfFaceAlign))
@@ -503,11 +524,11 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
                     Fvector p;
                     pPE.m_XFORM.transform_tiny(p, m.pos);
                     M.mulA_43(pPE.m_XFORM);
-                    FillSprite(pv, M.j, M.i, p, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, M.j, M.i, p, lt, rb, r_x, r_y, clr, sina, cosa);
                 }
                 else
                 {
-                    FillSprite(pv, M.j, M.i, m.pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, M.j, M.i, m.pos, lt, rb, r_x, r_y, clr, sina, cosa);
                 }
             }
             else
@@ -523,11 +544,11 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
                     Fvector p, d;
                     pPE.m_XFORM.transform_tiny(p, m.pos);
                     pPE.m_XFORM.transform_dir(d, dir);
-                    FillSprite(pv, p, d, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, p, d, lt, rb, r_x, r_y, clr, sina, cosa);
                 }
                 else
                 {
-                    FillSprite(pv, m.pos, dir, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, m.pos, dir, lt, rb, r_x, r_y, clr, sina, cosa);
                 }
             }
         }
@@ -537,11 +558,11 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
             {
                 Fvector p;
                 pPE.m_XFORM.transform_tiny(p, m.pos);
-                FillSprite(pv, Device.vCameraTop, Device.vCameraRight, p, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                FillSprite(pv, Device.vCameraTop, Device.vCameraRight, p, lt, rb, r_x, r_y, clr, sina, cosa);
             }
             else
             {
-                FillSprite(pv, Device.vCameraTop, Device.vCameraRight, m.pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                FillSprite(pv, Device.vCameraTop, Device.vCameraRight, m.pos, lt, rb, r_x, r_y, clr, sina, cosa);
             }
         }
     }
@@ -582,6 +603,12 @@ void CParticleEffect::Render(CBackend& cmd_list, float, bool)
 
                 cmd_list.set_xform_world(Fidentity);
                 cmd_list.set_Geometry(geom);
+
+                // NLC .52: emissive class of this effect for the lit particle shaders ( nlc_particle_ps.h ); other shaders
+                // drawing a particle effect do not declare it
+                static const shared_str s_nlc_ptcl_class{"nlc_ptcl_class"};
+                if (const ref_constant C = cmd_list.get_c(s_nlc_ptcl_class))
+                    cmd_list.set_c(C._get(), m_Def->nlc_emissive(), 0.f, 0.f, 0.f);
 
                 cmd_list.set_CullMode(m_Def->m_Flags.is(CPEDef::dfCulling) ? (m_Def->m_Flags.is(CPEDef::dfCullCCW) ? CULL_CCW : CULL_CW) : CULL_NONE);
                 cmd_list.Render(D3DPT_TRIANGLELIST, dwOffset, 0, dwCount, 0, dwCount / 2);

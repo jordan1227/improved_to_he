@@ -307,3 +307,20 @@ u32 CParticleManager::LoadActions(int alist_id, IReader& R, bool copFormat)
     }
     return pa->size();
 }
+
+float CParticleManager::GetKillAge(int alist_id)
+{
+    ParticleActions* pa = GetActionListPtr(alist_id);
+    VERIFY(pa);
+
+    std::shared_lock m{pa->m_bLocked};
+
+    for (auto it = pa->begin(); it != pa->end(); ++it)
+        if ((*it)->type == PAKillOldID)
+        {
+            const PAKillOld* k = static_cast<const PAKillOld*>(*it);
+            if (!k->kill_less_than)
+                return k->age_limit;
+        }
+    return -1.f;
+}

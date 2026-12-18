@@ -49,5 +49,6 @@ public:
     // action
     virtual ParticleAction* CreateAction(PActionEnum action_id);
     virtual u32 LoadActions(int alist_id, IReader& R, bool copFormat);
+    virtual float GetKillAge(int alist_id);
 };
 }; // namespace PAPI

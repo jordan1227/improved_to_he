@@ -81,6 +81,11 @@ float p_log_interval_ms = 0.f;
 float p_log_cap_per_min = 300.f;
 float p_sky_scale = 0.08f; // ps_r2_dhemi_sky_scale, the renderer's hemi scale (render module, not linked here)
 float p_sky_pow = 1.f; // brightness exponent: > 1 weights bright (day) skies more than dim (night) ones
+// docs/STEALTH_DESIGN.md 22: hemi x clamp(weather ambient cube / ref, min, max), as the screen lights sky-lit ground;
+// ref 0 = off ( hemi alone )
+float p_sky_cube_ref = 0.f;
+float p_sky_cube_min = 0.f;
+float p_sky_cube_max = 2.5f;
 float p_crouch_k = 1.f; // actor crouched (mcCrouch without mcAccel)
 float p_creep_k = 1.f; // actor in low crouch (mcCrouch with mcAccel)
 float p_torch_k = 0.f; // observer flashlight: light added at the centre of its cone, at zero distance
@@ -164,6 +169,9 @@ ParamDef s_params[] = {
     {"force_profile", &g_force_profile, -1.f, 1.f, -1.f},
     {"sky_k", &g_sky_k, 0.f, 20.f, 0.f},
     {"sky_pow", &p_sky_pow, 0.25f, 4.f, 1.f},
+    {"sky_cube_ref", &p_sky_cube_ref, 0.f, 1.f, 0.f},
+    {"sky_cube_min", &p_sky_cube_min, 0.f, 1.f, 0.f},
+    {"sky_cube_max", &p_sky_cube_max, 1.f, 10.f, 2.5f},
     {"vel_physics", &g_vel_physics, 0.f, 1.f, 0.f},
     {"crouch_k", &p_crouch_k, 0.05f, 2.f, 1.f},
     {"creep_k", &p_creep_k, 0.05f, 2.f, 1.f},
@@ -437,7 +445,7 @@ float npc_env_light()
     if (!env)
         return light = 1.f;
     const float ambient = _max(env->ambient.x, _max(env->ambient.y, env->ambient.z));
-    const float hemi = _max(env->hemi_color.x, _max(env->hemi_color.y, env->hemi_color.z));
+    const float hemi = _max(env->hemi_color.x, _max(env->hemi_color.y, env->hemi_color.z)) * sky_cube_k();
     // NLC .239: a sun-break sun reaches only the gaps ( 1 - nlc_sun_breaks of the ground, docs/RAIN_CLOUDS_DESIGN.md 5.7 )
     const float sun = _max(env->sun_color.x, _max(env->sun_color.y, env->sun_color.z)) * (1.f - env->nlc_sun_breaks);
     light = ambient + g_sky_k * p_npc_sky_vis * (p_sky_pow == 1.f ? hemi : pow(hemi, p_sky_pow)) + p_npc_sun_k * sun;
@@ -1890,7 +1898,33 @@ float actor_lamp_light()
     return lamp;
 }
 
-float sky_light(const CGameObject* object, float* visibility, float* brightness)
+float sky_cube_k()
+{
+    static u32 frame = u32(-1);
+    static float k = 1.f;
+    if (frame == Device.dwFrame)
+        return k;
+    frame = Device.dwFrame;
+    k = 1.f;
+    const CEnvDescriptorMixer* env = GamePersistent().Environment().CurrentEnv;
+    if (!env || p_sky_cube_ref <= 0.f)
+        return k;
+    if (env->nlc_sky_ambient < 0.f)
+    {
+        // not measured ( descriptor textures not prepared yet, or the cube could not be read: see the [env] log )
+        static u32 warned = 0;
+        if (Device.dwTimeGlobal >= warned)
+        {
+            warned = Device.dwTimeGlobal + 60000;
+            Msg("~ [stealth] sky cube not measured for weather [%s]: sky term unweighted", GamePersistent().Environment().GetWeather().c_str());
+        }
+        return k;
+    }
+    k = std::clamp(env->nlc_sky_ambient / p_sky_cube_ref, p_sky_cube_min, _max(p_sky_cube_min, p_sky_cube_max));
+    return k;
+}
+
+float sky_light(const CGameObject* object, float* visibility, float* brightness, bool cube_weighted)
 {
     float vis = 0.f, bright = 0.f;
     if (object)
@@ -1899,7 +1933,7 @@ float sky_light(const CGameObject* object, float* visibility, float* brightness)
         clamp(vis, 0.f, 1.f);
     }
     if (const CEnvDescriptorMixer* env = GamePersistent().Environment().CurrentEnv)
-        bright = _max(env->hemi_color.x, _max(env->hemi_color.y, env->hemi_color.z));
+        bright = _max(env->hemi_color.x, _max(env->hemi_color.y, env->hemi_color.z)) * (cube_weighted ? sky_cube_k() : 1.f);
     if (visibility)
         *visibility = vis;
     if (brightness)
@@ -1978,17 +2012,17 @@ void on_vision(const CCustomMonster* observer, const CVisionParameters& params, 
             }
 
             float sky_vis = 0.f, sky_bright = 0.f;
-            sky_light(a, &sky_vis, &sky_bright);
+            sky_light(a, &sky_vis, &sky_bright, false); // raw hemi in the log; cube= is the factor applied to it
             const LightParts parts = actor_light_parts(observer, !!smart_cast<const CAI_Stalker*>(observer), lum_raw);
             float rank_k = 1.f, stance_k = 1.f, out_k = 1.f, rain_k = 1.f;
             actor_rate_factor(observer, &rank_k, &stance_k, &out_k, &rain_k);
             const CVisualMemoryManager& ov = observer->memory().visual();
 
             string128 n;
-            Msg("~ [stealth] vis t=%u obs=%s rank=%d prof=%s st=%s d=%.1f D=%.1f L=%.4f sky=%.2f hemi=%.3f +sky=%.3f +otorch=%.3f +flash=%.3f +near=%.3f +lamp=%.3f Lp=%.3f torch=%d v=%.2f vp=%.2f "
+            Msg("~ [stealth] vis t=%u obs=%s rank=%d prof=%s st=%s d=%.1f D=%.1f L=%.4f sky=%.2f hemi=%.3f cube=%.2f +sky=%.3f +otorch=%.3f +flash=%.3f +near=%.3f +lamp=%.3f Lp=%.3f torch=%d v=%.2f vp=%.2f "
                 "rk=%.2f stk=%.2f out=%.2f rain=%.2f nvd=%d ek=%.2f ray=%.2f tr=%.2f fog=%.2f inc=%.3f sum=%.1f/%.0f%s",
                 now, obj_name(observer, n), obj_rank(observer), s.danger_profile ? "danger" : "free", actor_state(), s.object_distance, s.view_distance, lum_raw,
-                sky_vis, sky_bright, parts.sky, parts.torch, parts.flash, parts.near_light, parts.lamp, s.luminocity_used, torch ? 1 : 0, s.velocity, actor_speed(), rank_k, stance_k, out_k, rain_k,
+                sky_vis, sky_bright, sky_cube_k(), parts.sky, parts.torch, parts.flash, parts.near_light, parts.lamp, s.luminocity_used, torch ? 1 : 0, s.velocity, actor_speed(), rank_k, stance_k, out_k, rain_k,
                 ov.m_nlc_nvd ? 1 : 0, ov.m_nlc_rate_k, s.ray,
                 s.trans, fog_factor, s.increment, s.sum_after, s.threshold,
                 s.out_of_range ? " out_of_range=1" : (s.always_visible ? " always_visible=1" : ""));
@@ -2410,8 +2444,8 @@ int lua_actor_surface(lua_State* L)
 }
 
 // light at the actor: ROS luminocity (ambient, sky, sun, baked level lights as the renderer samples them), sky
-// term (visibility x sky brightness), sky visibility 0..1, hanging lamps (actor_lamp_light, not in the ROS);
-// the NVD auto-brightness reads it (nvd_params.script)
+// term (visibility x raw sky brightness), sky visibility 0..1, hanging lamps (actor_lamp_light, not in the ROS),
+// sky cube factor ( multiply the sky term by it, docs/STEALTH_DESIGN.md 22 ); the NVD auto-brightness reads it (nvd_params.script)
 int lua_actor_light(lua_State* L)
 {
     CActor* a = Actor();
@@ -2421,15 +2455,16 @@ int lua_actor_light(lua_State* L)
         return 1;
     }
     float vis = 0.f;
-    const float sky = sky_light(a, &vis, nullptr);
+    const float sky = sky_light(a, &vis, nullptr, false); // raw: scripts apply the appended cube factor themselves
     lua_pushnumber(L, a->ROS()->get_luminocity());
     lua_pushnumber(L, sky);
     lua_pushnumber(L, vis);
     lua_pushnumber(L, actor_lamp_light());
-    return 4;
+    lua_pushnumber(L, sky_cube_k()); // docs/STEALTH_DESIGN.md 22
+    return 5;
 }
 
-// environment light: total (ambient + sky + sun, max components), ambient, sky (hemi), sun
+// environment light: total (ambient + sky + sun, max components), ambient, sky (hemi), sun, sky cube factor
 int lua_env_light(lua_State* L)
 {
     const CEnvDescriptorMixer* env = GamePersistent().Environment().CurrentEnv;
@@ -2446,7 +2481,8 @@ int lua_env_light(lua_State* L)
     lua_pushnumber(L, ambient);
     lua_pushnumber(L, hemi);
     lua_pushnumber(L, sun);
-    return 4;
+    lua_pushnumber(L, sky_cube_k()); // docs/STEALTH_DESIGN.md 22: raw values above, the cube factor appended
+    return 5;
 }
 
 // returns after_ms (-1 = never), distance, danger profile, level time of the acquisition

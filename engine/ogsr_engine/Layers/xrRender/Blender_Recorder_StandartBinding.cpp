@@ -995,6 +995,115 @@ static class ssfx_torch final : public R_constant_setup
     }
 } ssfx_torch;
 
+// NLC .52: particle lighting ( nlc_particle_ps.h, docs/PARTICLE_LIGHTING_DESIGN.md A2 - A5 ). Config from
+// particle_light.ltx ( nlc_ptcl_cfg ), session overrides from the ssfx_ptcl_* console variables ( < 0 = config ).
+// env: x ambient + hemi luminance / ref_ambient, y sun luminance / ref_sun ( 0 underground ), z floor, w strength
+// ( 0 = off, also under ssfx_compare ); env2: x rain map valid, y camera sky openness, z fog fix, w debug view;
+// env3: x curve
+void nlc_ptcl_env_values(Fvector4& env, Fvector4& env2, Fvector4& env3)
+{
+    const SNlcPtclCfg& cfg = nlc_ptcl_cfg();
+    const auto* E = g_pGamePersistent->Environment().CurrentEnv;
+    if (!E)
+    {
+        env.set(1.f, 1.f, 1.f, 0.f);
+        env2.set(0.f, 1.f, 0.f, 0.f);
+        env3.set(1.f, 0.f, 0.f, 0.f);
+        return;
+    }
+    const auto lum = [](const Fvector& c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; };
+    const Fvector amb{E->hemi_color.x + E->ambient.x, E->hemi_color.y + E->ambient.y, E->hemi_color.z + E->ambient.z};
+    const float floor_k = ps_ssfx_ptcl_floor >= 0.f ? ps_ssfx_ptcl_floor : cfg.floor;
+    const float strength = ps_ssfx_compare ? 0.f : cfg.strength * ps_ssfx_ptcl_env;
+    env.set(lum(amb) / cfg.ref_ambient, ps_ssfx_is_underground ? 0.f : lum(E->sun_color) / cfg.ref_sun, floor_k, strength);
+    // the fog fix follows the strength: ssfx_ptcl_env 0 ( menu ) = particles exactly as before
+    const bool fog_fix = (ps_ssfx_ptcl_fog_fix >= 0 ? ps_ssfx_ptcl_fog_fix > 0 : cfg.fog_fix) && strength > 0.f;
+    env2.set(ps_ssfx_fog_map_params.w > 0.5f ? 1.f : 0.f, ps_ssfx_is_underground ? 0.f : g_pGamePersistent->Environment().fog_sky_open, fog_fix ? 1.f : 0.f,
+             float(ps_ssfx_ptcl_debug));
+    env3.set(ps_ssfx_ptcl_curve > 0.f ? ps_ssfx_ptcl_curve : cfg.curve, 0.f, 0.f, 0.f);
+}
+
+// per-draw emissive class: CParticleEffect::Render overrides it after this binder ran; any other draw with a lit particle
+// shader gets 1 ( emissive = the authored look ) instead of the previous effect's value
+static class nlc_ptcl_class_default final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, 1.f, 0.f, 0.f, 0.f); }
+} nlc_ptcl_class_default;
+
+static class nlc_ptcl_env final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        Fvector4 e, e2, e3;
+        nlc_ptcl_env_values(e, e2, e3);
+        cmd_list.set_c(C, e);
+    }
+} nlc_ptcl_env;
+
+static class nlc_ptcl_env2 final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        Fvector4 e, e2, e3;
+        nlc_ptcl_env_values(e, e2, e3);
+        cmd_list.set_c(C, e2);
+    }
+} nlc_ptcl_env2;
+
+static class nlc_ptcl_env3 final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        Fvector4 e, e2, e3;
+        nlc_ptcl_env_values(e, e2, e3);
+        cmd_list.set_c(C, e3);
+    }
+} nlc_ptcl_env3;
+
+// the player's torch in world space ( ssfx_torch is in view space ): [0] position, 1 / range^2 ( 0 = off ); [1] direction,
+// cos of the half cone; [2] colour normalised x strength, cos where the cone is full ( 20 % of the way to the axis )
+static void nlc_ptcl_torch_values(Fvector4& t0, Fvector4& t1, Fvector4& t2)
+{
+    const auto& T = g_pGamePersistent->actor_torch;
+    const float k = ps_ssfx_ptcl_torch >= 0.f ? ps_ssfx_ptcl_torch : nlc_ptcl_cfg().torch;
+    const bool on = !ps_ssfx_compare && k > 0.f && T.range > 0.f && T.cone > 0.01f && T.frame + 1 >= Device.dwFrame && T.frame <= Device.dwFrame;
+    const float cos_out = _cos(T.cone * 0.5f);
+    const float cmax = std::max({T.color.x, T.color.y, T.color.z, 0.001f});
+    t0.set(T.pos.x, T.pos.y, T.pos.z, on ? 1.f / (T.range * T.range) : 0.f);
+    t1.set(T.dir.x, T.dir.y, T.dir.z, cos_out);
+    t2.set(T.color.x / cmax * k, T.color.y / cmax * k, T.color.z / cmax * k, cos_out + (1.f - cos_out) * 0.2f);
+}
+
+static class nlc_ptcl_torch0 final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        Fvector4 t0, t1, t2;
+        nlc_ptcl_torch_values(t0, t1, t2);
+        cmd_list.set_c(C, t0);
+    }
+} nlc_ptcl_torch0;
+
+static class nlc_ptcl_torch1 final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        Fvector4 t0, t1, t2;
+        nlc_ptcl_torch_values(t0, t1, t2);
+        cmd_list.set_c(C, t1);
+    }
+} nlc_ptcl_torch1;
+
+static class nlc_ptcl_torch2 final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        Fvector4 t0, t1, t2;
+        nlc_ptcl_torch_values(t0, t1, t2);
+        cmd_list.set_c(C, t2);
+    }
+} nlc_ptcl_torch2;
+
 // NLC: SSS 23 compare toggle, x = 1 when the passes are skipped ( consumers use neutral values ). Also 1 while the true
 // PiP scope view records: its AO / IL / screen-space shadows / water reflections do not exist ( docs/SCOPE_TRUE_PIP_DESIGN.md 4.9 )
 static class ssfx_compare final : public R_constant_setup
@@ -1383,6 +1492,13 @@ void CBlender_Compile::SetMapping() const
     r_Constant("ssfx_terrain_atlas", &ssfx_terrain_atlas);
     r_Constant("nlc_wind_int_old", &nlc_wind_int_old);
     r_Constant("ssfx_torch", &ssfx_torch); // NLC
+    r_Constant("nlc_ptcl_env", &nlc_ptcl_env); // NLC .52: particle lighting
+    r_Constant("nlc_ptcl_class", &nlc_ptcl_class_default);
+    r_Constant("nlc_ptcl_env2", &nlc_ptcl_env2);
+    r_Constant("nlc_ptcl_env3", &nlc_ptcl_env3);
+    r_Constant("nlc_ptcl_torch0", &nlc_ptcl_torch0);
+    r_Constant("nlc_ptcl_torch1", &nlc_ptcl_torch1);
+    r_Constant("nlc_ptcl_torch2", &nlc_ptcl_torch2);
     r_Constant("ssfx_extra2", &ssfx_extra2); // NLC
     r_Constant("ssfx_fog_atmo", &ssfx_fog_atmo); // NLC: fog redesign
     r_Constant("ssfx_fog_gate", &ssfx_fog_gate);

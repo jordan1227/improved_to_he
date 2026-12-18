@@ -142,7 +142,7 @@ public:
     void FollowByPath(LPCSTR path_name, int start_idx, Fvector magic_force);
     bool CanBeInvisible();
     void SwitchVisibility(bool);
-    void SwitchAfParticles(bool bOn);
+    void SwitchAfParticles(bool bOn, bool soft_stop = false); // NLC .52: soft_stop = the particles fade out ( picked up )
     IC u8 GetAfRank() const { return m_af_rank; }
 
     DECLARE_SCRIPT_REGISTER_FUNCTION

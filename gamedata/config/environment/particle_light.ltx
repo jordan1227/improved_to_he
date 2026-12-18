@@ -1,0 +1,125 @@
+; NLC particle lighting and soft fade ( docs/PARTICLE_LIGHTING_DESIGN.md ), read by the engine ( xr_3da Environment.cpp ).
+; Everything here is live: edit, then "ssfx_ptcl_reload" in the console ( no restart ). "ssfx_ptcl_info" logs the
+; current weather light, the class counts and the textures that fell to a default; "ssfx_ptcl_debug 1" colours
+; particles by class ( green lit, red emissive, yellow partial ), "ssfx_ptcl_debug 2" shows the light factor as grey.
+; Names are compared in lower case.
+
+[particle_light]
+; master strength ( the console's ssfx_ptcl_env multiplies it ), 0 = authored brightness everywhere
+strength = 1
+; weather light = ambient + hemisphere luminance / ref_ambient + sun luminance x sky access / ref_sun, clamped to 0..1,
+; then ^ curve, never below floor. Clear noon in default_np_clear: ambient + hemi ~0.25, sun ~0.86; clear midnight
+; ~0.01 - 0.04 and moon <= 0.05, so with these values noon = 1, midnight ~0.04, deep night = floor.
+ref_ambient = 0.25
+ref_sun = 0.85
+curve = 2
+floor = 0.03
+; the player's torch on lit particles ( 0 = off ), colour from the torch itself
+torch = 1
+; ADD / MUL particles get the fog they ignored ( 0 = as before; also off while the strength is 0 )
+fog_fix = 1
+; B1: auto-removed effects listed in [particle_fade_grace] keep their last particles this long ( ms ) after their time
+; limit, instead of vanishing
+grace_ms = 3000
+; B2: particles let go by their owner ( soft stop, object removed or picked up, anomaly switched off ) fade for at
+; most this long ( ms ); farther than release_dist ( m ) from the camera or more than release_max at once: removed
+release_ms = 3000
+idle_release_ms = 4000
+release_dist = 100
+release_max = 64
+; B2.1: zones without object_particles_soft_stop in their section use this ( true = particles on objects fade out )
+object_soft_stop_default = true
+; end-of-life fade ( design 13 ): particles of [particle_fade_end] effects fade out over the last end_fade_frac of
+; their life, at most end_fade_ms, before their effect deletes them; effects whose particles live less than
+; end_fade_min_age seconds ( flashes, sparks ) keep the cut. end_fade_ms = 0 turns it off ( A/B with ssfx_ptcl_reload )
+end_fade_ms = 250
+end_fade_frac = 0.35
+end_fade_min_age = 0.3
+
+[particle_light_shaders]
+; class when no effect, texture or keyword entry matches: 0 = lit ( dims at night ), 1 = emissive ( never dims ),
+; values between = partly emissive. Unlisted shaders = 1.
+particles\blend = 0
+particles\xblend = 0
+particles\add = 1
+particles\alpha_add = 1
+particles\xadd = 1
+
+[particle_light_effects]
+; effect name prefix = class ( the .pe effect, not its .pg group: groups are matched only by [particle_fade_grace] );
+; checked first, the longest prefix wins
+1935\group\flame_yadro = 1
+anomaly\a-01-heat-fire = 1
+amik\anomaly\zharka\ = 1
+nature\flies_light = 1
+anomaly2\anotests\gravity_idle_!leaves! = 0
+anomaly2\group_items\gravity_dust = 0
+anomaly2\teleport_damage_smoke = 0
+; fires and trails drawn with pfx_ani-explosion-02a, which is smoke by default ( [particle_light_textures] )
+1935\group\flame_fire = 1
+1935\group_items\expl_mushroom_flame_02 = 1
+explosions\group_items\expl_mushroom_flame_02 = 1
+1935\group_items\expl_10_flame = 1
+explosions\group_items\expl_10_flame = 1
+anomaly2\group_items\heat_center = 1
+anomaly2\group_items\heat_particle_trails = 1
+anomaly2\group_items\heat_smoke00 = 1
+damage_fx\heli_burn_01 = 1
+damage_fx\body_burn_ = 1
+amik\damage_fx\data\body_burn_ = 1
+_ecp\group_items\explosion_rpg_rockets_trail = 1
+amik\explosion\data\rockets_trail_ = 1
+amik\weapons\rpg\rpg_rockets_trail = 1
+explosions\group_items\expl_barrel_trails = 1
+static\group_items\lava_trails = 1
+
+[particle_light_textures]
+; exact texture name = class
+pfx\pfx_bubble = 0.3
+; explosion smoke and dust sheets: the "expl" keyword would make them glow ( grenade smoke at night )
+pfx\pfx_ani-explosion-02-b-a = 0
+pfx\pfx_ani-explosion-02a = 0
+
+[particle_light_keywords]
+; part of the texture name = class; the FIRST key found in this order wins ( lit materials before light sources, so
+; explosion_smoke is smoke and pfx_ani-explosion is fire )
+smoke = 0
+dust = 0
+puff = 0
+debris = 0
+splash = 0
+leav = 0
+specks = 0
+snow = 0
+blood = 0
+water = 0
+stone = 0
+concrete = 0
+bubble = 0.3
+fire = 1
+flame = 1
+spark = 1
+glow = 1
+flash = 1
+flare = 1
+light = 1
+ligth = 1
+plasma = 1
+expl = 1
+electr = 1
+lamp = 1
+burn = 1
+
+[particle_fade_grace]
+; B1 allow list: effect / group name prefixes whose last particles may outlive the time limit ( key only )
+hit_fx\
+amik\hit_fx\
+anomaly2\
+
+[particle_fade_cut]
+; B1 exceptions inside the allow list: these keep the hard cut ( key only )
+
+[particle_fade_end]
+; effect ( .pe ) name prefixes for the end-of-life fade, the longest wins; key only = on, "= 0" = off
+hit_fx\group_items\
+amik\hit_fx\

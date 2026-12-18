@@ -6,6 +6,7 @@
 #include "ParticlesPlayer.h"
 #include "..\xr_3da\xr_object.h"
 #include "../Include/xrRender/Kinematics.h"
+#include "..\xr_3da\Environment.h" // NLC .52: nlc_ptcl_cfg
 //-------------------------------------------------------------------------------------
 static void generate_orthonormal_basis(const Fvector& dir, Fmatrix& result)
 {
@@ -29,13 +30,16 @@ CParticlesPlayer::SParticlesInfo* CParticlesPlayer::SBoneInfo::AppendParticles(C
     pi->ps = CParticlesObject::Create(*ps_name, FALSE);
     return pi;
 }
+// NLC .52 ( docs/PARTICLE_LIGHTING_DESIGN.md B2 ): a soft stop releases the object from this player ( it fades on its
+// own, CParticlesObject::SoftRelease ), so a restart while it fades starts a fresh effect instead of waiting for the old
+// one; the emptied entry is removed by UpdateParticles
 void CParticlesPlayer::SBoneInfo::StopParticles(const shared_str& ps_name, bool bDestroy)
 {
     SParticlesInfo* pi = FindParticles(ps_name);
     if (pi)
     {
         if (!bDestroy)
-            pi->ps->Stop();
+            CParticlesObject::SoftRelease(pi->ps, nlc_ptcl_cfg().release_ms);
         else
             CParticlesObject::Destroy(pi->ps);
     }
@@ -44,10 +48,10 @@ void CParticlesPlayer::SBoneInfo::StopParticles(const shared_str& ps_name, bool 
 void CParticlesPlayer::SBoneInfo::StopParticles(u16 sender_id, bool bDestroy)
 {
     for (ParticlesInfoListIt it = particles.begin(); it != particles.end(); it++)
-        if (it->sender_id == sender_id)
+        if (it->ps && it->sender_id == sender_id)
         {
             if (!bDestroy)
-                it->ps->Stop();
+                CParticlesObject::SoftRelease(it->ps, nlc_ptcl_cfg().release_ms);
             else
                 CParticlesObject::Destroy(it->ps);
         }
@@ -322,10 +326,12 @@ void CParticlesPlayer::net_SpawnParticles()
 
 void CParticlesPlayer::DestroyParticles()
 {
+    // NLC .52 ( B2 ): the object is removed or picked up: its particles fade where they are instead of vanishing
+    const u32 release_ms = nlc_ptcl_cfg().release_ms;
     for (auto& b_info : m_Bones)
     {
         for (auto& p_info : b_info.particles)
-            CParticlesObject::Destroy(p_info.ps);
+            CParticlesObject::SoftRelease(p_info.ps, release_ms);
         b_info.particles.clear();
     }
 }

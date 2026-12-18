@@ -194,6 +194,8 @@ public:
     // action
     virtual ParticleAction* CreateAction(PActionEnum type) = 0;
     virtual u32 LoadActions(int alist_id, IReader& R, bool copFormat) = 0;
+    // NLC .53: age at which the list's first PAKillOld ( kill_less_than off ) deletes particles, -1 = none
+    virtual float GetKillAge(int alist_id) = 0;
 };
 
 PARTICLES_API IParticleManager* ParticleManager();

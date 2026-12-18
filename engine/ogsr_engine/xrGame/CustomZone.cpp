@@ -111,7 +111,8 @@ void CCustomZone::Load(LPCSTR section)
     // NLC flytrap (docs/ANOMALY_DESIGN.md 3)
     m_nlc_detect_k = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "monster_detect_k", 1.f), 0.f, 1.f);
     m_nlc_follow_enemy = READ_IF_EXISTS(pSettings, r_bool, section, "monster_follow_enemy", false);
-    m_nlc_soft_object_particles = READ_IF_EXISTS(pSettings, r_bool, section, "object_particles_soft_stop", false);
+    // NLC .52: zones without the key take object_soft_stop_default from particle_light.ltx ( docs/PARTICLE_LIGHTING_DESIGN.md B2.1 )
+    m_nlc_soft_object_particles = READ_IF_EXISTS(pSettings, r_bool, section, "object_particles_soft_stop", nlc_ptcl_cfg().object_soft_stop_default);
     m_nlc_particles_log = READ_IF_EXISTS(pSettings, r_bool, section, "object_particles_log", false);
     m_nlc_flytrap = READ_IF_EXISTS(pSettings, r_bool, section, "nlc_flytrap", false);
     if (m_nlc_flytrap)
@@ -911,8 +912,10 @@ void CCustomZone::StopIdleParticles()
 {
     m_idle_sound.stop();
 
+    // NLC .52 ( docs/PARTICLE_LIGHTING_DESIGN.md B2.2 ): the zone is switched off or removed: its idle particles wind down
+    // on their own; PlayIdleParticles creates a new object
     if (m_pIdleParticles)
-        m_pIdleParticles->Stop(FALSE);
+        CParticlesObject::SoftRelease(m_pIdleParticles, nlc_ptcl_cfg().idle_release_ms);
 
     StopIdleLight();
 }

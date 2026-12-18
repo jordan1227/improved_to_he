@@ -10,6 +10,12 @@ class CParticlesObject : public CPS_Instance
     std::atomic<u32> market{};
     std::atomic_bool m_bLooped{}; // флаг, что система зациклена
 
+    // NLC .52 ( docs/PARTICLE_LIGHTING_DESIGN.md B1 / B2 ): ms left before the scheduler destroys an object that is
+    // fading out ( released by its owner, or in its grace after the time limit ); 0 = not fading
+    std::atomic<u32> m_nlc_fade_left{};
+    bool m_nlc_released{}; // counted in nlc_ptcl_released_add
+    bool m_nlc_grace_checked{};
+
     void Init(LPCSTR p_name, IRender_Sector::sector_id_t sector_id, BOOL bAutoRemove);
     void UpdateSpatial();
 
@@ -54,4 +60,8 @@ public:
             p = 0;
         }
     }
+    // NLC .52 ( B2 ): stop softly and hand the object to the scheduler, which destroys it once its particles are gone or
+    // after max_ms; clears the owner's pointer. Not playing, farther than release_dist or more than release_max
+    // released objects alive ( particle_light.ltx ): destroyed at once, as Destroy
+    static void SoftRelease(CParticlesObject*& p, u32 max_ms);
 };

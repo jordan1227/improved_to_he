@@ -183,6 +183,9 @@ public:
     // = share of the time the breaks are open ( 1 = always; rain 0.25: rare sun showers ), from the game time
     float nlc_sun_breaks{};
     float nlc_sun_breaks_odds{1.f};
+    // NLC ( docs/STEALTH_DESIGN.md 22 ): brightness of the ambient cube sky_texture_env ( 0.5 top + 0.5 sides, rgb mean ),
+    // measured by the renderer when the descriptor's textures are prepared; -1 = unknown. The mixer blends it by weight
+    float nlc_sky_ambient{-1.f};
 
     //	int					lens_flare_id;
     //	int					tb_id;
@@ -561,3 +564,36 @@ constexpr u32 NLC_IMPACT_MAX = 32;
 ENGINE_API void nlc_impact_add(const Fvector& pos, float normal_y, u32 kind, float strength);
 ENGINE_API u32 nlc_impacts_copy(SNlcImpact* out, u32 max); // events younger than 3 s
 ENGINE_API void nlc_impact_clear(); // .218: level change
+
+// NLC .52: particle lighting and soft fade ( docs/PARTICLE_LIGHTING_DESIGN.md ), config\environment\particle_light.ltx,
+// loaded on first use, live through ssfx_ptcl_reload. Read by the renderer ( classes, weather light, torch ) and by
+// the game ( grace after the auto-remove cut, soft release, zone default ).
+struct SNlcPtclCfg
+{
+    float strength{1.f}; // x the console's ssfx_ptcl_env
+    float ref_ambient{0.25f}, ref_sun{0.85f}; // clear-noon luminance of ambient + hemi and of the sun
+    float curve{2.f}, floor{0.03f}; // weather light ^ curve, never below floor
+    float torch{1.f}; // player's torch on lit particles
+    bool fog_fix{true}; // ADD / MUL modes fogged
+    bool object_soft_stop_default{true}; // zones without object_particles_soft_stop
+    u32 grace_ms{3000}; // B1: auto-removed effects of [particle_fade_grace]
+    u32 release_ms{3000}, idle_release_ms{4000}; // B2: released objects, zone idle particles
+    float release_dist{100.f}; // farther: destroyed at once
+    u32 release_max{64}; // more released objects alive: destroyed at once
+    // .53 end-of-life fade ( PARTICLE_LIGHTING_DESIGN.md 13 ): particles of [particle_fade_end] effects fade out over
+    // min( end_fade_frac x kill age, end_fade_ms ) before their PAKillOld age; effects killed younger than
+    // end_fade_min_age seconds ( flashes, sparks ) keep the cut
+    u32 end_fade_ms{250};
+    float end_fade_frac{0.35f};
+    float end_fade_min_age{0.3f};
+};
+ENGINE_API const SNlcPtclCfg& nlc_ptcl_cfg(); // loads the file on first use
+ENGINE_API u32 nlc_ptcl_cfg_gen(); // changes on every reload: cached classes resolve again
+ENGINE_API void nlc_ptcl_reload(); // ssfx_ptcl_reload
+// Emissive share of a particle effect, 0 = lit ( dims at night ) .. 1 = emissive. effect / group name prefix, then exact
+// texture ( first of a comma list ), then the first keyword found in the texture name, then the shader's default
+ENGINE_API float nlc_ptcl_class(LPCSTR effect, LPCSTR shader, LPCSTR texture);
+ENGINE_API u32 nlc_ptcl_grace_ms(LPCSTR effect); // 0 = keep the hard cut at the time limit
+ENGINE_API bool nlc_ptcl_fade_end(LPCSTR effect); // .53: effect ( .pe name ) listed in [particle_fade_end], longest prefix wins
+ENGINE_API int nlc_ptcl_released_add(int delta); // released particle objects alive now ( returns the new count )
+ENGINE_API void nlc_ptcl_dump(); // ssfx_ptcl_info: config, class counts, textures that fell to a shader default

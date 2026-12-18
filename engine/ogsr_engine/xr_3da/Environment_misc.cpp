@@ -680,6 +680,8 @@ void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescrip
     // open; the other section's own sun is kept through the blend
     nlc_sun_breaks = fi * A.nlc_sun_breaks + f * B.nlc_sun_breaks;
     nlc_sun_breaks_odds = fi * A.nlc_sun_breaks_odds + f * B.nlc_sun_breaks_odds;
+    // NLC ( docs/STEALTH_DESIGN.md 22 ): same weight as the env cubes in combine ( env_color.w )
+    nlc_sky_ambient = (A.nlc_sky_ambient >= 0.f && B.nlc_sky_ambient >= 0.f) ? fi * A.nlc_sky_ambient + f * B.nlc_sky_ambient : -1.f;
     if (A.nlc_sun_breaks > 0.f || B.nlc_sun_breaks > 0.f)
     {
         const float shut = 1.f - env->nlc_sun_breaks_gate(nlc_sun_breaks_odds);
@@ -1034,6 +1036,8 @@ void CEnvironment::load()
         eff_LensFlare = xr_new<CLensFlare>();
     if (!eff_Thunderbolt)
         eff_Thunderbolt = xr_new<CEffect_Thunderbolt>();
+
+    nlc_ptcl_cfg(); // NLC .52: read particle_light.ltx here ( main thread ), not at the first particle draw on a render thread
 
     load_weathers();
     load_weather_effects();

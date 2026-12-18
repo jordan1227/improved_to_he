@@ -8,6 +8,8 @@
 
 #include "../../xr_3da/xr_efflensflare.h"
 
+#include <DirectXTex.h>
+
 //////////////////////////////////////////////////////////////////////////
 // half box def
 constexpr Fvector3 hbox_verts[24] = {
@@ -127,6 +129,68 @@ void dxEnvDescriptorRender::OnDeviceDestroy()
     clouds_texture.destroy();
 }
 
+// NLC ( docs/STEALTH_DESIGN.md 22 ): brightness of an ambient cube ( sky_texture#small ) as the combine pass lights
+// sky-lit surfaces with it: 0.5 x mean of the +Y face + 0.5 x mean of the four side faces, rgb averaged, 0..1.
+// Read once per texture from the file the game loads; -1 with a log line when it cannot be measured
+static float nlc_sky_ambient_of(const shared_str& name)
+{
+    static string_unordered_map<shared_str, float> cache;
+    if (const auto it = cache.find(name); it != cache.end())
+        return it->second;
+    float& result = cache[name];
+    result = -1.f;
+
+    string_path fn;
+    if (!FS.exist(fn, "$game_textures$", name.c_str(), ".dds"))
+    {
+        Msg("! [env] sky ambient: no file for [%s]", name.c_str());
+        return result;
+    }
+    IReader* file = FS.r_open(fn);
+    if (!file)
+    {
+        Msg("! [env] sky ambient: can't open [%s]", fn);
+        return result;
+    }
+    DirectX::TexMetadata meta{};
+    DirectX::ScratchImage tex{};
+    const HRESULT hr = DirectX::LoadFromDDSMemory(reinterpret_cast<const uint8_t*>(file->pointer()), file->length(), DirectX::DDS_FLAGS_PERMISSIVE, &meta, tex);
+    FS.r_close(file);
+    if (FAILED(hr) || !meta.IsCubemap() || meta.arraySize < 6)
+    {
+        Msg("! [env] sky ambient: [%s] is not a readable cube ( hr %d, array %zu )", fn, int(hr), size_t(meta.arraySize));
+        return result;
+    }
+
+    // D3D cube face order +X -X +Y -Y +Z -Z
+    float face_mean[6]{};
+    for (size_t face = 0; face < 6; ++face)
+    {
+        const DirectX::Image* src = tex.GetImage(0, face, 0);
+        DirectX::ScratchImage rgba{};
+        const HRESULT hc = !src                                ? E_FAIL :
+            DirectX::IsCompressed(meta.format)                 ? DirectX::Decompress(*src, DXGI_FORMAT_R32G32B32A32_FLOAT, rgba) :
+                                                                 DirectX::Convert(*src, DXGI_FORMAT_R32G32B32A32_FLOAT, DirectX::TEX_FILTER_DEFAULT, 0.5f, rgba);
+        const DirectX::Image* img = SUCCEEDED(hc) ? rgba.GetImage(0, 0, 0) : nullptr;
+        if (!img || !img->width || !img->height)
+        {
+            Msg("! [env] sky ambient: [%s] face %zu can't be decoded ( hr %d, format %d )", fn, face, int(hc), int(meta.format));
+            return result;
+        }
+        double sum = 0.0;
+        for (size_t y = 0; y < img->height; ++y)
+        {
+            const float* row = reinterpret_cast<const float*>(img->pixels + y * img->rowPitch);
+            for (size_t x = 0; x < img->width; ++x)
+                sum += (double(row[x * 4]) + row[x * 4 + 1] + row[x * 4 + 2]) / 3.0;
+        }
+        face_mean[face] = float(sum / double(img->width * img->height));
+    }
+    result = std::clamp(0.5f * face_mean[2] + 0.125f * (face_mean[0] + face_mean[1] + face_mean[4] + face_mean[5]), 0.f, 1.f);
+    Msg("~ [env] sky ambient [%s] = %.3f", name.c_str(), result);
+    return result;
+}
+
 void dxEnvDescriptorRender::OnPrepare(CEnvDescriptor& owner)
 {
     if (b_textures_loaded)
@@ -136,7 +200,10 @@ void dxEnvDescriptorRender::OnPrepare(CEnvDescriptor& owner)
         sky_texture.create(owner.sky_texture_name.c_str());
 
     if (!owner.sky_texture_env_name.empty())
+    {
         sky_texture_env.create(owner.sky_texture_env_name.c_str());
+        owner.nlc_sky_ambient = nlc_sky_ambient_of(owner.sky_texture_env_name);
+    }
 
     if (!owner.clouds_texture_name.empty())
         clouds_texture.create(owner.clouds_texture_name.c_str());

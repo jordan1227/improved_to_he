@@ -1272,3 +1272,264 @@ bool CEnvironment::RestoreWeatherEnvs(const shared_str& target, const shared_str
 
     return true;
 }
+
+// NLC .52: particle lighting and soft fade ( docs/PARTICLE_LIGHTING_DESIGN.md ), declared in Environment.h
+namespace
+{
+struct SNlcPtclKey
+{
+    xr_string key; // lower case
+    float share{};
+};
+
+SNlcPtclCfg s_ptcl_cfg;
+std::atomic_bool s_ptcl_loaded{};
+std::atomic<u32> s_ptcl_gen{1};
+std::atomic<int> s_ptcl_released{};
+std::mutex s_ptcl_mx; // lists and stats: render threads resolve classes, the console reloads
+xr_vector<SNlcPtclKey> s_ptcl_effects, s_ptcl_textures, s_ptcl_keywords, s_ptcl_shaders;
+xr_vector<xr_string> s_ptcl_grace, s_ptcl_cut;
+xr_vector<SNlcPtclKey> s_ptcl_fade_end; // .53: prefix -> 1 on / 0 off
+u32 s_ptcl_stat[5]{}; // resolved by: effect, texture, keyword, shader default, unlisted shader
+xr_vector<xr_string> s_ptcl_defaulted; // "texture ( shader )" that fell to a shader default, first 64
+
+xr_string nlc_ptcl_lower(LPCSTR s)
+{
+    xr_string r = s ? s : "";
+    for (char& c : r)
+        c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    return r;
+}
+
+void nlc_ptcl_load() // under s_ptcl_mx
+{
+    SNlcPtclCfg cfg;
+    s_ptcl_effects.clear();
+    s_ptcl_textures.clear();
+    s_ptcl_keywords.clear();
+    s_ptcl_shaders.clear();
+    s_ptcl_grace.clear();
+    s_ptcl_cut.clear();
+    s_ptcl_fade_end.clear();
+    s_ptcl_defaulted.clear();
+    std::fill(std::begin(s_ptcl_stat), std::end(s_ptcl_stat), 0u);
+
+    string_path fn;
+    if (!FS.exist(fn, "$game_config$", "environment\\particle_light.ltx"))
+    {
+        Msg("! [ptcl] config\\environment\\particle_light.ltx not found: built-in defaults, no class lists ( additive = emissive, blend = lit )");
+        s_ptcl_cfg = cfg;
+        s_ptcl_loaded = true;
+        return;
+    }
+
+    CInifile ini(fn);
+    constexpr LPCSTR S = "particle_light";
+    if (ini.section_exist(S))
+    {
+        const auto rf = [&](LPCSTR k, float& v, float lo, float hi) {
+            if (ini.line_exist(S, k))
+                v = std::clamp(ini.r_float(S, k), lo, hi);
+        };
+        const auto ru = [&](LPCSTR k, u32& v, u32 hi) {
+            if (ini.line_exist(S, k))
+                v = std::min(ini.r_u32(S, k), hi);
+        };
+        const auto rb = [&](LPCSTR k, bool& v) {
+            if (ini.line_exist(S, k))
+                v = !!ini.r_bool(S, k);
+        };
+        rf("strength", cfg.strength, 0.f, 1.f);
+        rf("ref_ambient", cfg.ref_ambient, 0.001f, 10.f);
+        rf("ref_sun", cfg.ref_sun, 0.001f, 10.f);
+        rf("curve", cfg.curve, 0.1f, 8.f);
+        rf("floor", cfg.floor, 0.f, 1.f);
+        rf("torch", cfg.torch, 0.f, 4.f);
+        rb("fog_fix", cfg.fog_fix);
+        rb("object_soft_stop_default", cfg.object_soft_stop_default);
+        ru("grace_ms", cfg.grace_ms, 20000);
+        ru("release_ms", cfg.release_ms, 20000);
+        ru("idle_release_ms", cfg.idle_release_ms, 20000);
+        rf("release_dist", cfg.release_dist, 0.f, 1000.f);
+        ru("release_max", cfg.release_max, 1024);
+        ru("end_fade_ms", cfg.end_fade_ms, 5000);
+        rf("end_fade_frac", cfg.end_fade_frac, 0.f, 1.f);
+        rf("end_fade_min_age", cfg.end_fade_min_age, 0.f, 60.f);
+    }
+
+    const auto read_classes = [&](LPCSTR sect, xr_vector<SNlcPtclKey>& out) {
+        if (!ini.section_exist(sect))
+            return;
+        for (const auto& [key, val] : ini.r_section(sect).Ordered_Data)
+        {
+            if (!val.size())
+            {
+                Msg("! [ptcl] [%s] %s: no class value, skipped", sect, key.c_str());
+                continue;
+            }
+            out.push_back({nlc_ptcl_lower(key.c_str()), std::clamp(static_cast<float>(atof(val.c_str())), 0.f, 1.f)});
+        }
+    };
+    const auto read_names = [&](LPCSTR sect, xr_vector<xr_string>& out) {
+        if (!ini.section_exist(sect))
+            return;
+        for (const auto& [key, val] : ini.r_section(sect).Ordered_Data)
+            out.push_back(nlc_ptcl_lower(key.c_str()));
+    };
+    read_classes("particle_light_effects", s_ptcl_effects);
+    read_classes("particle_light_textures", s_ptcl_textures);
+    read_classes("particle_light_keywords", s_ptcl_keywords);
+    read_classes("particle_light_shaders", s_ptcl_shaders);
+    read_names("particle_fade_grace", s_ptcl_grace);
+    read_names("particle_fade_cut", s_ptcl_cut);
+    if (ini.section_exist("particle_fade_end")) // key-only line = on, "= 0" = off
+        for (const auto& [key, val] : ini.r_section("particle_fade_end").Ordered_Data)
+            s_ptcl_fade_end.push_back({nlc_ptcl_lower(key.c_str()), val.size() && atof(val.c_str()) <= 0. ? 0.f : 1.f});
+
+    s_ptcl_cfg = cfg;
+    s_ptcl_loaded = true;
+    Msg("~ [ptcl] %s: %u effects, %u textures, %u keywords, %u shaders, %u grace / %u cut / %u end-fade prefixes", fn, u32(s_ptcl_effects.size()),
+        u32(s_ptcl_textures.size()), u32(s_ptcl_keywords.size()), u32(s_ptcl_shaders.size()), u32(s_ptcl_grace.size()), u32(s_ptcl_cut.size()),
+        u32(s_ptcl_fade_end.size()));
+}
+
+bool nlc_ptcl_has_prefix(const xr_string& name, const xr_vector<xr_string>& prefixes)
+{
+    for (const xr_string& p : prefixes)
+        if (!p.empty() && name.compare(0, p.size(), p) == 0)
+            return true;
+    return false;
+}
+} // namespace
+
+const SNlcPtclCfg& nlc_ptcl_cfg()
+{
+    if (!s_ptcl_loaded)
+    {
+        std::scoped_lock lock(s_ptcl_mx);
+        if (!s_ptcl_loaded)
+            nlc_ptcl_load();
+    }
+    return s_ptcl_cfg;
+}
+
+u32 nlc_ptcl_cfg_gen() { return s_ptcl_gen; }
+
+void nlc_ptcl_reload()
+{
+    {
+        std::scoped_lock lock(s_ptcl_mx);
+        nlc_ptcl_load();
+    }
+    ++s_ptcl_gen;
+}
+
+float nlc_ptcl_class(LPCSTR effect, LPCSTR shader, LPCSTR texture)
+{
+    nlc_ptcl_cfg();
+    std::scoped_lock lock(s_ptcl_mx);
+
+    // effect / group name prefix, the longest wins
+    const xr_string e = nlc_ptcl_lower(effect);
+    size_t best = 0;
+    float share = -1.f;
+    for (const SNlcPtclKey& k : s_ptcl_effects)
+        if (k.key.size() > best && e.compare(0, k.key.size(), k.key) == 0)
+        {
+            best = k.key.size();
+            share = k.share;
+        }
+    if (share >= 0.f)
+    {
+        ++s_ptcl_stat[0];
+        return share;
+    }
+
+    // first texture of a comma list
+    xr_string t = nlc_ptcl_lower(texture);
+    if (const size_t comma = t.find(','); comma != xr_string::npos)
+        t.resize(comma);
+    while (!t.empty() && t.back() == ' ')
+        t.pop_back();
+
+    for (const SNlcPtclKey& k : s_ptcl_textures)
+        if (k.key == t)
+        {
+            ++s_ptcl_stat[1];
+            return k.share;
+        }
+
+    // first keyword in file order ( lit materials are listed before light sources )
+    if (!t.empty())
+        for (const SNlcPtclKey& k : s_ptcl_keywords)
+            if (!k.key.empty() && t.find(k.key) != xr_string::npos)
+            {
+                ++s_ptcl_stat[2];
+                return k.share;
+            }
+
+    const xr_string s = nlc_ptcl_lower(shader);
+    share = 1.f; // unlisted shader: emissive ( today's look )
+    u32 src = 4;
+    for (const SNlcPtclKey& k : s_ptcl_shaders)
+        if (k.key == s)
+        {
+            share = k.share;
+            src = 3;
+            break;
+        }
+    ++s_ptcl_stat[src];
+    if (s_ptcl_defaulted.size() < 64)
+    {
+        xr_string item = t + " ( " + s + " )";
+        if (std::find(s_ptcl_defaulted.begin(), s_ptcl_defaulted.end(), item) == s_ptcl_defaulted.end())
+            s_ptcl_defaulted.push_back(std::move(item));
+    }
+    return share;
+}
+
+u32 nlc_ptcl_grace_ms(LPCSTR effect)
+{
+    const SNlcPtclCfg& cfg = nlc_ptcl_cfg();
+    if (!cfg.grace_ms)
+        return 0;
+    std::scoped_lock lock(s_ptcl_mx);
+    const xr_string e = nlc_ptcl_lower(effect);
+    if (nlc_ptcl_has_prefix(e, s_ptcl_cut) || !nlc_ptcl_has_prefix(e, s_ptcl_grace))
+        return 0;
+    return cfg.grace_ms;
+}
+
+bool nlc_ptcl_fade_end(LPCSTR effect)
+{
+    const SNlcPtclCfg& cfg = nlc_ptcl_cfg();
+    if (!cfg.end_fade_ms || cfg.end_fade_frac <= 0.f)
+        return false;
+    std::scoped_lock lock(s_ptcl_mx);
+    const xr_string e = nlc_ptcl_lower(effect);
+    size_t best = 0;
+    bool on = false;
+    for (const SNlcPtclKey& k : s_ptcl_fade_end)
+        if (k.key.size() > best && e.compare(0, k.key.size(), k.key) == 0)
+        {
+            best = k.key.size();
+            on = k.share > 0.f;
+        }
+    return on;
+}
+
+int nlc_ptcl_released_add(int delta) { return s_ptcl_released += delta; }
+
+void nlc_ptcl_dump()
+{
+    const SNlcPtclCfg& c = nlc_ptcl_cfg();
+    std::scoped_lock lock(s_ptcl_mx);
+    Msg("~ [ptcl] config: strength %.2f, ref ambient %.3f sun %.3f, curve %.2f, floor %.3f, torch %.2f, fog fix %d, grace %u ms, release %u / idle %u ms, "
+        "dist %.0f, max %u, zone soft stop default %d, end fade %u ms / %.2f of life / min age %.2f s",
+        c.strength, c.ref_ambient, c.ref_sun, c.curve, c.floor, c.torch, c.fog_fix ? 1 : 0, c.grace_ms, c.release_ms, c.idle_release_ms, c.release_dist, c.release_max,
+        c.object_soft_stop_default ? 1 : 0, c.end_fade_ms, c.end_fade_frac, c.end_fade_min_age);
+    Msg("~ [ptcl] classes resolved since the last reload: %u by effect, %u by texture, %u by keyword, %u by shader default, %u unlisted shader; released objects alive %d",
+        s_ptcl_stat[0], s_ptcl_stat[1], s_ptcl_stat[2], s_ptcl_stat[3], s_ptcl_stat[4], int(s_ptcl_released));
+    for (const xr_string& d : s_ptcl_defaulted)
+        Msg("~ [ptcl]   default: %s", d.c_str());
+}

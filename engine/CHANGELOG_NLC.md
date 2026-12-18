@@ -5,6 +5,23 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.53 (2026-12-19)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `5FFCA82888B8703AD76743A5CDA05D58663A987EBB6755B02271309FDFEBEDF4` (archived with its PDB in `nlc_tools/builds/20261219_001915_5ffca828`).
+- **Status:** runtime pending. Particle end-of-life fade and hybrid lighting (`docs/PARTICLE_LIGHTING_DESIGN.md` 13-15), stealth sky-cube weighting (`docs/STEALTH_DESIGN.md` 22).
+- **Particles of listed effects fade out before their own kill age.** `IParticleManager::GetKillAge` reads the effect's `PAKillOld` age; `ParticleRenderStream` fades each particle over the last `min(end_fade_frac x kill age, end_fade_ms)` (alpha for blend, colour for add / xadd / alpha_add, none for mul). Opt-in list `[particle_fade_end]` in `particle_light.ltx` (`hit_fx\group_items\`, `amik\hit_fx\`); effects killed younger than `end_fade_min_age` keep the cut. Fixes debris chunks of bullet hits vanishing whole.
+- **Particle weather light per corner.** `particle_nlc.vs` works out the weather light and sky access (rain map read in the vertex stage) for each corner; the pixel shaders add only the player's torch. Lit pixel shaders drop from 151-157 to 124-130 static instruction slots. Shaders only.
+- **Stealth: sky light weighted by the weather's ambient cube.** The engine measures each sky texture's `#small` cube (DirectXTex, logged as `[env] sky ambient`), blends it with the weather keys (`nlc_sky_ambient`) and weights the sky term of NPC vision with it (`sky_cube_ref` / `_min` / `_max`, `sivol_stealth_cfg.script`); `nlc_stealth_actor_light` / `nlc_stealth_env_light` return the factor as a 5th value for the NVD scripts. The bloodsucker's night check keeps the raw value.
+
+## nlc-3.612.52 (2026-12-18)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `B89F6AD1B04E9A8A11A289B5F2447B0F894E93E65A869A1ED945C62B75AFA265` (archived with its PDB in `nlc_tools/builds/20261218_184602_b89f6ad1`).
+- **Status:** runtime pending. Particle lighting and soft fade (`docs/PARTICLE_LIGHTING_DESIGN.md` 12).
+- **Particles dim in the dark.** Forward particles get one pixel shader per blend mode (`particle_blend/_add/_aadd/_mul/_mul2x.ps`, `particle_nlc.vs`): lit particles (smoke, dust, splashes, debris, leaves) scale with the weather light (ambient + sun x sky access from the rain map), the player's torch lights them, emissive ones (fire, sparks, glows, flashes) keep their look. The class per effect comes from `config\environment\particle_light.ltx` (effect name, texture, keyword, shader default), live through `ssfx_ptcl_reload`. Additive and multiply particles now fade in fog. Console: `ssfx_ptcl_env` (menu slider), `ssfx_ptcl_floor`, `_curve`, `_torch`, `_fog_fix`, `_debug`, `_info`.
+- **Particles fade instead of vanishing.** Effects of the `hit_fx` / `anomaly2` grace list keep their last particles past their time limit (up to 3 s); particles let go by their owner (anomaly soft stop, now the default for every zone; an object removed or picked up; an anomaly switched off) fade out through `CParticlesObject::SoftRelease`.
+
 ## nlc-3.612.51 (2026-12-17)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
