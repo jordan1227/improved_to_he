@@ -61,6 +61,7 @@ protected:
     void Reload(EDiaryFilter new_filter);
 
 public:
+    void ReflowNews(); // NLC: rebuild the news list (wrapping depends on the font scale)
     CUIDiaryWnd();
     virtual ~CUIDiaryWnd();
 

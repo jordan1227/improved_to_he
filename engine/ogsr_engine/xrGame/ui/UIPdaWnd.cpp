@@ -37,11 +37,13 @@
 #include "inventory.h"
 #include "../ai_space.h"
 #include "../script_engine.h"
+#include "../string_table.h"
+
+extern ENGINE_API float g_fontWidthScale;
+extern ENGINE_API float g_fontHeightScale;
 
 #define PDA_XML "pda.xml"
 u32 g_pda_info_state = 0;
-
-void RearrangeTabButtons(CUITabControl* pTab, xr_vector<Fvector2>& vec_sign_places);
 
 CUIPdaWnd::CUIPdaWnd()
 {
@@ -173,7 +175,40 @@ void CUIPdaWnd::Init()
         (*btns)[eptContacts]->Enable(false);
     }
 
-    RearrangeTabButtons(UITabControl, m_sign_places_main);
+    // NLC: fitted tab row (docs/PDA_TAB_LAYOUT_DESIGN.md)
+    if (TABS_VECTOR* btns = UITabControl->GetButtonsVector(); !btns->empty())
+    {
+        m_tab_fit.base_font = (*btns->begin())->GetFont();
+        m_tab_fit.base_x = (*btns->begin())->GetWndPos().x;
+        m_tab_fit.base_y = (*btns->begin())->GetWndPos().y;
+    }
+    m_tab_fit.right = uiXml.ReadAttribFlt("tab", 0, "fit_right", 0.f);
+    m_tab_fit.reserve_text = uiXml.ReadAttrib("tab", 0, "reserve_text", "");
+    if (LPCSTR fit_font = uiXml.ReadAttrib("tab", 0, "fit_font", ""); fit_font && fit_font[0])
+    {
+        m_tab_fit.fit_font = UI()->Font()->InitializeCustomFont(fit_font);
+        m_tab_fit.fit_sx = READ_IF_EXISTS(pSettings, r_float, fit_font, "scale_x", 1.f);
+        m_tab_fit.fit_sy = READ_IF_EXISTS(pSettings, r_float, fit_font, "scale_y", 1.f);
+    }
+
+    // NLC: clock text fit (timer_frame_line fit_font / fit_text)
+    m_clock_base_font = UITimerBackground->UITitleText.GetFont();
+    m_clock_text_y = UITimerBackground->UITitleText.GetTextY();
+    m_clock_text = uiXml.ReadAttrib("timer_frame_line", 0, "fit_text", "");
+    if (LPCSTR clock_font = uiXml.ReadAttrib("timer_frame_line", 0, "fit_font", ""); clock_font && clock_font[0])
+    {
+        m_clock_font = UI()->Font()->InitializeCustomFont(clock_font);
+        m_clock_sx = READ_IF_EXISTS(pSettings, r_float, clock_font, "scale_x", 1.f);
+        m_clock_sy = READ_IF_EXISTS(pSettings, r_float, clock_font, "scale_y", 1.f);
+    }
+    m_font_scale_seen.set(g_fontWidthScale, g_fontHeightScale);
+
+    m_tab_status_slot = xr_new<CUIWindow>();
+    m_tab_status_slot->SetAutoDelete(true);
+    m_tab_status_slot->SetWindowName("pda_tab_status_slot");
+    UITabControl->AttachChild(m_tab_status_slot);
+
+    LayoutTabs();
 }
 
 // NLC: show the Notes tab button only while the script says it is usable.
@@ -193,7 +228,7 @@ void CUIPdaWnd::UpdateScriptTabs()
     {
         btn->Show(available);
         btn->Enable(available);
-        RearrangeTabButtons(UITabControl, m_sign_places_main);
+        LayoutTabs();
     }
     if (!available && m_pActiveSection == eptNotes)
         SetActiveSubdialog(eptMap);
@@ -382,6 +417,18 @@ void CUIPdaWnd::Show()
     InventoryUtilities::SendInfoToActor("ui_pda");
 
     UpdateScriptTabs(); // NLC
+    LayoutTabs(); // NLC: font scale or resolution may have changed since the last open
+
+    // NLC: news and task texts are wrapped once when added; rebuild them after a font size change
+    if (!fsimilar(m_font_scale_seen.x, g_fontWidthScale) || !fsimilar(m_font_scale_seen.y, g_fontHeightScale))
+    {
+        m_font_scale_seen.set(g_fontWidthScale, g_fontHeightScale);
+        if (UIDiaryWnd)
+            UIDiaryWnd->ReflowNews();
+        if (UIEventsWnd)
+            UIEventsWnd->Reload();
+        Msg("[PDA tabs] font scale changed (%.2f x %.2f): news and task lists rebuilt", g_fontWidthScale, g_fontHeightScale);
+    }
 
     inherited::Show();
 
@@ -433,6 +480,15 @@ void CUIPdaWnd::UpdateDateTime()
 void CUIPdaWnd::Update()
 {
     inherited::Update();
+
+    // NLC: a device reset re-reads font scales from fonts.ltx, a resolution change alters text widths: redo the fit
+    {
+        const bool tabs_lost = m_tab_fit.pass == 2 && m_tab_fit.fit_font &&
+            !fsimilar(m_tab_fit.fit_font->GetWidthScale(), g_fontWidthScale * m_tab_fit.fit_sx * m_tab_fit.k);
+        const bool clock_lost = m_clock_k < 1.f && m_clock_font && !fsimilar(m_clock_font->GetWidthScale(), g_fontWidthScale * m_clock_sx * m_clock_k);
+        if (tabs_lost || clock_lost || m_layout_dev_w != Device.dwWidth || m_layout_dev_h != Device.dwHeight)
+            LayoutTabs();
+    }
     UpdateDateTime();
 }
 
@@ -626,6 +682,8 @@ void CUIPdaWnd::DrawUpdatedSections()
 void CUIPdaWnd::Reset()
 {
     inherited::Reset();
+    if (UITabControl)
+        LayoutTabs(); // NLC: level UI reset; Show() relayouts as well
     if (UIMapWnd)
         UIMapWnd->Reset();
     if (UIPdaContactsWnd)
@@ -642,11 +700,11 @@ void CUIPdaWnd::Reset()
         UIEventsWnd->Reset();
 }
 
-void RearrangeTabButtons(CUITabControl* pTab, xr_vector<Fvector2>& vec_sign_places)
+// NLC: one packing pass. font == nullptr keeps the buttons' current fonts (diary path); text_dy moves the
+// labels (not the update signs) down to keep a smaller font centred on the strip.
+static float PackTabRow(CUITabControl* pTab, xr_vector<Fvector2>& vec_sign_places, Fvector2 start, CGameFont* font, LPCSTR sep_text, float text_dy)
 {
     TABS_VECTOR* btn_vec = pTab->GetButtonsVector();
-    TABS_VECTOR::iterator it = btn_vec->begin();
-    TABS_VECTOR::iterator it_e = btn_vec->end();
     vec_sign_places.clear();
     vec_sign_places.resize(btn_vec->size());
 
@@ -661,48 +719,191 @@ void RearrangeTabButtons(CUITabControl* pTab, xr_vector<Fvector2>& vec_sign_plac
     }
     bool first_shown = true;
 
-    Fvector2 pos;
-    pos.set((*it)->GetWndPos());
+    Fvector2 pos = start;
     Fvector2 sign_sz;
     sign_sz.set(9.0f + 3.0f, 11.0f);
-    u32 idx = 0;
-    float btn_text_len = 0.0f;
-    CUIStatic* st = NULL;
+    float row_end = pos.x;
 
-    for (; it != it_e; ++it, ++idx)
+    for (u32 idx = 0; idx < btn_vec->size(); ++idx)
     {
-        if (!(*it)->IsShown()) // NLC: hidden tabs take no space
+        CUITabButton* btn = (*btn_vec)[idx];
+        if (font)
+            btn->SetFont(font);
+        if (!btn->IsShown()) // NLC: hidden tabs take no space
         {
             vec_sign_places[idx].set(pos);
             continue;
         }
         if (!first_shown)
         {
-            st = xr_new<CUIStatic>();
+            CUIStatic* st = xr_new<CUIStatic>();
             st->SetAutoDelete(true);
             st->SetWindowName("pda_tab_separator");
             pTab->AttachChild(st);
-            st->SetFont((*it)->GetFont());
+            st->SetFont(btn->GetFont());
             st->SetTextColor(color_rgba(90, 90, 90, 255));
-            st->SetText("//");
-            st->SetWndSize((*it)->GetWndSize());
+            st->SetText(sep_text);
+            st->SetWndSize(btn->GetWndSize());
             st->AdjustWidthToText();
-            st->SetWndPos(pos);
+            st->SetWndPos(Fvector2{pos.x, pos.y + text_dy});
             pos.x += st->GetWndSize().x;
         }
 
         vec_sign_places[idx].set(pos);
-        vec_sign_places[idx].y += iFloor(((*it)->GetWndSize().y - sign_sz.y) / 2.0f);
+        vec_sign_places[idx].y += iFloor((btn->GetWndSize().y - sign_sz.y) / 2.0f);
         vec_sign_places[idx].y = (float)iFloor(vec_sign_places[idx].y);
         pos.x += sign_sz.x;
 
-        (*it)->SetWndPos(pos);
-        (*it)->AdjustWidthToText();
-        btn_text_len = (*it)->GetWndSize().x;
-        pos.x += btn_text_len + 3.0f;
+        btn->SetWndPos(Fvector2{pos.x, pos.y + text_dy});
+        btn->AdjustWidthToText();
+        pos.x += btn->GetWndSize().x;
+        row_end = pos.x;
+        pos.x += 3.0f;
         first_shown = false;
     }
+    return row_end;
 }
+
+static float TextWidthLayout(CGameFont* font, LPCSTR text)
+{
+    float w = font->SizeOf_(text);
+    UI()->ClientToScreenScaledWidth(w);
+    return (float)iCeil(w);
+}
+
+void RearrangeTabButtons(CUITabControl* pTab, xr_vector<Fvector2>& vec_sign_places, TabFit* fit)
+{
+    TABS_VECTOR* btn_vec = pTab->GetButtonsVector();
+    if (btn_vec->empty())
+        return;
+
+    // The diary packs once from the XML position; the PDA relayouts on every open, so it starts from the cached one.
+    const Fvector2 start = fit ? Fvector2{fit->base_x, fit->base_y} : (*btn_vec->begin())->GetWndPos();
+
+    if (!fit || fit->right <= 0.f || !fit->base_font)
+    {
+        // unchanged packing (diary filter tabs, or a pda.xml without fit_right)
+        const float end = PackTabRow(pTab, vec_sign_places, start, nullptr, "//", 0.f);
+        if (fit)
+        {
+            fit->row_end = end;
+            fit->reserve_w = 0.f;
+            fit->pass = 0;
+        }
+        return;
+    }
+
+    const shared_str reserve_s = fit->reserve_text.size() ? CStringTable().translate(fit->reserve_text) : shared_str{};
+    LPCSTR reserve = reserve_s.size() ? *reserve_s : "";
+    auto text_dy = [&](CGameFont* font) {
+        if (font == fit->base_font)
+            return 0.f;
+        float dy = (fit->base_font->CurrentHeight_() - font->CurrentHeight_()) * 0.5f;
+        UI()->ClientToScreenScaledHeight(dy);
+        return (float)iFloor(dy);
+    };
+
+    // pass 0: XML look; 1: single-slash separators; 2: fit_font scaled down until the row and the reserve fit
+    float end = 0.f;
+    int chosen = -1;
+    for (int p = 0; p < 2 && chosen < 0; ++p)
+    {
+        end = PackTabRow(pTab, vec_sign_places, start, fit->base_font, p == 0 ? "//" : "/", 0.f);
+        fit->reserve_w = reserve[0] ? TextWidthLayout(fit->base_font, reserve) : 0.f;
+        if (end + fit->gap + fit->reserve_w <= fit->right)
+        {
+            chosen = p;
+            fit->used_font = fit->base_font;
+            fit->k = 1.f;
+        }
+    }
+
+    if (chosen < 0 && fit->fit_font)
+    {
+        u32 shown = 0;
+        for (CUITabButton* b : *btn_vec)
+            if (b->IsShown())
+                ++shown;
+        const float fixed = 12.f * shown + 3.f * (shown ? shown - 1 : 0); // sign slots and gaps do not scale
+
+        float k = 1.f, applied_k = 1.f;
+        for (int it = 0; it < 8; ++it)
+        {
+            applied_k = k;
+            fit->fit_font->SetWidthScale(fit->fit_sx * k);
+            fit->fit_font->SetHeightScale(fit->fit_sy * k);
+            end = PackTabRow(pTab, vec_sign_places, start, fit->fit_font, "/", text_dy(fit->fit_font));
+            fit->reserve_w = reserve[0] ? TextWidthLayout(fit->fit_font, reserve) : 0.f;
+            const float need = end + fit->gap + fit->reserve_w;
+            if (need <= fit->right || k <= fit->k_min)
+                break;
+            const float scalable = _max(end - start.x - fixed + fit->reserve_w, 1.f);
+            k = _max(fit->k_min, k * (1.f - (need - fit->right) / scalable) - 0.01f);
+        }
+        chosen = 2;
+        fit->used_font = fit->fit_font;
+        fit->k = applied_k;
+    }
+    else if (chosen < 0)
+    {
+        chosen = 1; // no fit_font: keep the narrower separators
+        fit->used_font = fit->base_font;
+        fit->k = 1.f;
+    }
+
+    if (chosen != fit->pass || (chosen == 2 && !fsimilar(fit->k, fit->last_logged_k, 0.01f)))
+    {
+        Msg("[PDA tabs] layout pass %d (font k=%.2f): row_end=%.1f reserve=%.1f right=%.1f", chosen, fit->k, end, fit->reserve_w, fit->right);
+        fit->last_logged_k = fit->k;
+    }
+    fit->row_end = end;
+    fit->pass = chosen;
+}
+
+// NLC: fitted tab row plus the status slot after it (docs/PDA_TAB_LAYOUT_DESIGN.md).
+void CUIPdaWnd::LayoutTabs()
+{
+    m_layout_dev_w = Device.dwWidth;
+    m_layout_dev_h = Device.dwHeight;
+
+    RearrangeTabButtons(UITabControl, m_sign_places_main, &m_tab_fit);
+
+    if (m_tab_status_slot)
+    {
+        const float x = m_tab_fit.row_end + m_tab_fit.gap;
+        const float w = _max(m_tab_fit.reserve_w, m_tab_fit.right - x);
+        m_tab_status_slot->SetWndPos(Fvector2{x, 0.f});
+        m_tab_status_slot->SetWndSize(Fvector2{w, UITabControl->GetHeight()});
+        if (m_tab_fit.used_font)
+            m_tab_status_slot->SetFont(m_tab_fit.used_font); // the battery label uses the row's font
+    }
+
+    // NLC: clock text: keep the XML font while the widest expected text fits, else a scaled copy
+    if (m_clock_font && m_clock_base_font && m_clock_text.size())
+    {
+        CUIStatic& title = UITimerBackground->UITitleText;
+        const float avail = title.GetWidth();
+        const float w = TextWidthLayout(m_clock_base_font, *m_clock_text);
+        if (w <= avail)
+        {
+            m_clock_k = 1.f;
+            title.SetFont(m_clock_base_font);
+            title.SetTextY(m_clock_text_y);
+        }
+        else
+        {
+            const float k = _max(0.5f, avail / w * 0.98f);
+            m_clock_k = k;
+            m_clock_font->SetWidthScale(m_clock_sx * k);
+            m_clock_font->SetHeightScale(m_clock_sy * k);
+            float dy = (m_clock_base_font->CurrentHeight_() - m_clock_font->CurrentHeight_()) * 0.5f;
+            UI()->ClientToScreenScaledHeight(dy);
+            title.SetFont(m_clock_font);
+            title.SetTextY(m_clock_text_y + (float)iFloor(dy));
+        }
+    }
+}
+
 bool CUIPdaWnd::OnKeyboard(int dik, EUIMessages keyboard_action)
 {
     if (WINDOW_KEY_PRESSED == keyboard_action && IsShown())

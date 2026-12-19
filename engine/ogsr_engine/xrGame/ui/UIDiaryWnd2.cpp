@@ -42,7 +42,8 @@ void CUIDiaryWnd::Show(bool status)
         Reload((EDiaryFilter)m_FilterTab->GetActiveIndex());
 }
 
-void RearrangeTabButtons(CUITabControl* pTab, xr_vector<Fvector2>& vec_sign_places);
+struct TabFit; // NLC: PDA-only fitting, declared in UIPdaWnd.h
+void RearrangeTabButtons(CUITabControl* pTab, xr_vector<Fvector2>& vec_sign_places, TabFit* fit = nullptr);
 
 void CUIDiaryWnd::Init()
 {
@@ -254,6 +255,9 @@ void CUIDiaryWnd::Reset()
     m_UINewsWnd->Reset();
     ResetJournal();
 }
+
+// NLC: news items are wrapped when added; CUIPdaWnd calls this after a font size change.
+void CUIDiaryWnd::ReflowNews() { m_UINewsWnd->Reset(); }
 
 void CUIDiaryWnd::FillNews()
 {

@@ -59,6 +59,7 @@ function PDAAdd:InitControls()
 	self.main_btn = xml:InitButton("btn_show_timer", self.stat)
 	-- [HE-PORT]
 	self.battery = xml:InitStatic("battery_static", self.stat)
+	self.battery_y = self.battery:GetWndPos().y
 	self:UpdateBattery()
 	self:Register(self.main_btn, "button_timer")
 	-- [HE-PORT]
@@ -167,9 +168,36 @@ function PDAAdd:CheckRadDevice()
 	return false
 end
 
+-- NLC: put the battery label into the slot the engine leaves after the PDA tab row
+-- (pda_tab_status_slot, docs/PDA_TAB_LAYOUT_DESIGN.md). Without the slot (older exe) the XML place stays.
+-- luabind returns a new wrapper per call, so windows are not compared; x is summed up to the root instead.
+local function abs_x(w)
+	local x = 0
+	for _ = 1, 16 do
+		if not w then break end
+		x = x + w:GetWndPos().x
+		w = w:GetParent()
+	end
+	return x
+end
+
+function PDAAdd:PlaceBattery()
+	local slot = self.owner:FindChild("pda_tab_status_slot")
+	if not slot then return end
+	local font = slot:GetFont()
+	if font then self.battery:SetFont(font) end -- the row may use a scaled-down font
+	local x = abs_x(slot) - abs_x(self.owner)
+	local width = slot:GetWidth()
+	if x == self.battery_x and width == self.battery_w then return end
+	self.battery_x, self.battery_w = x, width
+	self.battery:SetWndPos(x, self.battery_y)
+	self.battery:SetWidth(width)
+end
+
 -- [HE-PORT]
 function PDAAdd:UpdateBattery()
 	if not self.battery then return end
+	self:PlaceBattery()
 	local pct = pda_battery.get_percent()
 	if not pct then
 		self.battery:SetText("")

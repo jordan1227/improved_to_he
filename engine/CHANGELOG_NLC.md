@@ -5,6 +5,16 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.54 (2026-12-19)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `6F7BCDDED12D4CED712D2BB91D03F6A2BBF07C3E9AF37DC011E4EAA31AA06CF6` (archived with its PDB in `nlc_tools/builds/20261219_232103_6f7bcdde`).
+- **Status:** accepted 2026-12-19. PDA tab row fitting (`docs/PDA_TAB_LAYOUT_DESIGN.md`).
+- **PDA tabs no longer run into the battery label.** `RearrangeTabButtons` packs the row against `fit_right` from `pda.xml` and keeps room for `reserve_text` (`pda_tab_reserve`): `//` separators first, then `/`, then its own font instance `font_pda_tabs` scaled down until the row and the reserve fit (down to 0.5). The row is laid out again on every PDA open, so the font size option and resolution changes apply. A marker window `pda_tab_status_slot` after the row carries the position and font for the battery label (`ui_pda_addons.script`). Logged as `[PDA tabs] layout pass N (font k=..)`.
+- **PDA clock fits its box.** When `fit_text` (`00:00 00/00/0000`) is wider than the clock title, the clock switches to `font_pda_clock` scaled to fit (`timer_frame_line fit_font/fit_text`).
+- **News and task lists rewrap after a font size change.** Their items are wrapped once when added; the PDA now rebuilds the news list and reloads the task list on the first open after `g_font_scale_x/y` changed.
+- **Required game data:** `fonts.ltx`, `ui\pda.xml`, `ui\ui_pda_add.xml`, `text\rus|eng\st_pda_he.xml`, `scripts\ui\ui_pda_addons.script`.
+
 ## nlc-3.612.53 (2026-12-19)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
