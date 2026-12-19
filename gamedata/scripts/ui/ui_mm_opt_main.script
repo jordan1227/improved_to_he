@@ -267,7 +267,7 @@ end
 
 function options_dialog:UpdateOptValues(flag) --true - применить настройки, false - отменить настройки, nil - просто обновить дефолтные значения
 	local OptMgr = COptionsManager()
-	local opt_tbl = {"mm_opt_video_preset", "mm_opt_video", "mm_opt_video_adv", "mm_opt_video_shaders", "mm_opt_gameplay", "mm_opt_sound", "mm_opt_controls", "key_binding"}
+	local opt_tbl = {"mm_opt_video_preset", "mm_opt_video", "mm_opt_video_adv", "mm_opt_video_shaders", "mm_opt_gameplay", "mm_opt_font", "mm_opt_sound", "mm_opt_controls", "key_binding"}
 	for _, opt_name in ipairs(opt_tbl) do
 		if flag == true then
 			OptMgr:SaveValues(opt_name)
@@ -303,6 +303,9 @@ function options_dialog:InitCallBacks()
 	self:AddCallback("btn_shaders_default", ui_events.STATIC_FOCUS_RECEIVED, self.HintRefresh, self)
 	self:AddCallback("btn_interface", ui_events.BUTTON_CLICKED, self.OnBtnInterface, self)
 	self:AddCallback("btn_interface_back", ui_events.BUTTON_CLICKED, self.OnInterfaceBack, self)
+	self:AddCallback("btn_font_less", ui_events.BUTTON_CLICKED, function() self:StepFontSize(-5) end)
+	self:AddCallback("btn_font_more", ui_events.BUTTON_CLICKED, function() self:StepFontSize(5) end)
+	self:AddCallback("btn_interface_font", ui_events.BUTTON_CLICKED, self.OnBtnInterfaceFont, self)
 	self:AddCallback("btn_status_display", ui_events.BUTTON_CLICKED, self.OnBtnStatusDisplay, self)
 	self:AddCallback("btn_interface", ui_events.STATIC_FOCUS_RECEIVED, self.HintRefresh, self)
 	self:AddCallback("btn_interface_back", ui_events.STATIC_FOCUS_RECEIVED, self.HintRefresh, self)
@@ -318,6 +321,10 @@ function options_dialog:InitCallBacks()
     self:AddCallback("btn_gameplay_default",  ui_events.BUTTON_CLICKED,  self.OnBtnDefGameplay,  self)	
 end
 
+local function preview_interface_font(name)
+	if game_options.apply_interface_font then game_options.apply_interface_font(name) end
+end
+
 function options_dialog:OnBtnDefGameplay()
 --	if level.present() then
 		game_options.reset_to_default()
@@ -326,11 +333,86 @@ function options_dialog:OnBtnDefGameplay()
 
 	local opt				= COptionsManager()
 	opt:SetCurrentValues	("mm_opt_gameplay")
+	opt:SetCurrentValues("mm_opt_font")
 	self:GameSetupMenuLoad(false)
+	self:ShowInterfaceFont("default")
+	preview_interface_font("default")
 end
 
 -- NLC (docs/HAND_STATUS_DESIGN.md): status display = the engine flag of the classic icons + game_options.HandStatusPods.
 -- 1 hand pods, 2 pods and icons, 3 icons only. The choice applies with the accept button.
+local font_names = {"default", "Graffiti", "Letterica", "Arial"}
+
+local function font_label(index)
+	return index == 1 and game.translate_string("ui_mm_gameplay_default") or font_names[index]
+end
+
+function options_dialog:InitFontList(xml, row, scroll)
+	self.font_row = row
+	self.font_scroll = scroll
+	self.font_row_height = row:GetHeight()
+	self.font_buttons = {}
+	for i, name in ipairs(font_names) do
+		local id = "font_choice_" .. i
+		local button = xml:Init3tButton("tab_gameplay:btn_interface_font", row)
+		button:SetWndPos(195, self.font_row_height * i + 1)
+		button:SetText(font_label(i))
+		button:Show(false)
+		self.font_buttons[i] = button
+		self:Register(button, id)
+		self:AddCallback(id, ui_events.BUTTON_CLICKED, function()
+			self:ShowInterfaceFont(name)
+			preview_interface_font(name)
+		end)
+	end
+end
+
+function options_dialog:SetFontListOpen(open)
+	if not self.font_buttons then return end
+	self.font_list_open = open
+	for i, button in ipairs(self.font_buttons) do
+		button:SetText((i == self.font_index and "> " or "") .. font_label(i))
+		button:Show(open)
+	end
+	self.font_row:SetHeight(self.font_row_height * (open and #font_names + 1 or 1))
+	self.font_scroll:ForceUpdate()
+	self.btn_interface_font:SetText(font_label(self.font_index) .. (open and "  ^" or "  v"))
+end
+
+function options_dialog:ShowInterfaceFont(name)
+	self.font_index = 1
+	for i, value in ipairs(font_names) do
+		if name == value then self.font_index = i end
+	end
+	if self.font_buttons then
+		self:SetFontListOpen(false)
+	elseif self.btn_interface_font then
+		self.btn_interface_font:SetText(font_label(self.font_index))
+	end
+end
+
+function options_dialog:OnBtnInterfaceFont()
+	self:SetFontListOpen(not self.font_list_open)
+end
+
+local function font_percent()
+	return math.floor(get_console():get_float("g_font_scale_y") * 100 + 0.5)
+end
+
+function options_dialog:ShowFontSize()
+	self.font_percent:SetText(tostring(font_percent()) .. "%")
+end
+
+function options_dialog:StepFontSize(delta)
+	if self.font_list_open then self:SetFontListOpen(false) end
+	local size = math.max(50, math.min(200, font_percent() + delta))
+	local con = get_console()
+	con:execute("g_font_scale_x " .. tostring(size / 100))
+	con:execute("g_font_scale_y " .. tostring(size / 100))
+	COptionsManager():SetCurrentValues("mm_opt_font")
+	self:ShowFontSize()
+end
+
 local STATUS_MODES = { "ui_mm_status_display_pods", "ui_mm_status_display_both", "ui_mm_status_display_icons" }
 
 function options_dialog:ShowStatusDisplay(mode)
@@ -394,6 +476,8 @@ function options_dialog:GameSetupMenuLoad(reset_gameplay)
     self.manual_hold_breath_toggle:SetCheck( game_options.ManualHoldBreathToggleMode )
     self.watch_toggle:SetCheck( game_options.WatchToggleMode )
 	self.pda_reader_classic:SetCheck( game_options.PdaReaderClassic )
+	self:ShowInterfaceFont(game_options.InterfaceFont)
+	self:ShowFontSize()
 	self:LoadStatusDisplay()
 	self.visible_body:SetCheck( game_options.VisibleBody )
 	self.gravity_anomaly_shake:SetCheck( game_options.GravityAnomalyShake )
@@ -518,6 +602,7 @@ function options_dialog:OnPresetChanged()
 end
 
 function options_dialog:OnBtnAccept()
+	if self.font_list_open then self:SetFontListOpen(false) end
 	self:UpdateOptValues(true)
 
 	-- sivol: interactive branches follow the combined "interactive grass" option (also after preset changes)
@@ -533,6 +618,7 @@ function options_dialog:OnBtnAccept()
 end
 
 function options_dialog:OnBtnCancel()
+	preview_interface_font(game_options.InterfaceFont)
 	self:UpdateOptValues(false)
 	self:GameSetupMenuLoad()
 
@@ -543,6 +629,7 @@ function options_dialog:OnBtnCancel()
 end
 
 function options_dialog:OnTabChange()
+	if self.font_list_open then self:SetFontListOpen(false) end
 	self.dlg_video:Show(false)
 	self.dlg_sound:Show(false)
 	self.dlg_gameplay:Show(false)
@@ -584,6 +671,7 @@ function options_dialog:OnBtnShaders()
 end
 
 function options_dialog:OnBtnInterface()
+	if self.font_list_open then self:SetFontListOpen(false) end
 	self.dlg_gameplay:Show(false)
 	self.dlg_interface:Show(true)
 
@@ -592,6 +680,7 @@ function options_dialog:OnBtnInterface()
 end
 
 function options_dialog:OnInterfaceBack()
+	self:ShowFontSize()
 	self.dlg_interface:Show(false)
 	self.dlg_gameplay:Show(true)
 
@@ -624,7 +713,9 @@ function options_dialog:OnKeyboard(dik, keyboard_action)
 	end
 	if keyboard_action == ui_events.WINDOW_KEY_PRESSED then
 		if dik_to_bind(dik) == key_bindings.kQUIT then
-			if self.dlg_interface:IsShown() then
+			if self.font_list_open then
+				self:SetFontListOpen(false)
+			elseif self.dlg_interface:IsShown() then
 				self:OnInterfaceBack()
 			elseif self.dlg_video_adv:IsShown() or self.dlg_shaders:IsShown() then
 				self.dlg_video_adv:Show(false)
@@ -632,8 +723,7 @@ function options_dialog:OnKeyboard(dik, keyboard_action)
 				self.dlg_video:Show(true)
 				self.current_view = 1
 			else
-				self:GetHolder():start_stop_menu(self, true)
-				self.owner:Show(true)
+				self:OnBtnCancel()
 			end
 			self:HintRefresh()
 		end
@@ -676,5 +766,10 @@ function options_dialog:GameSetupMenuSave()
 	game_options.AdrenalineFx              = self.adrenaline_fx:GetCheck()
 
 	log3( "game_options is %s", game_options.IconsDialogue )
+	local font = font_names[self.font_index]
+	if font and font ~= game_options.InterfaceFont then
+		preview_interface_font(font)
+		game_options.InterfaceFont = font
+	end
 	game_options.save_game_options()
 end

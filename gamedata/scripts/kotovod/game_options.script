@@ -32,6 +32,7 @@ BodyHealth					= true
 ActorIconOutfit				= true
 -- [HE-PORT]
 BlowArtBoxDegrade			= true
+InterfaceFont = "default"
 AlifePresetNew				= "default"
 -- [sivol]
 SprintFov                    = true
@@ -88,6 +89,53 @@ function sync_balance_value()
 	end
 	BalanceValue = ( tonumber( d ) == 0 )
 	return BalanceValue
+end
+
+local fonts = {
+	{"arial_14", "arial_14", 12.22, 25, 3, 8, 1},
+	{"arial_21", "arial_21", 18.53, 36, 4, 9, 2},
+	{"graffiti19_russian", "graff_19", 17.75, 32, 3, 9, 1},
+	{"graffiti22_russian", "graff_22", 20.72, 37, 4, 9, 2},
+	{"graff_32", "graff_32", 30.53, 55, 5, 10, 2},
+	{"graff_40", "graff_40", 37.91, 68, 6, 10, 2},
+	{"graff_50", "graff_50", 47.47, 84, 7, 10, 2},
+	{"letterica16_russian", "letter_16", 13.88, 28, 3, 8, 1},
+	{"letterica18_russian", "letter_18", 15.63, 31, 3, 9, 1},
+	{"letter_25", "letter_25", 21.91, 44, 4, 10, 2}
+}
+local families = {Graffiti = 5, Letterica = 6, Arial = 7}
+local variants = {texture800 = "_800", texture = "_1024", texture1600 = "_1600"}
+
+local function set_font_textures(ini, column)
+	for _, slot in ipairs(fonts) do
+		local section = "ui_font_" .. slot[1]
+		local face = fonts[slot[column]] or slot
+		for key, suffix in pairs(variants) do
+			ini:w_string(section, key, "ui\\ui_font_" .. face[2] .. suffix)
+		end
+		ini:w_float(section, "scale_x", slot[3] / face[3])
+		ini:w_float(section, "scale_y", slot[4] / face[4])
+	end
+end
+
+function apply_interface_font(name)
+	local column = families[name]
+	local ini = system_ini()
+	local changed = false
+	for _, slot in ipairs(fonts) do
+		local face = fonts[slot[column]] or slot
+		if ini:r_string("ui_font_" .. slot[1], "texture") ~= "ui\\ui_font_" .. face[2] .. "_1024" then
+			changed = true
+			break
+		end
+	end
+	if not changed then return end
+	local readonly = ini.readonly
+	ini.readonly = false
+	local ok, err = pcall(set_font_textures, ini, column)
+	ini.readonly = readonly
+	if not ok then error(err) end
+	get_console():execute("vid_restart")
 end
 
 function save_game_options()
