@@ -9,7 +9,8 @@ local REPLY_CHANCE = 35
 local REPLY_DELAY = 14 -- real seconds after the rumour
 
 local groups = nil
-local replies = nil
+local replies = nil -- { id, kinds = { kind = true } or nil for any }
+local kind_of = nil -- rumour key -> claim | ominous | request | mood, default claim
 
 local function split(s)
 	local out = {}
@@ -40,8 +41,20 @@ local function load_data()
 	end
 	replies = {}
 	for i = 0, ini:line_count("he_rumour_replies") - 1 do
-		local res, id = ini:r_line("he_rumour_replies", i, "", "")
-		if id and id ~= "" then table.insert(replies, id) end
+		local res, id, val = ini:r_line("he_rumour_replies", i, "", "")
+		if id and id ~= "" then
+			local kinds = nil
+			if val and val ~= "" then
+				kinds = {}
+				for _, k in ipairs(split(val:gsub(",", " "))) do kinds[k] = true end
+			end
+			table.insert(replies, { id = id, kinds = kinds })
+		end
+	end
+	kind_of = {}
+	for i = 0, ini:line_count("he_rumour_kinds") - 1 do
+		local res, id, val = ini:r_line("he_rumour_kinds", i, "", "")
+		if id and id ~= "" and val and val ~= "" then kind_of[id] = val end
 	end
 end
 
@@ -76,11 +89,29 @@ local function pool(st)
 	return fresh, all
 end
 
-local function sender_name()
-	local name = news_main.random_sender_name(level.name())
-	if name then return name end
-	local first, last = amk_names_lists.get_strings()
-	return first .. " " .. last
+-- [HE-PORT] avoid: the name that said the rumour, so a reply never comes from the same sender
+local function sender_name(avoid)
+	for _ = 1, 8 do
+		local name = news_main.random_sender_name(level.name())
+		if name and name ~= avoid then return name end
+	end
+	for _ = 1, 8 do
+		local first, last = amk_names_lists.get_strings()
+		local name = first .. " " .. last
+		if name ~= avoid then return name end
+	end
+	return "Stalker"
+end
+
+-- [HE-PORT] a reply answers only a rumour of a kind it fits (a request is not "Брехня."); nil: none fits
+local function pick_reply(key)
+	local kind = kind_of[key] or "claim"
+	local ok = {}
+	for _, r in ipairs(replies) do
+		if not r.kinds or r.kinds[kind] then table.insert(ok, r.id) end
+	end
+	if #ok == 0 then return nil end
+	return ok[lua_random(#ok)]
 end
 
 local function say_one(st)
@@ -92,10 +123,11 @@ local function say_one(st)
 	end
 	local key = fresh[lua_random(#fresh)]
 	st.used[key] = true
-	sak.send_tip(game.translate_string(key), sender_name(), 0, 15, "default", "pda_news", "gray")
-	if lua_random(100) <= REPLY_CHANCE then
-		local reply = replies[lua_random(#replies)]
-		sak.send_tip(game.translate_string(reply), sender_name(), REPLY_DELAY, 10, "default", "pda_news", "gray")
+	local author = sender_name()
+	sak.send_tip(game.translate_string(key), author, 0, 15, "default", "pda_news", "gray")
+	local reply = lua_random(100) <= REPLY_CHANCE and pick_reply(key) or nil
+	if reply then
+		sak.send_tip(game.translate_string(reply), sender_name(author), REPLY_DELAY, 10, "default", "pda_news", "gray")
 	end
 	return true
 end

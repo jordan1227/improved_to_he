@@ -166,7 +166,9 @@ local function fill(text, t)
 	return text
 end
 
--- tags of a line (docs/NEWS_VOICE_STYLE.md): t<min>-<max> mutant tier, c<min>-<max> group size, k<kind>+<kind>
+-- tags of a line (docs/NEWS_VOICE_STYLE.md): t<min>-<max> mutant tier, c<min>-<max> group size, k<kind>+<kind>,
+-- w<class>+<class> weather class (clear pasmurno rain groza); a line with a w tag needs ctx.wclass,
+-- d<part>+<part> time of day (morning evening night); a line with a d tag needs ctx.part
 local function line_ok(id, ctx)
 	local raw = load_cfg().meta[id]
 	if raw == nil or ctx == nil then return true end
@@ -183,6 +185,18 @@ local function line_ok(id, ctx)
 			local found = false
 			for kind in string.gmatch(body, "[^+]+") do
 				if kind == ctx.kind then found = true end
+			end
+			if not found then return false end
+		elseif k == "d" then
+			local found = false
+			for part in string.gmatch(body, "[^+]+") do
+				if part == ctx.part then found = true end
+			end
+			if not found then return false end
+		elseif k == "w" then
+			local found = false
+			for cls in string.gmatch(body, "[^+]+") do
+				if cls == ctx.wclass then found = true end
 			end
 			if not found then return false end
 		end
@@ -426,11 +440,12 @@ local function send(text, name, id, prio, delay_lo, delay_hi, force)
 	end
 end
 
-local function maybe_reply(tone, st, level_name, pos, author_id, text)
+-- ctx: what the line was about (wclass), so the reply can be chosen to fit it (see line_ok tags)
+local function maybe_reply(tone, st, level_name, pos, author_id, text, ctx)
 	local c = load_cfg().num
 	if lua_random(100) > c.reply_chance then return end
 	if not ready(st, "reply", c.reply_cd) then return end
-	reply_for[text] = { tone = tone, level = level_name, pos = pos, author = author_id }
+	reply_for[text] = { tone = tone, level = level_name, pos = pos, author = author_id, ctx = ctx }
 end
 
 -- news_main.on_news calls this after it showed the queued text
@@ -442,7 +457,7 @@ function after_show(text)
 	local st = state()
 	local c = load_cfg().num
 	local name, id, v = speaker(r.author, st, nil, "world", r.author)
-	local line = pick({ "reply_" .. r.tone .. "_" .. v, "reply_" .. r.tone .. "_any" }, st, "reply")
+	local line = pick({ "reply_" .. r.tone .. "_" .. v, "reply_" .. r.tone .. "_any" }, st, "reply", r.ctx)
 	if line == nil then return end
 	st.last.reply = gm()
 	save(st)
@@ -685,7 +700,8 @@ local function emit_plr(b, rep, st, force, tier_force, voice_force)
 		text = fill(text, slots)
 	end
 	send(text, sender.name, sender.id, 1, 300, 900, force)
-	maybe_reply("kill_ok", st, b.level, b.pos, sender.id, text)
+	-- [HE-PORT] the report is about someone else's kill: the reply must not praise the reporter (reply_plr_<kind>_*)
+	maybe_reply("plr_" .. rep.kind, st, b.level, b.pos, sender.id, text)
 	log2("[news_voice] player kill %s x%s seen=%d heard=%d -> %s by %s (%s) group=%s", tostring(b.kind or b.own_voice), tostring(b.count), #b.saw, #b.heard, rep.kind, sender.name, tostring(voice), tostring(group))
 	return true
 end
@@ -825,7 +841,7 @@ local function emit_weather(new, phase, voice, name, id, st, force)
 	local line = pick(chain, st, "weather")
 	if line == nil then return false end
 	send(line, name, id, 0, 10, 50, force)
-	maybe_reply("weather", st, level.name(), db.actor:position(), id, line)
+	maybe_reply("weather", st, level.name(), db.actor:position(), id, line, { wclass = new })
 	log2("[news_voice] weather %s %s by %s (%s)", new, phase, name, voice)
 	return true
 end
@@ -879,7 +895,7 @@ local function emit_time(kind, voice, name, id, st, force, slvl)
 	local line = pick(chain, st, "time")
 	if line == nil then return false end
 	send(line, name, id, 0, 10, 50, force)
-	maybe_reply("time", st, level.name(), db.actor:position(), id, line)
+	maybe_reply("time", st, level.name(), db.actor:position(), id, line, { part = kind })
 	log2("[news_voice] time %s by %s (%s)", kind, name, voice)
 	return true
 end
@@ -972,6 +988,13 @@ local function on_party(kind, ctx)
 	return true
 end
 
+-- NOTE (investigated 2026-12-20, do not dig again): only party_start / party_end are ever sent (olr_patrols.notify).
+-- The generic kinds below (raid_start, raid_end, loss, hunt_start, hunt_end, flee) were a placeholder from the
+-- news overhaul that A-life never wired; their text pools (olr_<kind>_*) were deleted in pass 3, so this branch
+-- makes no line. A-life narrates its own events (say_line / sak.send_tip in olr_*), offline hunt deaths reach news
+-- through news_main.on_offline_death, olr_raids is off outside the legacy preset. Kept on purpose; to revive it,
+-- write the pools and call it from the one A-life event that has no line today. See docs/NEWS_OVERHAUL_DESIGN.md
+-- "A-life hook".
 -- kind: raid_start, raid_end, loss, hunt_start, hunt_end, flee, party_start, party_end
 -- ctx: level (required), pos (optional), n (number), mob (kind name), name/id (sender), voice
 function on_olr_event(kind, ctx)
