@@ -1664,17 +1664,56 @@ function x16_documents_info()
 		db.actor:give_info_portion("yan_x16_documents_gain")
 	end
 end
+-- The deserter's reward for the demob album: four boxes of 5.45 AP (120 rounds) and two distinct picks from
+-- a fixed list, taken from what he carried out of the catacombs. The picks come from a seeded stream, so a
+-- reload of the same save rolls the same items. (The old version indexed the flat name/count table of
+-- nagrad.level_2 directly, so about half of its rolls were count numbers, and nothing ever called it.)
+local redcatcher_albom_picks = {
+	{ "medkit", 3 },
+	{ "antirad", 3 },
+	{ "grenade_rgd5", 4 },
+	{ "ammo_5.45x39_fmj", 5 },
+	{ "ammo_7.62x39_fmj", 3 },
+}
 function add_redcatcher_albom_priz()
-	local item = ""
-	local count = lua_random(2,5)
-	for i=1,count do
-		local count2 = lua_random(1,3)
-		item = nagrad.level_2[lua_random(table.getn(nagrad.level_2))]
-		if item == "medkit_army" then
-			item = "medkit"
-		end
-		sak.create_items(item,count2)
+	sak.create_items( "ammo_5.45x39_ap", 4 )
+	local rng  = sivol_seeded_rng.new( "ratcatcher_album_prize" )
+	local pool = {}
+	for i, v in ipairs( redcatcher_albom_picks ) do pool[ i ] = v end
+	for n = 1, 2 do
+		local pick = table.remove( pool, rng:int( 1, #pool ) )
+		sak.create_items( pick[ 1 ], pick[ 2 ] )
 	end
+end
+
+-- Sidor keeps the demob album while he copies its pages and hands it back later (dialogs_escape.xml:
+-- escape_trader_jobs 163 takes it, sidor_album_back_dialog returns it). The elapsed game time is the
+-- authority for the return topic; the timer only sends the "come and get it" message and can be lost
+-- without harm.
+local SIDOR_ALBUM_HOURS = 6
+function sidor_album_taken()
+	set_value( "sidor_album_time", game.get_game_time():diffSec( game.CTime() ) )
+	timers.start_timer( "sidor_album_ready", 0, SIDOR_ALBUM_HOURS, 0, "sak_dialog.sidor_album_ready_tip()" )
+end
+function sidor_album_ready()
+	local t = get_value( "sidor_album_time" )
+	if t == nil then return true end -- info set without a stored time: never keep the album for good
+	return game.get_game_time():diffSec( game.CTime() ) - t >= SIDOR_ALBUM_HOURS * 3600
+end
+function sidor_album_not_ready()
+	return not sidor_album_ready()
+end
+function sidor_album_return()
+	-- guard: never hand out a second album if the hand-in failed to take the first one
+	if sak.have_items_count( "redcatcher_albom", 1 ) then return end
+	sak.create_items( "redcatcher_albom", 1 )
+end
+function redcatcher_albom_not_have()
+	return not sak.have_items_count( "redcatcher_albom", 1 )
+end
+function sidor_album_ready_tip()
+	if has_alife_info( "agr_album_returned" ) then return end
+	sak.send_tip( game.translate_string( "sidor_album_ready_sms" ), game.translate_string( "sidor_sms_h" ), 11, 20, "g_g", "sak", "red" )
 end
 
 local function is_ak_actor(s)
