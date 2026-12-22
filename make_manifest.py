@@ -95,6 +95,8 @@ VARIANT_CATEGORIES = {
     "Опционально/болтяры/": "gamedata/variant_bolt.ltx",
     "Опционально/музыка/": "gamedata/variant_music.ltx",
 }
+# The `name = ...` line of a marker file; whole value, comments and padding off.
+VARIANT_NAME_RE = re.compile(r"^[ \t]*name[ \t]*=[ \t]*([^;\r\n]*[^;\s])", re.MULTILINE)
 # A pack's file is protected when the build ships the same path, and always for
 # scripts: X-Ray addresses a module by bare filename, so a pack script sitting in
 # its own subfolder still shadows -- and is shadowed by -- a shipped module.
@@ -136,12 +138,45 @@ def tracked_files(repo_dir, rev):
     return [it for it in all_files(repo_dir, rev) if wanted(it[0])]
 
 
-def variant_keep(everything, shipped):
+def variant_names(repo_dir, everything):
+    """-> {(category prefix, pack folder): variant name from the pack's marker}.
+
+    The launcher looks a pack up by the `name` written in its marker and reads a
+    #keep line only up to the first space, so the manifest has to carry exactly
+    that name and not the folder's.
+    """
+    names = {}
+    for path, sha, _ in everything:
+        for prefix, marker in VARIANT_CATEGORIES.items():
+            if not path.startswith(prefix):
+                continue
+            folder, _, rel = path[len(prefix):].partition("/")
+            if rel != marker:
+                break
+            text = git(repo_dir, "cat-file", "blob", sha, binary=True).decode("cp1251")
+            found = VARIANT_NAME_RE.search(text)
+            if not found:
+                raise SystemExit("%s: no 'name = ...' line" % path)
+            name = found.group(1)
+            if re.search(r"\s", name):
+                raise SystemExit("%s: variant name %r must not contain spaces"
+                                 % (path, name))
+            if name.lower() in (other.lower() for other in names.values()):
+                raise SystemExit("%s: variant name %r is already used by another pack"
+                                 % (path, name))
+            names[(prefix, folder)] = name
+            break
+    return names
+
+
+def variant_keep(everything, shipped, names):
     """-> {variant name: [paths the launcher must not touch]}.
 
-    `everything` is the whole tree, `shipped` the set of paths in the manifest.
+    `everything` is the whole tree, `shipped` the set of paths in the manifest,
+    `names` the result of variant_names().
     """
     owned = {}
+    unmarked = set()
     for path, _, _ in everything:
         for prefix, marker in VARIANT_CATEGORIES.items():
             if not path.startswith(prefix):
@@ -154,8 +189,13 @@ def variant_keep(everything, shipped):
                     and rel != marker and rel not in shipped \
                     and not rel.startswith(KEEP_ALWAYS_PREFIXES):
                 break
-            owned.setdefault(name, []).append(rel)
+            if (prefix, name) not in names:
+                unmarked.add(prefix + name)
+                break
+            owned.setdefault(names[(prefix, name)], []).append(rel)
             break
+    for folder in sorted(unmarked):
+        print("WARNING: %s has no marker file, updates will overwrite it" % folder)
     for name in owned:
         owned[name] = sorted(set(owned[name]))
     return owned
@@ -262,7 +302,8 @@ def build(repo_dir, rev, repo, ref, worktree=False, worktree_paths=(),
     items = [it for it in everything if wanted(it[0])]
     if not items:
         raise SystemExit("nothing matched the include rules -- wrong repo dir?")
-    keep = variant_keep(everything, {p for p, _, _ in items})
+    keep = variant_keep(everything, {p for p, _, _ in items},
+                        variant_names(repo_dir, everything))
     hashes = (worktree_hashes(repo_dir, items, progress=progress) if worktree
               else blob_hashes(repo_dir, [sha for _, sha, _ in items],
                               progress=progress))
