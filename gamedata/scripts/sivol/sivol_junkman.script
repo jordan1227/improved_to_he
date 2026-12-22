@@ -1,0 +1,531 @@
+-- sivol: Lyoha the Junkman (hos_junkman, Sanatorium), docs/JUNKMAN_DESIGN.md
+--   arrival 32-48 game hours after the hospital burer dies, given only while the player is off the hospital level (5)
+--   scrip: trade and barter with him use one pool (barter_money["hos_junkman"]); leftover is paid out in real money at
+--          a quarter, half after Strelok's AK (4.2), by the "settle" dialog line or on leaving his room (in_hos_junkman)
+--   barter stock: one seeded batch of guns / outfits per 48 game hours, no refill between; a rare one is named in his
+--          greeting while it is unsold (11)
+--   "how's business": once per visit, run-aware lines (8.2); lore topics (8.1); the note near his spot (6)
+-- console:
+--   fl sivol_junkman.status()      everything about him and his state in the log
+--   fl sivol_junkman.revive()      brings him back from his all.spawn entry if he is dead or gone
+--   fl sivol_junkman.new_batch()   the 48 hours are over: the next barter batch comes within 10 s (stay near him, no talk)
+--   fl sivol_junkman.arrive_now()  the arrival deadline passes now (he comes on the next check off the hospital level)
+
+local NAME = "hos_junkman"
+local STORY_ID = 457
+local LEVEL = "hospital"
+local K_BEFORE, K_AFTER = 0.25, 0.5
+local ARRIVE_KEY = "sivol_junkman.arrive_at"   -- game minutes
+local AK_KEY = "sivol_junkman.ak_sold"
+local REAL_KEY = "sivol_junkman.real_money"    -- real money put aside while his trade window is open
+local VISIT_KEY = "sivol_junkman.visit"        -- hospital level arrivals, counted on level change
+local ASKED_KEY = "sivol_junkman.asked"        -- { visit, at } of the last "how's business"
+local HIST_KEY = "sivol_junkman.talk_hist"     -- last generic line numbers
+local EVENTS_KEY = "sivol_junkman.events"      -- { day, who, kind, count, dead, used }
+local LORE_KEY = "sivol_junkman.lore"          -- { [1]=true, ... }
+local LAST_TIER_KEY = "sivol_junkman.last_tier"
+local STOCK_KEY = "sivol_junkman.stock"        -- { n, at, items = { { sect, cond, id, sold }, ... } }
+local STOCK_PERIOD = 48 * 60                   -- game minutes
+local STOCK_TRIES, STOCK_MAX = 7, 4
+-- the greeting hos_junkman_rare_<section>; the first one he has is named
+local RARE = { "scientific_outfit", "wpn_spas12", "wpn_fn2000", "wpn_bizon", "wpn_val" }
+local CHECK_MS = 10000
+local GENERIC_N = 12
+
+local swapped = false
+local next_check = 0
+local last_settle_text = ""
+local last_talk_text = ""
+
+local function log_line(fmt, ...)
+	log2("[sivol_junkman] " .. fmt, ...)
+end
+
+local function minutes()
+	return timers.Get_Game_Minutes() -- monotonic (misc.game_time_minutes wraps at month end)
+end
+
+local function day()
+	return math.floor(minutes() / 1440)
+end
+
+local function se_obj()
+	local se = alife():object(NAME)
+	if se and se:name() == NAME then return se end
+	return nil
+end
+
+local function present()
+	if not has_alife_info("add_hos_junkman") then return false end
+	local se = se_obj()
+	return se ~= nil and se:alive()
+end
+
+-- scrip pool ---------------------------------------------------------------------------------------------------------
+
+function pool()
+	return ( get_value("barter_money", {}) )[NAME] or 0
+end
+
+local function set_pool(v)
+	local bm = get_value("barter_money", {})
+	bm[NAME] = math.max(0, math.floor(v))
+	set_value("barter_money", bm)
+end
+
+local function rate()
+	return get_value(AK_KEY, false) and K_AFTER or K_BEFORE
+end
+
+local function tier(sum)
+	if sum >= 10000 then return 4 elseif sum >= 2500 then return 3 elseif sum >= 500 then return 2 end
+	return 1
+end
+
+local function fmt_sum(sum)
+	local s = tostring(sum)
+	local out = string.gsub(string.reverse(s), "(%d%d%d)", "%1 ")
+	out = string.reverse(out)
+	return ( string.gsub(out, "^ ", "") )
+end
+
+-- pays the pool out, returns the line (nil when there was nothing to pay)
+local function pay_out()
+	local p = pool()
+	if p <= 0 then return nil end
+	local sum = math.floor(p * rate())
+	set_pool(0)
+	if sum <= 0 then return nil end
+	db.actor:give_money(sum)
+	local t = tier(sum)
+	set_value(LAST_TIER_KEY, t)
+	local key = string.format("hos_junkman_pay_%s_%d", get_value(AK_KEY, false) and "ak" or "q", t)
+	log_line("paid out %d of %d scrip at %.2f (tier %d)", sum, p, rate(), t)
+	return ( string.gsub(game.translate_string(key), "%$sum", fmt_sum(sum)) )
+end
+
+-- trade window: real money aside, the pool in the wallet (barter does its own swap through tradein_start)
+local function on_trade_open()
+	local npc = level:get_second_talker()
+	if not ( npc and npc:name() == NAME ) then return end
+	if get_value("tradein_npc") == NAME then return end
+	if swapped then return end
+	set_value(REAL_KEY, db.actor:money())
+	db.actor:set_money(pool())
+	swapped = true
+end
+
+local function on_trade_hide()
+	if not swapped then return end
+	swapped = false
+	set_pool(db.actor:money())
+	db.actor:set_money(get_value(REAL_KEY, 0))
+	remove_value(REAL_KEY)
+end
+
+-- a save made with the trade window open cannot exist, but a crash between the two can: give the money back on load
+local function restore_stale_swap()
+	local real = get_value(REAL_KEY)
+	if real then
+		log_line("stale trade swap found: real money %d restored, wallet %d to the pool", real, db.actor:money())
+		set_pool(db.actor:money()) -- the wallet was the pool
+		db.actor:set_money(real)
+		remove_value(REAL_KEY)
+	end
+	if get_value("tradein_npc") == NAME then remove_value("tradein_npc") end -- no barter window survives a load
+end
+
+-- barter stock ------------------------------------------------------------------------------------------------------
+
+-- the batch depends on its number only (and the campaign), so a reload or a purchase cannot reroll it
+local function roll_batch(n)
+	local rng = sivol_seeded_rng.new("junkman_stock|" .. n)
+	local list = {}
+	for sect, rarity in pairs(kotovod.table_junkman_items) do table.insert(list, { sect = sect, rarity = rarity }) end
+	table.sort(list, function(a, b) return a.sect < b.sect end)
+	local items, taken = {}, {}
+	for _ = 1, STOCK_TRIES do
+		local rec = list[rng:int(1, #list)]
+		local pass = rng:int(15, 115) > rec.rarity
+		local outfit = rec.sect == "scientific_outfit" or rec.sect == "outfit_stalker_m2"
+		local cond = rng:int(outfit and 50 or 45, 60) / 100
+		if pass and not taken[rec.sect] and #items < STOCK_MAX then
+			taken[rec.sect] = true
+			table.insert(items, { sect = rec.sect, cond = cond })
+		end
+	end
+	return items
+end
+
+-- the server object of a stock record while it is still in his inventory
+local function stock_se(rec, owner_id)
+	local se = rec.id and alife():object(rec.id)
+	if se and se.parent_id == owner_id and se:section_name() == rec.sect then return se end
+	return nil
+end
+
+-- a new batch when it is due (what is left of the old one goes), and unsold items back when they are gone: his
+-- supplies restock (CPurchaseList::process) destroys everything he carries
+function stock_update(npc)
+	if not npc:alive() then return end
+	local owner = npc:id()
+	local st = get_value(STOCK_KEY)
+	local dirty = false
+	if not st or minutes() >= st.at + STOCK_PERIOD then
+		for _, rec in ipairs(st and st.items or {}) do
+			local se = not rec.sold and stock_se(rec, owner)
+			if se then alife():release(se, true) end
+		end
+		local n = ( st and st.n or 0 ) + 1
+		st = { n = n, at = minutes(), items = roll_batch(n) }
+		dirty = true
+		log_line("barter batch %d: %d items", n, #st.items)
+	end
+	for _, rec in ipairs(st.items) do
+		local cur = not rec.sold and rec.id and alife():object(rec.id)
+		if cur and cur.parent_id ~= owner and cur:section_name() == rec.sect then
+			rec.sold, dirty = true, true -- it exists, but not on him any more: not a restock loss
+		elseif not rec.sold and not stock_se(rec, owner) then
+			local se = misc.spawn_to(rec.sect, owner)
+			misc.process_spawn()
+			if se then
+				rec.id = se.id
+				dirty = true
+				params.upd_condition(se, rec.cond)
+				if string.sub(rec.sect, 1, 4) == "wpn_" then schedule.add("unload_weapon_" .. se.id, "sak_dialog.weapon_unload( " .. se.id .. " )", 250) end
+				log_line("barter batch %d: %s id=%d cond=%.2f", st.n, rec.sect, se.id, rec.cond)
+			end
+		end
+	end
+	if dirty then set_value(STOCK_KEY, st) end
+end
+
+-- on_trade: sold = the actor sold it to him
+local function on_trade(item, sold)
+	local npc = level:get_second_talker()
+	if not ( npc and npc:name() == NAME ) then return end
+	local st = get_value(STOCK_KEY)
+	if not st then return end
+	local id = item:id()
+	for _, rec in ipairs(st.items) do
+		if rec.id == id and rec.sect == item:section() then
+			rec.sold = not sold
+			set_value(STOCK_KEY, st)
+			return
+		end
+	end
+end
+
+-- the text of phrase 201
+function greet_text()
+	local st, se = get_value(STOCK_KEY), se_obj()
+	if st and se then
+		for _, sect in ipairs(RARE) do
+			for _, rec in ipairs(st.items) do
+				if rec.sect == sect and not rec.sold and stock_se(rec, se.id) then
+					return game.translate_string("hos_junkman_rare_" .. sect)
+				end
+			end
+		end
+	end
+	return game.translate_string("hos_junkman_dialog_start_201")
+end
+
+function new_batch()
+	local st = get_value(STOCK_KEY)
+	if not st then
+		log_line("new_batch: no batch yet, the first one comes when he is near")
+		return
+	end
+	st.at = minutes() - STOCK_PERIOD
+	set_value(STOCK_KEY, st)
+	log_line("new_batch: batch %d is over", st.n)
+end
+
+-- his room (in_hos_junkman.ltx) ------------------------------------------------------------------------------------
+
+function on_enter()
+end
+
+function on_leave()
+	-- old saves: the zone used to empty the wallet into actor_many; that wallet was scrip, the stash is real money
+	local old = get_value("actor_many")
+	if old then
+		set_pool(pool() + db.actor:money())
+		db.actor:set_money(old)
+		remove_value("actor_many")
+		log_line("old room stash %d restored", old)
+	end
+	if not present() then return end
+	local line = pay_out()
+	if line then
+		amk.send_tip(line, game.translate_string("hos_junkman_name"), 0, 15, "junkman", "news")
+	end
+end
+
+-- dialog ------------------------------------------------------------------------------------------------------------
+
+function has_scrip()
+	return pool() > 0
+end
+
+function settle()
+	last_settle_text = pay_out() or game.translate_string("hos_junkman_pay_none")
+end
+
+function settle_text()
+	return last_settle_text
+end
+
+function on_ak_sold()
+	set_value(AK_KEY, true)
+	log_line("Strelok's AK sold: payout rate %.2f", K_AFTER)
+end
+
+-- lore topics: 1 sanatorium, 2 burer, 3 where the junk goes
+function lore_left()
+	local l = get_value(LORE_KEY, {})
+	return not ( l[1] and l[2] and l[3] )
+end
+
+local function lore_open(n)
+	return not ( get_value(LORE_KEY, {}) )[n]
+end
+function lore1_open() return lore_open(1) end
+function lore2_open() return lore_open(2) end
+function lore3_open() return lore_open(3) end
+
+local function lore_done(n)
+	local l = get_value(LORE_KEY, {})
+	l[n] = true
+	set_value(LORE_KEY, l)
+end
+function lore1_done() lore_done(1) end
+function lore2_done() lore_done(2) end
+function lore3_done() lore_done(3) end
+
+-- "how's business" ----------------------------------------------------------------------------------------------------
+
+function can_ask_business()
+	local a = get_value(ASKED_KEY)
+	if not a then return true end
+	return get_value(VISIT_KEY, 0) > ( a.visit or 0 ) and minutes() - ( a.at or 0 ) >= 360
+end
+
+local function events()
+	local ev = get_value(EVENTS_KEY, {})
+	local d = day()
+	local keep = {}
+	for _, e in ipairs(ev) do
+		if d - ( e.day or 0 ) <= 7 then table.insert(keep, e) end
+	end
+	while #keep > 5 do table.remove(keep, 1) end
+	return keep
+end
+
+local function event_line(e)
+	local key
+	if e.dead then key = "hos_junkman_talk_e5"
+	elseif e.kind == "outfit" then key = "hos_junkman_talk_e4"
+	elseif ( e.count or 1 ) >= 5 then key = "hos_junkman_talk_e3"
+	elseif ( e.count or 1 ) >= 2 then key = "hos_junkman_talk_e2"
+	else key = "hos_junkman_talk_e1" end
+	return ( string.gsub(game.translate_string(key), "%$who", function() return e.who or "" end) )
+end
+
+local function pick_talk()
+	local ev = events()
+	-- a fresh event first, newest first
+	for i = #ev, 1, -1 do
+		if not ev[i].used then
+			ev[i].used = true
+			set_value(EVENTS_KEY, ev)
+			return event_line(ev[i])
+		end
+	end
+	set_value(EVENTS_KEY, ev)
+	local sales = 0
+	for _, e in ipairs(ev) do if not e.dead then sales = sales + 1 end end
+	local states = {}
+	if sales >= 3 then table.insert(states, "hos_junkman_talk_e6") end
+	if sales == 0 and has_alife_info("hos_junkman_new_gg") then table.insert(states, "hos_junkman_talk_s1") end
+	if get_value(AK_KEY, false) then table.insert(states, "hos_junkman_talk_s2") end
+	if get_value(LAST_TIER_KEY, 0) == 4 then table.insert(states, "hos_junkman_talk_s3") end
+	if #states > 0 and math.random(100) <= 50 then
+		local key = states[math.random(#states)]
+		if key == "hos_junkman_talk_s3" then set_value(LAST_TIER_KEY, 0) end
+		return game.translate_string(key)
+	end
+	local hist = get_value(HIST_KEY, {})
+	local used = {}
+	for _, n in ipairs(hist) do used[n] = true end
+	local free = {}
+	for n = 1, GENERIC_N do if not used[n] then table.insert(free, n) end end
+	local n = free[math.random(#free)]
+	table.insert(hist, n)
+	while #hist > 5 do table.remove(hist, 1) end
+	set_value(HIST_KEY, hist)
+	return game.translate_string("hos_junkman_talk_g" .. n)
+end
+
+function ask_business()
+	set_value(ASKED_KEY, { visit = get_value(VISIT_KEY, 0), at = minutes() })
+	last_talk_text = pick_talk()
+end
+
+function business_text()
+	return last_talk_text
+end
+
+-- olr_trader_runs: a runner sold him goods / died on the way to him
+function note_sale(who, kind, count)
+	local ev = events()
+	table.insert(ev, { day = day(), who = who, kind = kind, count = count })
+	while #ev > 5 do table.remove(ev, 1) end
+	set_value(EVENTS_KEY, ev)
+end
+
+function note_runner_dead(who)
+	local ev = events()
+	table.insert(ev, { day = day(), who = who, dead = true })
+	while #ev > 5 do table.remove(ev, 1) end
+	set_value(EVENTS_KEY, ev)
+end
+
+-- olr_trader_runs.trader_absent: nil when he can take a run
+function absent_reason()
+	if not has_alife_info("add_hos_junkman") then return "gone_for_now" end
+	return nil
+end
+
+-- the note --------------------------------------------------------------------------------------------------------
+
+function read_note()
+	local key
+	if has_alife_info("hos_junkman_umer") then key = "hos_junkman_note_dead"
+	elseif present() then key = get_value(AK_KEY, false) and "hos_junkman_note_present_ak" or "hos_junkman_note_present"
+	else key = "hos_junkman_note_absent" end
+	ui_hud_attention_blank.this_text = "content_" .. key -- a node of config\ui\ui_attention_blank.xml
+	local spwn = ui_hud_attention_blank.attention_univers_blank(get_hud())
+	level.start_stop_menu(spwn, true)
+end
+
+-- arrival ---------------------------------------------------------------------------------------------------------
+
+local function burer_dead()
+	return has_alife_info("burer_hos_dead") or has_alife_info("burer_hos_off") or get_value("nlc_hos_burer_dead", false) == true
+end
+
+-- hos_burer_hos.ltx death effect
+function on_burer_dead()
+	if get_value(ARRIVE_KEY) or has_alife_info("add_hos_junkman") then return end
+	local h = sivol_seeded_rng.new("junkman_arrival"):int(32, 48)
+	set_value(ARRIVE_KEY, minutes() + h * 60)
+	log_line("burer dead: arrives in %d game hours", h)
+end
+
+local function check_arrival(lname)
+	if has_alife_info("add_hos_junkman") then return end
+	if not burer_dead() then return end
+	local at = get_value(ARRIVE_KEY)
+	if not at then
+		-- migration: the burer died on a save before this module
+		set_value(ARRIVE_KEY, minutes() + 24 * 60)
+		log_line("burer was already dead: arrives in 24 game hours")
+		return
+	end
+	if minutes() < at or lname == LEVEL then return end
+	sak_dialog.pre_rolled_arts_set("c", 1, 3, nil, 1, "junkman_ak_rew")
+	db.actor:give_info_portion("add_hos_junkman")
+	log_line("arrived at the Sanatorium (player on %s)", tostring(lname))
+end
+
+-- sak.add_tail, every load; l_change = a real level transition
+function on_level_load(lname, l_change)
+	restore_stale_swap()
+	-- burer_hos_off now means "dead, any killer" (news rows 229-231); older actor kills only gave burer_hos_dead
+	if has_alife_info("burer_hos_dead") and not has_alife_info("burer_hos_off") then db.actor:give_info_portion("burer_hos_off") end
+	if l_change and lname == LEVEL then set_value(VISIT_KEY, get_value(VISIT_KEY, 0) + 1) end
+	check_arrival(lname)
+end
+
+local function on_update()
+	local now = time_global()
+	if now < next_check then return end
+	next_check = now + CHECK_MS
+	if not db.actor then return end
+	if not has_alife_info("add_hos_junkman") then return check_arrival(level.name()) end
+	if level.name() ~= LEVEL or swapped or get_value("tradein_npc") == NAME then return end
+	local se = se_obj()
+	local npc = se and se.online and level.object_by_id(se.id)
+	if npc and not npc:is_talking() then stock_update(npc) end
+end
+
+-- console -----------------------------------------------------------------------------------------------------------
+
+function status()
+	local function info(i) return tostring(has_alife_info(i)) end
+	log_line("status: burer_hos_dead=%s burer_hos_off=%s nlc_hos_burer_dead=%s add_hos_junkman=%s hos_junkman_umer=%s hos_junkman_new_gg=%s",
+		info("burer_hos_dead"), info("burer_hos_off"), tostring(get_value("nlc_hos_burer_dead", false)),
+		info("add_hos_junkman"), info("hos_junkman_umer"), info("hos_junkman_new_gg"))
+	local at = get_value(ARRIVE_KEY)
+	log_line("status: now=%d min, arrive_at=%s (%s), player level=%s, gg_in_hos_junkman=%s",
+		minutes(), tostring(at), at and string.format("%+.1f h", ( at - minutes() ) / 60) or "-", level.name(), info("gg_in_hos_junkman"))
+	log_line("status: scrip pool=%d rate=%.2f ak_sold=%s real_aside=%s old actor_many=%s visit=%d",
+		pool(), rate(), tostring(get_value(AK_KEY, false)), tostring(get_value(REAL_KEY)), tostring(get_value("actor_many")), get_value(VISIT_KEY, 0))
+	local st = get_value(STOCK_KEY)
+	if st then
+		local out = {}
+		for _, rec in ipairs(st.items) do
+			table.insert(out, string.format("%s %.2f%s", rec.sect, rec.cond, rec.sold and " (sold)" or ""))
+		end
+		log_line("status: barter batch %d, next in %.1f h: %s", st.n, ( st.at + STOCK_PERIOD - minutes() ) / 60, table.concat(out, ", "))
+	end
+	local se = se_obj()
+	if not se then
+		log_line("status: %s is not in the simulator", NAME)
+		return
+	end
+	local gg = game_graph()
+	local lvl = gg:valid_vertex_id(se.m_game_vertex_id) and alife():level_name(gg:vertex(se.m_game_vertex_id):level_id()) or "?"
+	local p = se.position
+	log_line("status: %s id=%d alive=%s online=%s level=%s pos=%.1f,%.1f,%.1f gv=%d lv=%d spawner=%s",
+		NAME, se.id, tostring(se:alive()), tostring(se.online), lvl, p.x, p.y, p.z, se.m_game_vertex_id, se.m_level_vertex_id,
+		tostring(xr_spawner.check_spawn(se)))
+	local npc = se.online and level.object_by_id(se.id)
+	if npc then
+		local st = db.storage[se.id]
+		log_line("status: health=%.2f wounded=%s scheme=%s dist=%.1f",
+			npc.health, tostring(xr_wounded.is_wounded(npc)), tostring(st and st.active_section),
+			npc:position():distance_to(db.actor:position()))
+	end
+end
+
+function revive()
+	local se = se_obj()
+	if se and se:alive() then
+		log_line("revive: he is alive (id=%d), nothing to do", se.id)
+		return
+	end
+	if se then
+		log_line("revive: releasing the corpse id=%d", se.id)
+		alife():release(se, true)
+	end
+	local sim = alife()
+	local new = sim:create(sim:spawn_id(STORY_ID))
+	db.actor:disable_info_portion("hos_junkman_umer")
+	log_line("revive: re-created from story id %d -> id=%s", STORY_ID, tostring(new and new.id))
+end
+
+function arrive_now()
+	set_value(ARRIVE_KEY, minutes())
+	log_line("arrive_now: deadline set to now; he comes on the next check off the hospital level")
+	if level.name() ~= LEVEL then check_arrival(level.name()) end
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_trade_open", fun = on_trade_open })
+	sm:subscribe({ signal = "on_trade_hide", fun = on_trade_hide })
+	sm:subscribe({ signal = "on_trade", fun = on_trade })
+	sm:subscribe({ signal = "on_update", fun = on_update })
+end

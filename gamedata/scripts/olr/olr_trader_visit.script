@@ -64,6 +64,8 @@ function evaluator_visit:evaluate()
 	st.next_check = now + CHECK_MS
 	st.lvid = olr_trader_runs.visit_spot(self.object)
 	st.sit = not st.lvid and olr_trader_runs.wait_spot(self.object) or nil
+	-- sivol: a trader who stepped out is let go without finish(): the next visit starts clean
+	if not st.lvid and st.wait_until and olr_trader_runs.is_host(self.object) then st.wait_until = nil end
 	if not st.lvid and ( st.restr_out or st.zone_on ) then restore_restrictions(self.object, st) end
 	return st.lvid ~= nil or st.sit ~= nil
 end
@@ -76,6 +78,7 @@ end
 
 function action_visit:move_state()
 	local st = self.st
+	if not st.move_state and olr_trader_runs.is_host(self.object) then st.move_state = "patrol" end
 	if not st.move_state then st.move_state = MOVE_STATES[math.random(#MOVE_STATES)] end
 	return st.move_state
 end
@@ -131,6 +134,7 @@ function action_visit:begin_walk()
 	if olr_cfg.log_census() then
 		log2("[olr_trader_visit] %s id=%d heads for vertex %d, %.0f m away", npc:name(), npc:id(), st.lvid, dist)
 	end
+	self.arrive_dist = olr_trader_runs.visit_arrive_dist(npc) or ARRIVE_DIST
 	self:walk()
 	if st.wait_until then
 		self:stand()
@@ -334,7 +338,7 @@ function action_visit:execute()
 		return
 	end
 	local dist = npc:position():distance_to(level.vertex_position(st.lvid))
-	if dist <= ARRIVE_DIST or ( npc:path_completed() and now - self.started >= SETTLE_MS ) then
+	if dist <= ( self.arrive_dist or ARRIVE_DIST ) or ( npc:path_completed() and now - self.started >= SETTLE_MS ) then
 		st.wait_until = now + olr_trader_runs.visit_wait_ms(npc)
 		self:stand()
 	elseif now >= self.kick then

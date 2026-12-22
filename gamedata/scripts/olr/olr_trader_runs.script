@@ -25,7 +25,7 @@ local EARNED_KEY = "nlc.olr_earned"
 local HAUL_KEY = "nlc.olr_haul_seen"
 local HAUL_COMMS = { "stalker", "green", "ecolog" }
 -- what a visitor lacks that this trader would hand him with his pay
-local NEED = { dan = "ammo_12x", pahom = "medkit", prosha = "kolbasa" }
+local NEED = { dan = "ammo_12x", pahom = "medkit", prosha = "kolbasa", junkman = "medkit" }
 local SIT_POSES = { "sit_ass", "sit_knee", "sit" }
 local FUEL_KEY = "nlc.olr_fuel_want"
 local FUEL_INFO = { fuel_esc = "kanistra_esc_not_over", fuel_bar = "kanistra_bar_not_over" }
@@ -40,6 +40,7 @@ local settings = {}
 local runs = nil
 local spot_owner = {}
 local receivers = {}
+local hosts = {} -- sivol: names of the traders of [trader_host]
 local given = {}
 local waiters = {}
 local haul_comm, haul_index = 1, 0
@@ -80,6 +81,16 @@ local function load_config()
 		local owner = traders[key] or errands[key]
 		if owner then
 			for n in string.gmatch(val, "%d+") do table.insert(owner.spots, tonumber(n)) end
+		end
+	end
+	-- sivol: a trader who steps out to his visitor (docs/JUNKMAN_DESIGN.md 9): his vertex, and how near the visitor is by then
+	for i = 0, ini:line_count("trader_host") - 1 do
+		local _, key, val = ini:r_line("trader_host", i, "", "")
+		local lvid, near, wmin, wmax = string.match(val, "(%d+)%s*,%s*([%d.]+)%s*,%s*([%d.]+)%s*,%s*([%d.]+)")
+		if traders[key] and lvid then
+			traders[key].host_lvid, traders[key].host_near = tonumber(lvid), tonumber(near)
+			traders[key].wait_min, traders[key].wait_max = tonumber(wmin), tonumber(wmax)
+			hosts[traders[key].name] = true
 		end
 	end
 	for i = 0, ini:line_count("trader_route") - 1 do
@@ -175,6 +186,18 @@ function kind_of(item)
 	return item_kind(item)
 end
 
+-- sivol: what a run may carry: item_kind plus spare outfits (only the junkman takes them, docs/JUNKMAN_DESIGN.md 9).
+-- Kept out of item_kind, which olr_gear, olr_robbery and olr_stash read as "valuable goods".
+local function run_kind(item)
+	local kind = item_kind(item)
+	if kind then return kind end
+	local section = item:section_name()
+	if isOutfit(item) and not ( get_bool(section, "quest_item", false) or amk_offline_alife.is_quest_thing(section) ) then
+		return "outfit"
+	end
+	return nil
+end
+
 -- Bes, Seryi and the like: a written name in the string table, where random stalkers have name_x lname_y keys
 function has_story_name(se)
 	local name = se.character_name
@@ -267,6 +290,10 @@ local function trader_absent(t)
 	end
 	if not se then return "gone" end
 	if IsStalker(se) and not se:alive() then return "dead" end
+	if t.key == "junkman" and sivol_junkman then
+		local why = sivol_junkman.absent_reason()
+		if why then return why end
+	end
 	if t.key == "prosha" then
 		if olr_store.get("nlc.olr_test_prosha_out") or sak_dialog.is_holiday_prosha() then return "out_today" end
 		-- his [spawner]: before info_way114a he is there until Petrenko's Yantar route starts, and nowhere after that for now
@@ -530,7 +557,7 @@ function take_haul(npc, sell_list, parts, skip_id)
 	end
 	local kinds = {}
 	for _, item in pairs(sell_list) do
-		local kind = item_kind(item)
+		local kind = run_kind(item)
 		if kind and kind ~= "part" and amk_offline_alife.get_item_cost(item) >= settings.run_min_cost then kinds[kind] = true end
 	end
 	local haul, points, rare = part_haul(parts, skip_id)
@@ -542,6 +569,7 @@ function take_haul(npc, sell_list, parts, skip_id)
 		haul_seen(npc.id, true)
 	end
 	if not next(kinds) then return sell_list end
+	if kinds.art or kinds.gun or kinds.part then kinds.outfit = nil end -- sivol: an outfit alone does not pick the trader
 	local t = pick_trader(npc, kinds)
 	if not t then
 		if haul then log2("[olr_trader_runs] %s id=%d has a haul of %d parts, %.1f points, and no trader in reach: %s", npc:name(), npc.id, #haul, points, explain_refusal(npc, { part = true })) end
@@ -556,7 +584,7 @@ function take_haul(npc, sell_list, parts, skip_id)
 		log2("[olr_trader_runs] %s id=%d carries %d parts, %.1f points, to %s", npc:name(), npc.id, #haul, points, t.key)
 	end
 	for _, item in pairs(sell_list) do
-		local kind = item_kind(item)
+		local kind = run_kind(item)
 		if carried[item.id] then
 			-- already in the sack
 		elseif kind and kind ~= "part" and t.kinds[kind] and amk_offline_alife.get_item_cost(item) >= settings.run_min_cost then
@@ -1074,6 +1102,7 @@ local function sell_items(id, se, t, item_ids)
 	local sim = alife()
 	local money = 0
 	local parts = 0
+	local goods = { gun = 0, outfit = 0 } -- sivol: what the junkman got, for his talk lines
 	for _, item_id in ipairs(item_ids) do
 		local item = sim:object(item_id)
 		if item and item.parent_id == id then
@@ -1086,6 +1115,10 @@ local function sell_items(id, se, t, item_ids)
 				parts = parts + 1
 			elseif item_kind(item) == "gun" then
 				value = math.floor(value * ( tonumber(settings.gun_pay_k) or 1 )) -- [HE-PORT] what a trader pays for a used gun
+				goods.gun = goods.gun + 1
+			elseif run_kind(item) == "outfit" then
+				value = math.floor(value * ( tonumber(settings.gun_pay_k) or 1 )) -- sivol: a used outfit, same rate as a gun
+				goods.outfit = goods.outfit + 1
 			elseif item_kind(item) == "art" then
 				note_sale(item:section_name(), "run") -- [HE-PORT] economy report
 			end
@@ -1098,7 +1131,12 @@ local function sell_items(id, se, t, item_ids)
 			misc.release_obj(item_id, "olr_trader_runs")
 		end
 	end
-	if parts > 0 then
+	if t and t.key == "junkman" and se and sivol_junkman and ( goods.gun + goods.outfit ) > 0 then
+		local who = display_name(se)
+		if goods.gun > 0 then sivol_junkman.note_sale(who, "gun", goods.gun) end
+		if goods.outfit > 0 then sivol_junkman.note_sale(who, "outfit", goods.outfit) end
+	end
+	if parts > 0 or ( t and t.key == "junkman" ) then
 		log2("[olr_trader_runs] id=%d at %s: %d parts, %d money in all", id, tostring(t and t.key), parts, money)
 		if money > 0 and se and t and short_of(se, t) then
 			local good = misc.spawn_to(t.good, se)
@@ -1188,6 +1226,34 @@ local function finish_run(id, run)
 	go_home(se, run.home)
 end
 
+-- sivol: a trader of [trader_host], who steps out and stays with a visitor until that one is gone
+function is_host(npc)
+	return hosts[npc:name()] == true
+end
+
+-- how near his vertex a man must get, nil for the usual distance
+function visit_arrive_dist(npc)
+	if is_host(npc) then return 0.5 end
+	local run = load_runs()[tostring(npc:id())]
+	local t = run and not run.errand and traders[run.trader]
+	return t and t.host_lvid and 1.0 or nil
+end
+
+-- called on every spot check of the visitor (1.5 s): the trader is let go soon after the calls stop
+local function call_host(t, npc, lvid)
+	if not t.host_lvid or npc:position():distance_to(level.vertex_position(lvid)) > t.host_near then return end
+	local man = t.id and level.object_by_id(t.id)
+	if not ( man and man:alive() ) then return end
+	local rec = receivers[t.id]
+	if not ( rec and rec.courier == npc:id() ) then
+		if man:is_talking() then return end
+		log2("[olr_trader_runs] %s id=%d steps out to %s id=%d", man:name(), t.id, npc:name(), npc:id())
+		rec = { courier = npc:id(), lvid = t.host_lvid }
+		receivers[t.id] = rec
+	end
+	rec.until_t = time_global() + 4000
+end
+
 -- the spot this online NPC should walk to, nil if none: not on a run here, or all taken
 function visit_spot(npc)
 	if not ( db.actor and enabled() ) then return nil end
@@ -1227,7 +1293,10 @@ function visit_spot(npc)
 	for i = 1, #t.spots do
 		local lvid = t.spots[( first + i - 2 ) % #t.spots + 1]
 		local owner = spot_owner[lvid]
-		if owner == id then return lvid end
+		if owner == id then
+			call_host(t, npc, lvid)
+			return lvid
+		end
 		if not free and ( not owner or not load_runs()[tostring(owner)] ) then free = lvid end
 	end
 	if free then spot_owner[free] = id end
@@ -1339,11 +1408,18 @@ function visit_route(npc, lvid)
 end
 
 function visit_wait_ms(npc)
+	if npc and is_host(npc) then return 600000 end -- sivol: until his visitor is gone (call_host)
 	-- [HE-PORT] a technician's visitor waits his turn in game minutes ([services] service_wait_min, min,max)
 	local run = npc and load_runs()[tostring(npc:id())]
 	if run and run.kind == "service" then
 		local a, b = string.match(ini_file(INI_PATH):r_string("services", "service_wait_min"), "([%d%.]+)%s*,%s*([%d%.]+)")
 		local game_min = tonumber(a) + math.random() * ( tonumber(b) - tonumber(a) )
+		return math.floor(game_min * 60 * 1000 / math.max(1, level.get_time_factor()))
+	end
+	-- sivol: at a trader of [trader_host] in game minutes too
+	local t = run and not run.errand and traders[run.trader]
+	if t and t.wait_min then
+		local game_min = t.wait_min + math.random() * ( t.wait_max - t.wait_min )
 		return math.floor(game_min * 60 * 1000 / math.max(1, level.get_time_factor()))
 	end
 	return math.random(settings.visit_wait_min_s, settings.visit_wait_max_s) * 1000
@@ -1398,6 +1474,8 @@ local function run_one(sim, key, run)
 				elog("%s: %s id=%d %s on the way", run.errand, tostring(run.who), id, died and "died" or "was released")
 				free_spots(id)
 				if died then say_about("olr_" .. run.kind .. "_dead_", run.who) end
+			elseif died and run.trader == "junkman" and sivol_junkman then
+				sivol_junkman.note_runner_dead(display_name(se)) -- sivol: his "how's business" line
 			elseif run.leave and not died then
 				log2("[olr_trader_runs] %s id=%d was released on his way out, no line", tostring(run.who), id)
 			end
