@@ -4,6 +4,8 @@
 -- chapter and game day fit is used, and with none the respawner waits. Hooks: se_respawn execute, create, spawn.
 -- Log: [olr_respawn].
 -- fl olr_respawn_rules.report()          every rule and the stage it is on now
+-- NLC burer pass 6: optional stage keys alt_sequence, alt_chance (percent), alt_max_count, alt_extra_chance: each new
+-- wave (no live spawn left) rolls once whether it is the alternative pack (docs/BURER_REDESIGN.md 8.14).
 
 local INI_PATH = "misc\\olr_alife.ltx"
 
@@ -48,7 +50,8 @@ local function load()
 				local _, k, v = ini:r_line(sec, j, "", "")
 				st[k] = v
 			end
-			for _, k in ipairs({ "min_chapter", "max_chapter", "min_day", "max_day", "max_count", "max_spawn", "extra_chance" }) do
+			for _, k in ipairs({ "min_chapter", "max_chapter", "min_day", "max_day", "max_count", "max_spawn", "extra_chance",
+				"alt_chance", "alt_max_count", "alt_extra_chance" }) do
 				st[k] = tonumber(st[k])
 			end
 			if st.sections then st.sections = spawns(st.sections) end
@@ -65,6 +68,21 @@ local function load()
 						end
 					end
 					table.insert(st.slots, alts)
+				end
+				-- the alternative pack: its slots, and its sections get spawn props too
+				if st.alt_sequence then
+					st.alt_slots = {}
+					for _, slot in ipairs(names(st.alt_sequence)) do
+						local alts = {}
+						for s in string.gmatch(slot, "[^/]+") do
+							table.insert(alts, s)
+							if not seen[s] then
+								seen[s] = true
+								table.insert(all, { section = s, prob = 1 })
+							end
+						end
+						table.insert(st.alt_slots, alts)
+					end
 				end
 				st.sections = all
 			end
@@ -140,8 +158,42 @@ end
 function pick_section(obj)
 	local _, st = rule_stage(obj)
 	if not ( st and st.slots ) then return nil end
-	local slot = st.slots[math.min(#obj.spawned_obj + 1, #st.slots)]
+	local slots = ( obj.rr_alt and st.alt_slots ) or st.slots
+	local slot = slots[math.min(#obj.spawned_obj + 1, #slots)]
 	return slot[math.random(#slot)]
+end
+
+-- NLC burer pass 6: se_respawn:execute, before a visit's spawn loop. A new wave (no live spawn) rolls alt_chance once;
+-- the choice is not saved: after a load mid-wave it is read from a live spawn's section.
+function wave(obj)
+	local _, st = rule_stage(obj)
+	if not ( st and st.alt_slots ) then
+		obj.rr_alt = nil
+		return
+	end
+	if #obj.spawned_obj == 0 then
+		obj.rr_alt = math.random(100) <= ( st.alt_chance or 0 )
+		rlog("%s: wave of %s (%s, alternative at %d%%)", obj.amk_name, obj.rr_alt and st.alt_sequence or st.sequence or "-",
+			obj.rr_alt and "alternative" or "main", st.alt_chance or 0)
+	elseif obj.rr_alt == nil then
+		obj.rr_alt = false
+		local se = alife():object(obj.spawned_obj[1])
+		local sec = se and se:section_name()
+		for _, slot in ipairs(st.alt_slots) do
+			for _, s in ipairs(slot) do
+				if s == sec then obj.rr_alt = true end
+			end
+		end
+		rlog("%s: wave in progress after a load, %s pack (%s)", obj.amk_name, obj.rr_alt and "alternative" or "main", tostring(sec))
+	end
+	local o = obj.rr_orig or {}
+	if obj.rr_alt then
+		obj.max_count = st.alt_max_count or #st.alt_slots
+		obj.max_spawn = obj.max_count
+	else
+		obj.max_count = st.max_count or o.max_count or obj.max_count
+		obj.max_spawn = st.max_spawn or o.max_spawn or obj.max_spawn
+	end
 end
 
 -- olr_population: a respawner with a rule is counted but never waits for the level's target
@@ -158,8 +210,9 @@ end
 -- se_respawn:spawn: whether one more comes in the same visit
 function extra_ok(obj)
 	local _, st = rule_stage(obj)
-	if not ( st and st.extra_chance ) then return true end
-	return math.random(100) <= st.extra_chance
+	local chance = st and ( ( obj.rr_alt and st.alt_extra_chance ) or ( not obj.rr_alt and st.extra_chance ) )
+	if not chance then return true end
+	return math.random(100) <= chance
 end
 
 function report()

@@ -74,6 +74,13 @@ public:
     bool m_nlc_prepare_crouch{true}; // 27.4: nlc_chimera_prepare_crouch: the crouch clip before a prepare leap (attack leaps keep it)
     float m_nlc_run_leap_heading{}; // 27.4: nlc_chimera_run_leap_heading (rad): the running prepare leap's heading gate (was 45 deg)
     float m_nlc_attack_max_dist{}; // 28.4: nlc_chimera_attack_max_dist: no attack leap from farther (0 = no cap); a prepare leap closes in
+    float m_nlc_leap_edge{}; // nlc_chimera_leap_edge, m: attack leaps at an enemy beside or in an anomaly, landing up to this far from him; 0 = off
+    u32 m_nlc_leap_log_next{}; // a refused attack leap, logged once a second
+    u32 m_nlc_edge_next{}; // no point before the anomaly found: looked for again after 250 ms
+    // such a leap has started: the anomalies are not avoided until it has landed (UpdateCL lifts them: the restriction change may
+    // start the state manager over, not from inside its own execute)
+    void nlc_leap_commit() { m_nlc_leap_lift = 1; }
+    u32 m_nlc_leap_lift{}; // 0 no, 1 to be lifted, else the time it was
     u32 m_nlc_aimed_delay_ms{}; // 28.4: nlc_chimera_aimed_delay_ms: an attack leap waits this much longer while the enemy aims at it
 
     DECLARE_SCRIPT_REGISTER_FUNCTION

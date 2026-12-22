@@ -315,6 +315,17 @@ void CBurer::nlc_defense_update()
         return;
     }
 
+    // pass 15: his view is left alone while a blast is on its way: that turned a dodge into a lottery
+    if (nlc_blast_quiet())
+    {
+        if (now >= m_nlc_quiet_log_next)
+        {
+            m_nlc_quiet_log_next = now + 2000;
+            nlc_log("no wrench or tug now: a blast is on its way");
+        }
+        return;
+    }
+
     if (m_nlc_wrench && actor && EnemyMan.get_enemy() == actor && now >= m_nlc_wrench_next && !m_nlc_wr.active && !m_shield_active)
     {
         m_nlc_wrench_next = now + m_nlc_wrench_cooldown;
@@ -332,18 +343,26 @@ void CBurer::nlc_defense_update()
 
     // tug: every tier, while neither the shield nor the wrench is available (weak and normal had no answer here)
     if (m_nlc_tug && actor && actor->g_Alive() && EnemyMan.get_enemy() == actor && now >= m_nlc_tug_next && !m_nlc_wr.active && !m_shield_active &&
-        memory().visual().visible_now(actor))
+        (memory().visual().visible_now(actor) || (m_nlc_expose_on && nlc_expose_fresh()))) // pass 6: exposure probe
     {
         m_nlc_tug_next = now + m_nlc_tug_cooldown;
         m_nlc_threat = 0.3f;
-        if (GodMode())
-        {
-            nlc_log("tug skipped: god mode");
-            return;
-        }
         if (m_nlc_glass)
         {
             nlc_log("tug blocked by af_glass_new");
+            return;
+        }
+        if (GodMode())
+        {
+            // NLC pass 7: nothing happens, the log shows what would have
+            const float would = nlc_sim_stamina() - m_nlc_tug_stamina * nlc_phase_k(1.f, 1.2f, 1.4f); // the floor cuts the drain, not this rule
+            nlc_drain(m_nlc_tug_stamina * nlc_phase_k(1.f, 1.2f, 1.4f), "tug", false);
+            CWeapon* held = smart_cast<CWeapon*>(actor->inventory().ActiveItem());
+            if (m_nlc_tug_drop && held && !smart_cast<CWeaponKnife*>(held))
+            {
+                const float need = nlc_drop_limit(held->Weight() * m_weight_to_stamina_hit);
+                nlc_log("god mode: tug would %s %s (dropped below %.2f)", would < need ? "tear out" : "leave", held->cNameSect().c_str(), need);
+            }
             return;
         }
         const float yaw = ::Random.randF(m_nlc_tug_yaw_min, m_nlc_tug_yaw_max) * (::Random.randI(2) ? 1.f : -1.f);
@@ -351,7 +370,7 @@ void CBurer::nlc_defense_update()
         nlc_start_wrench(yaw, pitch, 180, 1.5f, "tug");
         const float power_before = actor->conditions().GetPower();
         const float hit = m_nlc_tug_stamina * nlc_phase_k(1.f, 1.2f, 1.4f);
-        actor->conditions().PowerHit(hit, false);
+        nlc_drain(hit, "tug", false);
         CWeapon* weapon = smart_cast<CWeapon*>(actor->inventory().ActiveItem());
         bool dropped = false;
         if (m_nlc_tug_drop && weapon && !smart_cast<CWeaponKnife*>(weapon))
@@ -367,6 +386,7 @@ void CBurer::nlc_overlay_shield_stop(LPCSTR why)
         return;
     m_nlc_overlay_shield_until = 0;
     DeactivateShield();
+    m_nlc_threat = _min(m_nlc_threat, 0.3f); // pass 15: no tug in the same moment
     nlc_log("threat shield down (%s)", why);
 }
 
@@ -390,7 +410,10 @@ float CBurer::nlc_on_shield_blocked(const SHit* hit)
     if (ratio >= 1.f)
     {
         nlc_log("shield broken: absorbed %.3f health (capacity %.3f)", m_nlc_shield_strain, capacity);
+        if (m_nlc_puppet.gun && m_nlc_puppet_shield_hits)
+            m_nlc_puppet.broken_by = "shield broken";
         m_nlc_catch_broken = true;
+        m_nlc_sfx.broken = true;
         m_nlc_shield_strain = 0.f;
         m_nlc_overlay_shield_until = 0;
         DeactivateShield();
@@ -412,20 +435,23 @@ float CBurer::nlc_on_shield_blocked(const SHit* hit)
     return leak;
 }
 
-// a broken shield buys the burer a moment: psi pulse (stamina, camera shake), straight to cover, strong ones wrench
+// a broken shield: some stamina, straight to cover; pass 15: an opening, no blast for a moment (nlc_shield_break_wrench: the old camera turn)
 void CBurer::nlc_shield_break_reaction()
 {
     m_nlc_force_cover = true;
     nlc_barricade_drop("shield broken");
+    nlc_break_gravi(); // pass 15: an opening
+    m_nlc_threat = _min(m_nlc_threat, 0.3f);
     CActor* actor = Actor();
     if (!actor || !actor->g_Alive() || EnemyMan.get_enemy() != actor || actor->Position().distance_to(Position()) > 40.f)
         return;
 
-    if (m_nlc_break_stamina > 0.f)
-        actor->conditions().PowerHit(m_nlc_break_stamina, false);
+    nlc_drain(m_nlc_break_stamina, "shield break pulse", false);
     if (m_nlc_scan_fx)
         actor->Cameras().AddPPEffector(xr_new<CMonsterEffector>(m_nlc_scan_ppi, 1.2f, 0.05f, 0.8f));
 
+    if (!m_nlc_break_wrench)
+        return; // pass 15: his view stays his
     if (m_nlc_wrench && Device.dwTimeGlobal >= m_nlc_wrench_next)
     {
         m_nlc_wrench_next = Device.dwTimeGlobal + m_nlc_wrench_cooldown;
@@ -441,25 +467,44 @@ void CBurer::nlc_shield_break_reaction()
     }
 }
 
-// a telekinetic field turns some bullets away while the burer is not busy (casting, channelling, puppeting)
+// a telekinetic field turns some bullets away: from the front, fewer while it casts, none while it holds a gun
 bool CBurer::nlc_try_deflect(const SHit* hit)
 {
-    if (m_nlc_deflect_chance <= 0.f || hit->hit_type != ALife::eHitTypeFireWound || !g_Alive() || !EnemyMan.get_enemy() || m_nlc_busy || nlc_puppet_active())
+    if (m_nlc_deflect_chance <= 0.f || hit->hit_type != ALife::eHitTypeFireWound || !g_Alive() || !EnemyMan.get_enemy())
         return false;
+    if (nlc_puppet_active())
+    {
+        ++m_nlc_deflect_stat[eDeflPuppet];
+        return false;
+    }
 
     // only shots from the front half (it faces what it deflects)
     Fvector from_shooter = hit->dir;
     from_shooter.invert();
-    if (from_shooter.dotproduct(Direction()) < 0.2f)
+    if (from_shooter.dotproduct(Direction()) < m_nlc_deflect_front)
+    {
+        ++m_nlc_deflect_stat[eDeflBehind];
         return false;
-    if (::Random.randF(0.f, 1.f) >= m_nlc_deflect_chance)
+    }
+    // pass 8: casting only weakens it (it casts most of a fight: the field was off nearly all the time)
+    if (::Random.randF(0.f, 1.f) >= m_nlc_deflect_chance * (m_nlc_busy ? m_nlc_deflect_busy_k : 1.f))
+    {
+        ++m_nlc_deflect_stat[m_nlc_busy ? eDeflMissedBusy : eDeflMissed];
         return false;
+    }
+    ++m_nlc_deflect_stat[eDeflDone];
 
     Fmatrix pos;
     CParticlesPlayer::MakeXFORM(this, hit->bone(), hit->dir, hit->p_in_bone_space, pos);
-    CParticlesObject* ps = CParticlesObject::Create(particle_fire_shield, TRUE);
+    // pass 7: its own small spark, so a lucky deflection does not read as a raised shield
+    LPCSTR spark = m_nlc_deflect_particle.size() ? m_nlc_deflect_particle.c_str() : particle_fire_shield;
+    if (m_nlc_fx.on && m_nlc_fx.deflect.size())
+        spark = m_nlc_fx.deflect.c_str();
+    CParticlesObject* ps = CParticlesObject::Create(spark, TRUE);
     ps->UpdateParent(pos, Fvector().set(0.f, 0.f, 0.f));
     GamePersistent().ps_needtoplay.push_back(ps);
+    if (m_nlc_fx.on)
+        nlc_fx_deflect(pos.c);
 
     ++m_nlc_deflect_count;
     if (Device.dwTimeGlobal >= m_nlc_deflect_log_next)
@@ -509,14 +554,14 @@ CPhysicsShellHolder* CBurer::nlc_find_corpse_barricade()
     {
         CBaseMonster* corpse = smart_cast<CBaseMonster*>(O);
         if (!corpse || corpse->g_Alive() || corpse->getDestroy() || !corpse->m_pPhysicsShell || !corpse->m_pPhysicsShell->isActive() ||
-            CTelekinesis::is_active_object(corpse) || nlc_stealth::is_visible_body(corpse))
+            CTelekinesis::is_active_object(corpse) || nlc_stealth::is_visible_body(corpse) || nlc_bar_skipped(corpse))
             continue;
         if (!pSettings->line_exist(corpse->cNameSect(), "species"))
             continue;
         if (!nlc_in_list(m_nlc_corpse_species, pSettings->r_string(corpse->cNameSect(), "species")))
             continue;
         const float dist = corpse->Position().distance_to(Position());
-        if (dist < best_dist)
+        if (dist < best_dist && nlc_bar_reachable(corpse))
         {
             best_dist = dist;
             best = corpse;
@@ -661,6 +706,7 @@ void CBurer::nlc_puppet_release(LPCSTR why, bool throw_at_enemy)
     const u32 now = Device.dwTimeGlobal;
     gun->m_nlc_tele_held = false;
     gun->m_nlc_tele_lock_until = now + m_nlc_puppet_lock_ms;
+    gun->m_nlc_hit_safe_until = now + m_nlc_held_safe_ms; // pass 10: the rest of the burst
     StopTeleObjectParticle(gun);
 
     const CEntityAlive* enemy = EnemyMan.get_enemy();
@@ -673,7 +719,7 @@ void CBurer::nlc_puppet_release(LPCSTR why, bool throw_at_enemy)
     }
     // thrown only when empty, at the actor, in sight: a loaded gun or one landing at a stalker's feet arms the enemy
     const bool empty = !nlc_puppet_has_ammo(gun);
-    const bool may_throw = enemy && enemy == Actor() && empty && EnemyMan.see_enemy_now();
+    const bool may_throw = throw_at_enemy && g_Alive() && enemy && enemy == Actor() && empty && EnemyMan.see_enemy_now(); // a dead burer has no visual memory
     if (throw_at_enemy && !may_throw)
         nlc_log("puppet release: not thrown (%s)", !empty ? "rounds left" : (!enemy || enemy != Actor() ? "enemy is not the actor" : "enemy out of sight"));
     if (throw_at_enemy && may_throw && tele)
@@ -810,6 +856,11 @@ void CBurer::nlc_puppet_update()
         nlc_puppet_release("concentration broken", false);
         return;
     }
+    if (p.broken_by) // pass 8: the gun was hit, or the shield took too much
+    {
+        nlc_puppet_release(p.broken_by, false);
+        return;
+    }
     if (now > p.end_by)
     {
         nlc_puppet_release("max time", true);
@@ -829,7 +880,7 @@ void CBurer::nlc_puppet_update()
 
     // aim: chest (head for configured ranks), led by the bullet's flight time
     Fvector aim;
-    if (m_nlc_puppet_head_aim)
+    if (m_nlc_puppet_head_aim && p.gun->Position().distance_to(enemy->Position()) >= m_nlc_puppet_head_min_dist) // pass 15: not from close by
         aim = get_head_position(const_cast<CEntityAlive*>(enemy));
     else
         enemy->Center(aim);
@@ -843,7 +894,7 @@ void CBurer::nlc_puppet_update()
     // effort: the hold looks harder far from the burer, after damage, when weakened, and while it clears a jam
     const bool unjamming = now < p.unjam_until;
     const float t = float(now) * 0.001f;
-    float effort = 1.f + p.gun->Position().distance_to(Position()) / 20.f + _max(hp_lost, 0.f) / _max(m_nlc_puppet_break_damage, 0.01f) +
+    float effort = 1.f + p.gun->Position().distance_to(Position()) / 20.f + nlc_puppet_slip() +
         0.5f * float(nlc_phase());
     if (unjamming)
     {
@@ -869,6 +920,8 @@ void CBurer::nlc_puppet_update()
         shake_h = ::Random.randF(-0.12f, 0.12f);
         shake_p = ::Random.randF(-0.12f, 0.12f);
     }
+    if (now < p.stun_until) // pass 9: disturbed: the barrel hangs, then comes back up
+        shake_p -= 0.45f * _min(float(p.stun_until - now) / 700.f, 1.f);
     barrel_goal.setHP(heading + p.kick_yaw + _sin(t * 9.1f + p.seed) * jitter + shake_h, pitch + p.kick_pitch + _sin(t * 8.3f + p.seed * 2.f) * jitter + shake_p);
 
     // hover point: kept for a while; moved only when the line has been lost for a moment, or to keep away
@@ -926,7 +979,9 @@ void CBurer::nlc_puppet_update()
         p.burst_start = true;
         nlc_log("puppet firing %s(%u) dist=%.1f los=%d", p.gun->cNameSect().c_str(), p.gun->ID(), muzzle.distance_to(aim), p.los ? 1 : 0);
     }
-    if (p.phase != 3 || now < p.next_shot || !p.los || unjamming)
+    if (p.phase != 3 || now < p.next_shot || now < p.stun_until || !p.los || unjamming)
+        return;
+    if (nlc_puppet_waits(enemy)) // pass 9: the blast's turn, or too close for a first shot
         return;
 
     const float off = acosf(clampr(p.gun->XFORM().k.dotproduct(desired), -1.f, 1.f));
@@ -934,18 +989,20 @@ void CBurer::nlc_puppet_update()
         return;
 
     // the burer must see the target or sense the actor (puppeting from cover, with a penalty)
-    const bool sees = EnemyMan.see_enemy_now();
+    const bool sees = nlc_sees_enemy(); // pass 6: a partly covered actor the probe sees counts
     const CVisualMemoryManager::NlcSense& sense = memory().visual().m_nlc_sense;
     const bool sensed = enemy == Actor() && sense.notice > 0.f && sense.level >= sense.notice;
     // NLC polish pass 2: from cover it also fires while it saw the target a moment ago (the gun has the line of fire;
     // the blind penalty below applies). It held a loaded gun 8 s without a shot while it walked its peek moves.
-    const bool seen_recently = m_nlc_puppet_seen_ms && EnemyMan.get_enemy_time_last_seen() + m_nlc_puppet_seen_ms > now;
+    // pass 15: a partly covered enemy its probe saw counts too
+    const u32 last_seen = _max(u32(EnemyMan.get_enemy_time_last_seen()), m_nlc_seen_time);
+    const bool seen_recently = m_nlc_puppet_seen_ms && last_seen + m_nlc_puppet_seen_ms > now;
     if (!sees && !sensed && !seen_recently)
     {
         if (now >= m_nlc_puppet_gate_log)
         {
             m_nlc_puppet_gate_log = now + 2000;
-            nlc_log("puppet holds fire: the burer neither sees nor senses the target (last seen %u ms ago)", now - EnemyMan.get_enemy_time_last_seen());
+            nlc_log("puppet holds fire: the burer neither sees nor senses the target (last seen %u ms ago)", now - last_seen);
         }
         return;
     }
@@ -976,6 +1033,8 @@ void CBurer::nlc_puppet_update()
             nlc_log("puppet ubgl %s at %.1f m: %s", p.gun->cNameSect().c_str(), dist, result == 0 ? "launched" : "not ready");
             if (result == 0)
             {
+                p.last_shot = m_nlc_gun_shot_time = now;
+                ++p.shots;
                 p.kick_pitch += 0.15f;
                 p.lift_kick += 0.25f;
                 p.next_shot = now + 900;
@@ -1022,6 +1081,7 @@ void CBurer::nlc_puppet_update()
     }
 
     ++p.shots;
+    p.last_shot = m_nlc_gun_shot_time = now;
     p.burst_start = false;
     p.kick_pitch += m_nlc_puppet_recoil;
     p.lift_kick += 0.04f; // each shot bounces it up a little
@@ -1080,6 +1140,8 @@ void CBurer::nlc_barricade_drop(LPCSTR why)
     if (!obj)
         return;
     m_nlc_bar_obj = nullptr;
+    m_nlc_swing.phase = NlcSwing::eNone; // pass 13
+    m_nlc_bar_post_ok = false;
     m_nlc_bar_next = Device.dwTimeGlobal + m_nlc_barricade_cooldown;
     if (CTelekineticObject* tele = m_nlc_bar_tele.find_object(obj))
         tele->m_nlc_steer = false;
@@ -1103,6 +1165,8 @@ void CBurer::nlc_barricade_update()
         if (!tele || m_nlc_bar_obj->getDestroy())
         {
             m_nlc_bar_obj = nullptr;
+            m_nlc_swing.phase = NlcSwing::eNone;
+            m_nlc_bar_post_ok = false;
             m_nlc_bar_next = now + m_nlc_barricade_cooldown;
             return;
         }
@@ -1111,7 +1175,7 @@ void CBurer::nlc_barricade_update()
             nlc_barricade_drop("no enemy");
             return;
         }
-        if (now >= m_nlc_bar_until)
+        if (now >= m_nlc_bar_until && m_nlc_swing.phase == NlcSwing::eNone && m_nlc_bar_way != eBarOver)
         {
             nlc_barricade_drop("time");
             return;
@@ -1151,7 +1215,7 @@ void CBurer::nlc_barricade_update()
         // the shell's real extents (world axes): a ragdoll's visual box is its bind pose and far too large
         CPhysicsShell* shell = m_nlc_bar_obj->m_pPhysicsShell;
         float* ext = m_nlc_bar_ext;
-        if (now >= m_nlc_bar_ext_next)
+        if (now >= m_nlc_bar_ext_next || m_nlc_swing.phase != NlcSwing::eNone)
         {
             m_nlc_bar_ext_next = now + 100;
             shell->get_Extensions(Fvector().set(1.f, 0.f, 0.f), 0.f, ext[0], ext[1]);
@@ -1178,6 +1242,10 @@ void CBurer::nlc_barricade_update()
         center.y += _sin(t * PI_MUL_2 * 0.4f + seed) * 0.06f + _sin(t * 6.7f + seed * 2.f) * tremor;
         center.x += _sin(t * 7.3f + seed) * tremor;
         center.z += _cos(t * 7.9f + seed * 3.f) * tremor;
+
+        if (!nlc_bar_unblock(center, held.y - lo_y)) // pass 18: it holds him up on his way
+            return;
+        nlc_swing_update(*tele, center, dir, Fvector().sub(mid, held)); // pass 13: out of the blast's line and back
 
         // the steering moves the origin (or the gripped element): offset by where the shell's middle sits now
         Fvector target = center;
@@ -1212,7 +1280,7 @@ void CBurer::nlc_barricade_update()
     for (CObject* O : m_nlc_nearest)
     {
         CPhysicsShellHolder* obj = smart_cast<CPhysicsShellHolder*>(O);
-        if (!obj || obj->getDestroy() || smart_cast<CEntityAlive*>(O) || !obj->m_pPhysicsShell || !obj->m_pPhysicsShell->isActive() || nlc_held_by_any(obj) ||
+        if (!obj || obj->getDestroy() || smart_cast<CEntityAlive*>(O) || !obj->m_pPhysicsShell || !obj->m_pPhysicsShell->isActive() || nlc_held_by_any(obj) || nlc_knocked_out(obj) || nlc_bar_skipped(obj) ||
             (obj->spawn_ini() && obj->spawn_ini()->section_exist("ph_heavy")) ||
             (pSettings->line_exist(obj->cNameSect().c_str(), "ph_heavy") && pSettings->r_bool(obj->cNameSect().c_str(), "ph_heavy")) ||
             (pSettings->line_exist(obj->cNameSect().c_str(), "quest_item") && pSettings->r_bool(obj->cNameSect().c_str(), "quest_item")) || obj->hasFixedBones() ||
@@ -1221,7 +1289,7 @@ void CBurer::nlc_barricade_update()
         Fvector size;
         obj->BoundingBox().getsize(size);
         const float volume = size.x * size.y * size.z;
-        if (volume > best_volume)
+        if (volume > best_volume && nlc_bar_reachable(obj)) // pass 18
         {
             best_volume = volume;
             pick = obj;
@@ -1243,6 +1311,9 @@ void CBurer::nlc_barricade_update()
     tele->m_nlc_max_speed = m_nlc_barricade_speed;
     tele->m_nlc_max_accel = m_nlc_barricade_accel;
     tele->m_nlc_gain = m_nlc_barricade_gain;
+    m_nlc_swing.phase = NlcSwing::eNone;
+    m_nlc_bar_post_ok = false;
+    nlc_bar_way_reset();
     m_nlc_bar_far_since = 0;
     m_nlc_bar_hp = conditions().GetHealth();
     m_nlc_bar_ext_next = 0;
@@ -1305,19 +1376,62 @@ bool CBurer::nlc_gravi_path_clear()
     const CEntityAlive* enemy = EnemyMan.get_enemy();
     if (!enemy)
         return false;
-    Fvector from = Position();
-    from.y += 0.6f;
-    Fvector to;
-    enemy->Center(to);
-    // static geometry only: its own barricade (and props it shoves anyway) must not stop the wave
-    Fvector dir;
-    dir.sub(to, from);
-    const float len = dir.magnitude();
-    if (len < EPS_L)
-        return true;
-    dir.div(len);
-    collide::rq_result rq;
-    return !Level().ObjectSpace.RayPick(from, dir, len, collide::rqtStatic, rq, nullptr) || rq.range >= len - 0.3f;
+    if (!m_nlc_expose_on)
+    {
+        // pre-pass-6 check: knee height to the centre, static geometry only
+        Fvector from = Position();
+        from.y += 0.6f;
+        Fvector to;
+        enemy->Center(to);
+        Fvector dir;
+        dir.sub(to, from);
+        const float len = dir.magnitude();
+        if (len < EPS_L)
+            return true;
+        dir.div(len);
+        collide::rq_result rq;
+        return !Level().ObjectSpace.RayPick(from, dir, len, collide::rqtStatic, rq, nullptr) || rq.range >= len - 0.3f;
+    }
+    // NLC pass 6: from its hands (chest height) to a part of the target it can see: the probe's visible bones in the
+    // blast order (chest, pelvis, head, legs: the stalker visible-bone rule), else the centre; its own held objects do
+    // not block (nlc_ray_vis). Cached 100 ms: the attack state asks every frame.
+    const u32 now = Device.dwTimeGlobal;
+    if (now < m_nlc_gravi_path_next)
+        return m_nlc_gravi_path_ok;
+    m_nlc_gravi_path_next = now + 100;
+    m_nlc_gravi_path_ok = false;
+    const Fvector from = nlc_cast_origin();
+    CActor* actor = Actor();
+    if (actor && enemy == actor && m_nlc_expose_on && nlc_expose_fresh() && m_nlc_expose_mask)
+    {
+        u32 tested = 0;
+        for (u32 i = 0; i < m_nlc_expose_bones.size() && tested < 4; ++i)
+        {
+            if (!(m_nlc_expose_mask & (1u << i)))
+                continue;
+            Fvector pos;
+            const float vis = nlc_expose_bone_vis(from, actor, m_nlc_expose_bones[i], pos, nullptr);
+            if (vis < 0.f)
+                continue;
+            ++tested;
+            if (vis >= m_nlc_expose_vis_min)
+            {
+                m_nlc_gravi_path_pt = pos;
+                m_nlc_gravi_path_name = m_nlc_expose_bones[i].name;
+                m_nlc_gravi_path_ok = true;
+                return true;
+            }
+        }
+    }
+    Fvector centre;
+    enemy->Center(centre);
+    if (nlc_ray_vis(from, centre, enemy, nullptr) >= m_nlc_expose_vis_min)
+    {
+        m_nlc_gravi_path_pt = centre;
+        m_nlc_gravi_path_name = "centre";
+        m_nlc_gravi_path_ok = true;
+    }
+    return m_nlc_gravi_path_ok;
 }
 
 bool CBurer::nlc_set_move(const Fvector& wanted, u32 node, bool run, LPCSTR kind)
@@ -1330,15 +1444,22 @@ bool CBurer::nlc_set_move(const Fvector& wanted, u32 node, bool run, LPCSTR kind
     }
     if (pos.distance_to_xz(Position()) < 2.f)
         return false;
+    u32 time = 8000;
+    if (!nlc_move_way(pos, node, run, kind, time)) // pass 15: a "3.8 m" peek led a long way round, its back to him
+        return false;
 
     const CEntityAlive* enemy = EnemyMan.get_enemy();
     m_nlc_move_target = pos;
     m_nlc_move_node = node;
     m_nlc_move_run = run;
     m_nlc_move_kind = kind;
-    m_nlc_move_until = Device.dwTimeGlobal + 8000;
+    m_nlc_move_until = Device.dwTimeGlobal + time;
     m_nlc_move_active = true;
+    m_nlc_move_cut = false;
+    m_nlc_turn_until = 0; // pass 17: hurt, it runs: no turn, and the hold at the end is that move's own
+    m_nlc_turn_hold = false;
     m_nlc_move_start_dist = enemy ? Position().distance_to(enemy->Position()) : 0.f;
+    m_nlc_move_start_enemy = enemy ? enemy->Position() : Position();
     nlc_log("move %s %.1f m away, %.1f m from the enemy (%s)", kind, Position().distance_to(pos), enemy ? pos.distance_to(enemy->Position()) : -1.f,
         run ? "run" : "walk");
     return true;
@@ -1359,9 +1480,24 @@ void CBurer::nlc_on_move_end()
     const bool overwatch = !xr_strcmp(m_nlc_move_kind, "overwatch");
     const bool siege_hide = !xr_strcmp(m_nlc_move_kind, "siege hide");
 
-    // in cover: hold there a moment (the puppet gun, the threat shield and the abilities keep working)
+    // in cover: hold there a moment (the puppet gun, the threat shield and the abilities keep working); with the peek
+    // loop until the blast is almost ready (pass 6)
     if (cover)
-        m_nlc_hold_until = now + u32(::Random.randI(int(m_nlc_cover_hold_min), int(m_nlc_cover_hold_max) + 1));
+    {
+        if (m_nlc_peek_loop)
+        {
+            const u32 ready_in = m_nlc_gravi_next > now + m_nlc_peek_lead_ms ? m_nlc_gravi_next - m_nlc_peek_lead_ms - now : 0;
+            m_nlc_hold_until = now + std::clamp(ready_in, m_nlc_cover_hold_min, _max(m_nlc_cover_hold_max, m_nlc_cover_hold_min));
+        }
+        else
+            m_nlc_hold_until = now + u32(::Random.randI(int(m_nlc_cover_hold_min), int(m_nlc_cover_hold_max) + 1));
+    }
+    // a peek: a cast is expected within nlc_peek_cast_ms (nlc_peek_check)
+    if (m_nlc_peek_loop && !xr_strcmp(m_nlc_move_kind, "peek"))
+    {
+        m_nlc_peek_arrived = now;
+        m_nlc_peek_deadline = now + m_nlc_peek_cast_ms;
+    }
     // overwatch: hold while it sees the enemy (nlc_elev_update ends it when the line is lost); hidden: wait longer
     if (overwatch)
     {
@@ -1370,6 +1506,15 @@ void CBurer::nlc_on_move_end()
     }
     if (overwatch || siege_hide)
         m_nlc_hold_until = now + u32(float(::Random.randI(int(m_nlc_overwatch_hold_min), int(m_nlc_overwatch_hold_max) + 1)) * (siege_hide ? 1.5f : 1.f));
+    if (enemy && (!xr_strcmp(m_nlc_move_kind, "floor spot") || !xr_strcmp(m_nlc_move_kind, "seek")))
+        nlc_floor_spot_ended(enemy);
+    // pass 17: it got there running, its back to him, and started the next move at once
+    if (enemy && arrived && g_Alive() && m_nlc_turn_ms && !m_nlc_elev && !nlc_sees_enemy() &&
+        (!xr_strcmp(m_nlc_move_kind, "floor spot") || !xr_strcmp(m_nlc_move_kind, "seek") || !xr_strcmp(m_nlc_move_kind, "peek") || !xr_strcmp(m_nlc_move_kind, "search")))
+    {
+        if (const float off = nlc_off_enemy(enemy); off > deg2rad(30.f))
+            nlc_turn_start("it is there", off);
+    }
     // an advance by cover that gained less than 3 m: straight advances for a while
     if (!xr_strcmp(m_nlc_move_kind, "advance cover") && m_nlc_move_start_dist - dist < 3.f)
         m_nlc_advance_straight_until = now + 15000;
@@ -1386,10 +1531,25 @@ bool CBurer::nlc_brain_pick_move(bool want_cover, bool hurt, bool ready)
     const u32 now = Device.dwTimeGlobal;
     const Fvector enemy_pos = enemy->Position();
     const float dist = Position().distance_to(enemy_pos);
+    nlc_path_budget_reset(); // pass 15
 
     // cover: when hurt at once, otherwise not again right after the last cover move
-    if (want_cover && (hurt || now >= m_nlc_last_cover_move + m_nlc_cover_retry))
+    if (want_cover && (hurt || m_nlc_relocate || now >= m_nlc_last_cover_move + m_nlc_cover_retry))
     {
+        // pass 6: a cover at another angle, paired with a peek point that has a cast line
+        if (m_nlc_peek_loop)
+        {
+            const bool relocate = m_nlc_relocate;
+            const float shift = relocate ? m_nlc_relocate_shift : m_nlc_cover_shift_deg;
+            LPCSTR why = relocate ? m_nlc_relocate_why : (hurt ? "hurt" : "cover");
+            m_nlc_relocate = false; // one attempt per request
+            if (nlc_cover_pick(shift, "cover"))
+            {
+                m_nlc_last_cover_move = now;
+                nlc_log("relocate (%s), shift %.0f deg", why, shift);
+                return true;
+            }
+        }
         const CCoverPoint* point = CoverMan->find_cover(enemy_pos, m_nlc_cover_min, m_nlc_cover_max);
         if (point && nlc_set_move(point->position(), point->level_vertex_id(), true, "cover"))
         {
@@ -1404,7 +1564,7 @@ bool CBurer::nlc_brain_pick_move(bool want_cover, bool hurt, bool ready)
         if (nlc_overwatch_pick())
             return true;
     }
-    else if (dist > m_nlc_engage_max)
+    else if (dist > m_nlc_engage_max && now >= m_nlc_floor_route_until)
     {
         // advance: a cover point clearly closer to the enemy (unless that just failed), else straight into engage range
         if (now >= m_nlc_advance_straight_until)
@@ -1423,9 +1583,18 @@ bool CBurer::nlc_brain_pick_move(bool want_cover, bool hurt, bool ready)
         return nlc_set_move(wanted, ai().level_graph().vertex_id(wanted), true, "advance");
     }
 
+    // pass 15: the peek point paired with this cover first, then the search on another floor (it used to stand below him)
+    nlc_path_budget_reset();
+    if (ready && !nlc_sees_enemy() && m_nlc_peek_loop && nlc_peek_move())
+        return true;
+    if (nlc_floor_spot_pick(enemy))
+        return true;
+
     // in range but no line of sight, and something to use from there: peek to a nearby point that sees the enemy
-    if (ready && !EnemyMan.see_enemy_now())
+    if (ready && !nlc_sees_enemy())
     {
+        if (m_nlc_peek_loop && nlc_peek_move()) // pass 6: the peek point paired with this cover
+            return true;
         const float start = ::Random.randF(0.f, PI_MUL_2);
         for (float radius : {4.f, 7.f})
         {
@@ -1437,12 +1606,14 @@ bool CBurer::nlc_brain_pick_move(bool want_cover, bool hurt, bool ready)
                 if (!ai().level_graph().valid_vertex_id(node))
                     continue;
                 c = ai().level_graph().vertex_position(node);
-                if (!movement().restrictions().accessible(c) || !nlc_los_to(c, enemy, 1.5f))
+                if (!movement().restrictions().accessible(c) || !nlc_spot_sees(c, enemy, 1.5f) || nlc_peek_leads_away(c, enemy))
                     continue;
                 if (nlc_set_move(c, node, false, "peek"))
                     return true;
             }
         }
+        if (nlc_seek_pick(enemy)) // pass 17
+            return true;
         // grudge hunt with no peek point nearby (behind a big rock): walk toward the last known position, stopping
         // short at casting range, then peek again from there
         if (nlc_grudge_hunt())

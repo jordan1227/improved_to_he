@@ -131,6 +131,7 @@ public:
     virtual BOOL GetHudMode();
 
     void SetWorldCollision(bool on) override;
+    void nlc_set_color(float r, float g, float b, float a) override; // NLC
 
     virtual float GetTimeLimit()
     {

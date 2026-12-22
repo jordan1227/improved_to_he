@@ -194,11 +194,26 @@ void CBurer::nlc_reinit_pass5()
     m_nlc_gaze_force_until = 0;
     m_nlc_gaze_sent = 0.f;
     m_nlc_gravi_push_id = u16(-1);
+    m_nlc_repulse_push.on = false;
     nlc_catch_drop("reinit");
 }
 
 void CBurer::nlc_pass5_update()
 {
+    const CEntityAlive* seen = EnemyMan.get_enemy();
+    if (const u16 id = seen ? seen->ID() : u16(-1); id != m_nlc_seen_enemy)
+    {
+        m_nlc_seen_enemy = id;
+        m_nlc_seen_time = 0;
+        nlc_floor_forget();
+        nlc_turn_reset();
+    }
+    if (seen && nlc_sees_enemy())
+    {
+        m_nlc_seen_time = Device.dwTimeGlobal;
+        nlc_floor_seen_update(seen);
+    }
+    nlc_turn_update(seen);
     nlc_elev_update();
     nlc_grudge_update();
     nlc_npc_track();
@@ -222,7 +237,7 @@ bool CBurer::nlc_cast_ready(u32 kind)
     {
     case eNlcCastStare:
         // never in the middle of a tactical move (a run to cover after a shield break)
-        return m_nlc_gaze && enemy == Actor() && now >= m_nlc_gaze_next && !m_nlc_glass && !m_nlc_move_active && !get_force_anti_aim() && EnemyMan.see_enemy_now() &&
+        return m_nlc_gaze && enemy == Actor() && now >= m_nlc_gaze_next && !m_nlc_glass && !m_nlc_move_active && !get_force_anti_aim() && nlc_sees_enemy() &&
             dist >= m_nlc_gaze_min_dist && dist <= m_nlc_gaze_range && m_nlc_gaze_look_since && now >= m_nlc_gaze_look_since + m_nlc_gaze_look_ms;
 
     case eNlcCastNpcDisarm: {
@@ -234,7 +249,14 @@ bool CBurer::nlc_cast_ready(u32 kind)
     }
 
     case eNlcCastPull: {
-        if (!m_nlc_pull || !m_nlc_elev || now < m_nlc_pull_next || dist > m_nlc_pull_range || !EnemyMan.see_enemy_now())
+        // pass 6: a target one floor up or down (docs/BURER_REDESIGN.md 8.3)
+        if (nlc_floor_pull_ready(enemy))
+        {
+            m_nlc_pull_mode = 1;
+            return true;
+        }
+        m_nlc_pull_mode = 0;
+        if (!m_nlc_pull || !m_nlc_elev || now < m_nlc_pull_next || dist > m_nlc_pull_range || !nlc_sees_enemy() || (enemy == Actor() && !nlc_footed()))
             return false;
         // the drop test casts rays: at most four times a second
         if (now >= m_nlc_pull_check_next)
@@ -244,6 +266,8 @@ bool CBurer::nlc_cast_ready(u32 kind)
         }
         return m_nlc_pull_ok;
     }
+
+    case eNlcCastStrike: return nlc_strike_ready();
     }
     return false;
 }
@@ -283,20 +307,31 @@ void CBurer::nlc_cast_begin(u32 kind)
     case eNlcCastPull: {
         const float length = anim().get_animation_length(eAnimGraviFire, 0);
         m_nlc_cast_hit = now + m_nlc_pull_delay_ms;
+        m_nlc_pull_wait_logged = false;
+        m_nlc_pull_fired = false;
+        m_nlc_pull_cast_mode = m_nlc_pull_mode;
         m_nlc_cast_end = _max(now + u32(length * 1000.f), m_nlc_cast_hit + 300);
-        m_nlc_pull_next = now + m_nlc_pull_cooldown;
         sound().play(eMonsterSoundGraviAttack);
+        if (m_nlc_pull_mode == 1)
+        {
+            m_nlc_pull_next = now + u32(float(m_nlc_floor_pull_cooldown) * nlc_phase_k(1.f, 0.8f, 0.6f));
+            s_nlc_floor_pull_global_next = now + m_nlc_floor_pull_global_ms;
+            nlc_log("floor pull cast: dy=%+.1f, %.1f m away", enemy ? enemy->Position().y - Position().y : 0.f, enemy ? enemy->Position().distance_to(Position()) : -1.f);
+            break;
+        }
+        m_nlc_pull_next = now + m_nlc_pull_cooldown;
         nlc_log("pull cast: target %.1f m up, %.1f m away, a drop %.0f m out", m_nlc_elev_height, enemy ? enemy->Position().distance_to(Position()) : -1.f,
             m_nlc_pull_landing_dist);
         break;
     }
+    case eNlcCastStrike: nlc_strike_begin(); break;
     }
 }
 
 void CBurer::nlc_cast_execute(u32 kind)
 {
     face_enemy();
-    if (kind == eNlcCastNpcDisarm)
+    if (kind == eNlcCastNpcDisarm || kind == eNlcCastStrike)
         anim().set_override_animation(eAnimAntiAimAbility);
     else if (kind == eNlcCastPull)
         anim().set_override_animation(eAnimGraviFire);
@@ -304,11 +339,20 @@ void CBurer::nlc_cast_execute(u32 kind)
 
     if (!m_nlc_cast_hit_done && Device.dwTimeGlobal >= m_nlc_cast_hit)
     {
+        if (kind == eNlcCastPull && nlc_pull_waits_landing()) // pass 10
+            return;
         m_nlc_cast_hit_done = true;
         if (kind == eNlcCastNpcDisarm)
             nlc_npc_disarm_fire();
         else if (kind == eNlcCastPull)
-            nlc_pull_fire();
+        {
+            if (m_nlc_pull_mode == 1)
+                nlc_floor_pull_fire();
+            else
+                nlc_pull_fire();
+        }
+        else if (kind == eNlcCastStrike)
+            nlc_strike_fire();
     }
 }
 
@@ -330,6 +374,17 @@ bool CBurer::nlc_cast_done(u32 kind)
 
 void CBurer::nlc_cast_end(u32 kind, bool critical)
 {
+    if (kind == eNlcCastPull && !m_nlc_pull_fired && m_nlc_pull_retry_ms)
+    {
+        // pass 12: cut short or cancelled: the long cooldown is for a pull that happened
+        const u32 next = Device.dwTimeGlobal + m_nlc_pull_retry_ms;
+        if (m_nlc_pull_next > next)
+            m_nlc_pull_next = next;
+        if (m_nlc_pull_cast_mode == 1 && s_nlc_floor_pull_global_next > next)
+            s_nlc_floor_pull_global_next = next;
+        nlc_log("pull did not fire%s, next try in %u ms", m_nlc_cast_hit_done ? "" : " (cast cut short)", m_nlc_pull_retry_ms);
+        m_nlc_pull_fired = true; // told once
+    }
     if (kind == eNlcCastStare)
     {
         const u32 now = Device.dwTimeGlobal;
@@ -566,7 +621,7 @@ void CBurer::nlc_snatch_update()
 
 void CBurer::nlc_catch_bullet(const SHit* hit)
 {
-    if (!m_nlc_catch_max || m_nlc_caught.size() >= m_nlc_catch_max)
+    if (!g_Alive() || !m_nlc_catch_max || m_nlc_caught.size() >= m_nlc_catch_max)
         return;
     // one shotgun shell is one catch
     if (Device.dwFrame == m_nlc_catch_frame && hit->weaponID == m_nlc_catch_weapon)
@@ -592,6 +647,8 @@ void CBurer::nlc_catch_bullet(const SHit* hit)
     Fvector point = xf.c;
     point.mad(hit->dir, -0.35f); // stopped just short of the body
     c.offset.sub(point, Position());
+    c.dir = hit->dir;
+    c.dir.normalize_safe();
     if (m_nlc_catch_particle.size())
     {
         c.ps = CParticlesObject::Create(m_nlc_catch_particle.c_str(), FALSE);
@@ -619,6 +676,8 @@ void CBurer::nlc_catch_drop(LPCSTR why)
     }
     nlc_log("caught bullets fall (%s): %u", why, u32(m_nlc_caught.size()));
     m_nlc_caught.clear();
+    if (m_nlc_catch_returning && !m_nlc_catch_returned && m_nlc_snd.volley._feedback())
+        m_nlc_snd.volley.stop(); // nothing comes back
     m_nlc_catch_returning = false;
     m_nlc_catch_broken = false;
 }
@@ -679,7 +738,9 @@ void CBurer::nlc_catch_update()
             flare->UpdateParent(m, Fvector().set(0.f, 0.f, 0.f));
             GamePersistent().ps_needtoplay.push_back(flare);
         }
-        if (sound_tele_hold._handle())
+        if (m_nlc_snd.volley._handle()) // pass 9: rises for 0.4 s, then the push and the whines
+            ::Sound->play_at_pos(m_nlc_snd.volley, nullptr, get_head_position(this));
+        else if (sound_tele_hold._handle())
             ::Sound->play_at_pos(sound_tele_hold, this, get_head_position(this));
         nlc_log("caught bullets: returning %u in %u ms", u32(m_nlc_caught.size()), m_nlc_catch_delay_ms);
         return;
@@ -687,18 +748,12 @@ void CBurer::nlc_catch_update()
     if (now < m_nlc_catch_next_shot)
         return;
 
-    // the current enemy if it is in sight, else the one who fired the bullet
+    // the current enemy if it is in sight, else the last spot it saw him at (pass 7), else the one who fired the bullet
     NlcCaught c = m_nlc_caught.back();
     const CEntityAlive* target = nullptr;
-    if (EnemyMan.get_enemy() && EnemyMan.see_enemy_now())
-        target = EnemyMan.get_enemy();
-    else
-    {
-        const CEntityAlive* shooter = smart_cast<const CEntityAlive*>(Level().Objects.net_Find(c.shooter));
-        if (shooter && shooter != this && shooter->g_Alive() && memory().visual().visible_now(shooter))
-            target = shooter;
-    }
-    if (!target)
+    Fvector aim;
+    LPCSTR how = "";
+    if (!nlc_catch_target(c.shooter, aim, target, how))
     {
         nlc_catch_drop("no target");
         return;
@@ -707,21 +762,35 @@ void CBurer::nlc_catch_update()
     m_nlc_caught.pop_back();
     Fvector from;
     from.add(Position(), c.offset);
-    Fvector aim;
-    target->Center(aim);
-    aim = nlc_lead_point(target, aim, from.distance_to(aim) / c.speed, 1.f);
+    CCartridge cartridge;
+    cartridge.Load(c.ammo.c_str(), c.ammo_type);
+    // pass 7: slow enough to see and dodge; the damage does not change (the hit scales with speed / its own start speed)
+    const float start_speed = m_nlc_catch_return_speed > 0.f ? m_nlc_catch_return_speed / _max(cartridge.m_kSpeed, 0.05f) : c.speed;
+    const float real_speed = _max(start_speed * cartridge.m_kSpeed, 1.f);
+    aim = nlc_lead_point(target, aim, from.distance_to(aim) / (m_nlc_catch_return_speed > 0.f ? real_speed : c.speed), 1.f);
+    if (m_nlc_catch_return_speed > 0.f)
+    {
+        const float flight = from.distance_to(aim) / real_speed;
+        aim.y += 0.5f * 9.81f * flight * flight; // the drop of the slow flight
+    }
     Fvector dir;
     dir.sub(aim, from);
     dir.normalize_safe();
     Fvector shot;
     shot.random_dir(dir, deg2rad(m_nlc_catch_disp));
 
-    CCartridge cartridge;
-    cartridge.Load(c.ammo.c_str(), c.ammo_type);
     const float power = c.power / _max(cartridge.m_kHit, 0.01f) * m_nlc_catch_return_k;
-    Level().BulletManager().AddBullet(from, shot, c.speed, power, c.impulse, ID(), ID(), ALife::eHitTypeFireWound, 150.f, cartridge, true, false);
+    SBullet& bullet = Level().BulletManager().AddBullet(from, shot, start_speed, power, c.impulse, ID(), ID(), ALife::eHitTypeFireWound, 150.f, cartridge, true, false);
+    if (m_nlc_catch_streaks)
+        bullet.flags.nlc_returned = 1;
+    if (m_nlc_catch_return_speed > 0.f)
+        bullet.air_resistance = 0.f; // the drag over the longer flight would cost damage
     if (!m_nlc_catch_returned)
-        sound().play(eMonsterSoundTeleAttack);
+    {
+        if (!m_nlc_snd.volley._handle())
+            sound().play(eMonsterSoundTeleAttack);
+        nlc_log("caught bullets: volley at %s, %.1f m, %.0f m/s", how, from.distance_to(aim), real_speed);
+    }
     ++m_nlc_catch_returned;
 
     if (c.ps)
@@ -763,6 +832,8 @@ bool CBurer::nlc_pull_landing(const CEntityAlive* enemy, Fvector& dir, float& la
             continue;
         if (from.y - graph.vertex_plane_y(node, p.x, p.z) < 1.5f)
             continue;
+        if (m_nlc_floor_pull && !nlc_roof_pull_clear(enemy, dir, d)) // pass 6: nothing in the way of the whole flight
+            continue;
         landing = d;
         return true;
     }
@@ -772,7 +843,7 @@ bool CBurer::nlc_pull_landing(const CEntityAlive* enemy, Fvector& dir, float& la
 void CBurer::nlc_pull_fire()
 {
     CEntityAlive* enemy = const_cast<CEntityAlive*>(EnemyMan.get_enemy());
-    if (!enemy || !enemy->g_Alive() || !EnemyMan.see_enemy_now())
+    if (!enemy || !enemy->g_Alive() || !nlc_sees_enemy())
     {
         nlc_log("pull lost the target");
         return;
@@ -784,6 +855,7 @@ void CBurer::nlc_pull_fire()
         nlc_log("pull cancelled: no drop in front of the target any more");
         return;
     }
+    m_nlc_pull_fired = true;
     nlc_push(enemy, dir, m_nlc_pull_speed, m_nlc_pull_up, m_nlc_pull_ms, "pull");
     if (enemy == Actor() && m_nlc_pull_tug > 0.f)
         nlc_start_wrench(::Random.randF(-0.5f, 0.5f) * m_nlc_pull_tug, -m_nlc_pull_tug, 260, 2.f, "pull");
@@ -916,7 +988,7 @@ bool CBurer::nlc_overwatch_pick()
             if (_abs(c.y - anchor.y) > 6.f || ring < m_nlc_overwatch_min - 2.f || ring > m_nlc_overwatch_max + 2.f || !movement().restrictions().accessible(c))
                 continue; // another floor, off the ring, or out of bounds
             ++tried;
-            if (!nlc_los_to(c, enemy, 1.7f))
+            if (!nlc_spot_sees(c, enemy, 1.7f))
                 continue;
             ++seeing;
             const float d = c.distance_to(Position());
@@ -984,7 +1056,7 @@ void CBurer::nlc_gaze_update()
     float k = 0.f;
     if (actor && actor->g_Alive() && EnemyMan.get_enemy() == actor && !m_nlc_glass)
     {
-        visible = memory().visual().visible_now(actor);
+        visible = memory().visual().visible_now(actor) || (m_nlc_expose_on && nlc_expose_fresh()); // pass 6: exposure probe
         const float dist = Position().distance_to(actor->Position());
         if (visible && dist <= m_nlc_gaze_range)
         {
@@ -1050,7 +1122,7 @@ void CBurer::nlc_gaze_update()
 
     // a gentle stamina drain past the half
     if (actor && actor->g_Alive() && m_nlc_gaze_level > m_nlc_gaze_drain_start && m_nlc_gaze_drain > 0.f)
-        actor->conditions().PowerHit(m_nlc_gaze_drain * (m_nlc_gaze_level - m_nlc_gaze_drain_start) / (1.f - m_nlc_gaze_drain_start) * dt, false);
+        nlc_drain(m_nlc_gaze_drain * (m_nlc_gaze_level - m_nlc_gaze_drain_start) / (1.f - m_nlc_gaze_drain_start) * dt, "gaze", true);
 
     if (window && m_nlc_gaze_level >= 1.f)
         nlc_gaze_seize();
@@ -1092,7 +1164,7 @@ void CBurer::nlc_gaze_seize()
     }
     if (actor)
     {
-        actor->conditions().PowerHit(m_nlc_gaze_seize_stamina, false);
+        nlc_drain(m_nlc_gaze_seize_stamina, "gaze seize", false);
         luabind::functor<void> func_seize;
         if (ai().script_engine().functor("bind_monster.burer_on_gaze_seize", func_seize))
             func_seize(ID());
@@ -1135,7 +1207,7 @@ void CBurer::nlc_grudge_update()
     const CEntityAlive* enemy = EnemyMan.get_enemy();
     if (enemy && enemy->ID() == m_nlc_grudge_id)
     {
-        if (EnemyMan.see_enemy_now())
+        if (nlc_sees_enemy()) // pass 15: a partly covered enemy is no hidden one
             m_nlc_grudge_unseen_since = 0;
         else if (!m_nlc_grudge_unseen_since)
             m_nlc_grudge_unseen_since = now;

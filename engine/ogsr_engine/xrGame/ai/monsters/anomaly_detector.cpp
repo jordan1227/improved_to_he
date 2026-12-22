@@ -10,6 +10,24 @@
 #include "ai_monster_utils.h"
 #include "basemonster/base_monster.h"
 
+namespace
+{
+// NLC: names the change for CBaseMonster::on_restrictions_change (called from inside), docs/BURER_REDESIGN.md 8.30
+struct SNlcRestrWhy
+{
+    SNlcRestrWhy(LPCSTR why, const xr_vector<u16>& zones)
+    {
+        CBaseMonster::s_nlc_restr_why = why;
+        CBaseMonster::s_nlc_restr_zone = zones.empty() ? u16(-1) : zones.front();
+    }
+    ~SNlcRestrWhy()
+    {
+        CBaseMonster::s_nlc_restr_why = nullptr;
+        CBaseMonster::s_nlc_restr_zone = u16(-1);
+    }
+};
+} // namespace
+
 CAnomalyDetector::CAnomalyDetector(CCustomMonster* monster) : m_object(monster) {}
 
 CAnomalyDetector::~CAnomalyDetector() {}
@@ -77,6 +95,7 @@ void CAnomalyDetector::update_schedule()
             if (it->time_registered != 0)
             {
                 xr_vector<u16> lifted{it->id};
+                SNlcRestrWhy why("goes into an anomaly after the enemy", lifted);
                 m_object->movement().restrictions().remove_restrictions(temp_out_restrictors, lifted);
             }
             it->held = true;
@@ -129,7 +148,10 @@ void CAnomalyDetector::update_schedule()
                 it->ignored = true; // gone: forgotten by the timer, nothing to remove
         }
     }
-    m_object->movement().restrictions().add_restrictions(temp_out_restrictors, temp_in_restrictors);
+    {
+        SNlcRestrWhy why("avoids an anomaly now", temp_in_restrictors);
+        m_object->movement().restrictions().add_restrictions(temp_out_restrictors, temp_in_restrictors);
+    }
 
     // remove old restrictions
     temp_in_restrictors.clear();
@@ -140,7 +162,10 @@ void CAnomalyDetector::update_schedule()
             temp_in_restrictors.push_back(it->id);
         }
     }
-    m_object->movement().restrictions().remove_restrictions(temp_out_restrictors, temp_in_restrictors);
+    {
+        SNlcRestrWhy why("forgets an anomaly", temp_in_restrictors);
+        m_object->movement().restrictions().remove_restrictions(temp_out_restrictors, temp_in_restrictors);
+    }
 
     // remove from storage
     m_storage.erase(std::remove_if(m_storage.begin(), m_storage.end(), remove_predicate(m_time_to_rememeber)), m_storage.end());
@@ -342,6 +367,7 @@ void CAnomalyDetector::nlc_suspend()
             it.held = true;
             temp_in_restrictors.push_back(it.id);
         }
+    SNlcRestrWhy why("ignores the anomalies for a lunge", temp_in_restrictors);
     if (!temp_in_restrictors.empty())
         m_object->movement().restrictions().remove_restrictions(temp_out_restrictors, temp_in_restrictors);
 }
@@ -349,26 +375,53 @@ void CAnomalyDetector::nlc_suspend()
 // NLC polish pass 10: is the straight way from..to clear of the volumes of the anomalies avoided now? The volume itself,
 // not the restriction around it: a target standing at the edge of an anomaly is inside the restriction margin, and the
 // path test refused the line to it (no committed lunge, often no lunge line at all).
-bool CAnomalyDetector::nlc_segment_clear(const Fvector& from, const Fvector& to) const
+bool CAnomalyDetector::nlc_segment_clear(const Fvector& from, const Fvector& to, bool lifted_too, float radius) const
 {
     const float len = from.distance_to(to);
     const u32 steps = u32(len / 0.5f) + 1;
     for (const SAnomalyInfo& it : m_storage)
     {
-        if (it.time_registered == 0 || it.ignored || it.held)
+        if (it.time_registered == 0 || it.ignored || (it.held && (!lifted_too || it.follow)))
             continue;
         CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(it.id));
         if (!zone || zone->getDestroy())
             continue;
+        // at the very edge of a lifted one the start itself touches it: a way that leads off from its middle is a way out
+        Fvector centre;
+        zone->Center(centre);
+        bool leaving = it.held && len > EPS_L && (to.x - from.x) * (from.x - centre.x) + (to.z - from.z) * (from.z - centre.z) > 0.f;
         for (u32 i = 0; i <= steps; ++i)
         {
             Fsphere sphere;
             sphere.P.lerp(from, to, float(i) / float(steps));
             sphere.P.y += 0.5f;
-            sphere.R = 0.4f;
-            if (zone->inside(sphere))
+            sphere.R = radius;
+            if (!zone->inside(sphere))
+                leaving = false;
+            else if (!leaving || len * float(i) / float(steps) > 1.f)
                 return false;
         }
     }
     return true;
+}
+
+bool CAnomalyDetector::nlc_closed_by_anomalies_only(const Fvector& position) const
+{
+    xr_string names;
+    for (const SAnomalyInfo& it : m_storage)
+    {
+        if (it.time_registered == 0 || it.ignored || it.held)
+            continue;
+        const CObject* zone = Level().Objects.net_Find(it.id);
+        if (!zone)
+            continue;
+        if (!names.empty())
+            names += ",";
+        names += zone->cName().c_str();
+    }
+    if (names.empty() || names.size() >= sizeof(string4096))
+        return false;
+    Fsphere sphere;
+    sphere.set(position, EPS_L);
+    return Level().space_restriction_manager().nlc_accessible_without(m_object->ID(), sphere, names.c_str());
 }

@@ -162,6 +162,10 @@ private:
 
     bool target_point_need_update();
     void find_target_point_set();
+    // NLC: a target closed by an anomaly gets the open point nearest to it, not a random one within 30 m (nlc_closed_nearest)
+    bool nlc_closed_target(const Fvector& nearest, u32 node);
+    u32 m_nlc_pace_until{}, m_nlc_pace_node{u32(-1)}, m_nlc_closed_log{};
+    Fvector m_nlc_pace{};
     void find_target_point_failed();
 
     void select_target(); // выбрать

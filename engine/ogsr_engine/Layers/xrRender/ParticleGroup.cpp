@@ -184,6 +184,7 @@ void CParticleGroup::SItem::StartRelatedChild(CParticleEffect* emitter, LPCSTR e
 
     C->SetHudMode(emitter->GetHudMode());
     C->SetWorldCollision(emitter->GetWorldCollision());
+    C->m_nlc_color = emitter->m_nlc_color; // NLC
 
     Fmatrix M;
     M.identity();
@@ -219,6 +220,7 @@ void CParticleGroup::SItem::StartFreeChild(CParticleEffect* emitter, LPCSTR nm, 
 
     C->SetHudMode(emitter->GetHudMode());
     C->SetWorldCollision(emitter->GetWorldCollision());
+    C->m_nlc_color = emitter->m_nlc_color; // NLC
 
     if (!C->IsLooped())
     {
@@ -653,6 +655,19 @@ void CParticleGroup::SetWorldCollision(const bool on)
     for (const auto& item : items)
         if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
             E->SetWorldCollision(on);
+}
+
+void CParticleGroup::nlc_set_color(float r, float g, float b, float a)
+{
+    xr_vector<dxRender_Visual*> visuals;
+    for (auto& item : items)
+    {
+        visuals.clear();
+        item.GetVisuals(visuals);
+        for (dxRender_Visual* v : visuals)
+            if (CParticleEffect* E = smart_cast<CParticleEffect*>(v))
+                E->nlc_set_color(r, g, b, a);
+    }
 }
 
 BOOL CParticleGroup::GetHudMode()

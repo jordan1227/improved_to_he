@@ -27,6 +27,7 @@ public:
     CPEDef* m_Def;
 
     Fmatrix m_XFORM;
+    Fcolor m_nlc_color; // NLC: runtime colour scale (nlc_set_color)
 
 public:
     enum
@@ -73,6 +74,7 @@ public:
     virtual BOOL GetHudMode() { return m_RT_Flags.is(flRT_HUDmode); }
 
     void SetWorldCollision(bool on) override { m_RT_Flags.set(flRT_NoWorldCollision, !on); }
+    void nlc_set_color(float r, float g, float b, float a) override { m_nlc_color.set(r, g, b, a); }
     bool GetWorldCollision() const { return !m_RT_Flags.is(flRT_NoWorldCollision); }
 
     virtual float GetTimeLimit()

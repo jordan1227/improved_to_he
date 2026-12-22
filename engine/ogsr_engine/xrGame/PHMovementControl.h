@@ -139,6 +139,7 @@ private:
 
     float fActualVelocity;
     float fContactSpeed;
+    float m_nlc_blocked_speed{}; // NLC: the contact speed hidden by BlockDamageSet, for thrown objects
     float fLastUpdateTime;
 
 public:
@@ -220,6 +221,14 @@ public:
         if (m_character)
             m_character->SetVelocity(v);
     }
+    // NLC: throw the character (CPHCharacter::nlc_launch), free of the ground for that long
+    void nlc_launch(const Fvector& v, u32 ms);
+    void nlc_launch_stop()
+    {
+        if (m_character)
+            m_character->nlc_launch_stop();
+    }
+    bool nlc_launched() const { return m_character && m_character->nlc_launch_steps() > 0; }
     void SetPhysicsRefObject(CPhysicsShellHolder* ref_object) { m_character->SetPhysicsRefObject(ref_object); };
 
     void CalcMaximumVelocity(Fvector& /**dest/**/, Fvector& /**accel/**/, float /**friction/**/){};

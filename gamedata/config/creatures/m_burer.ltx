@@ -2,6 +2,7 @@
 ; BURER
 ;===========================================================================
 [m_burer_e]:monster_base
+Gravi_Cooldown              = 5000 ; NLC burer pass 6: the engine default made explicit (strong 4500, hos / yan 4000)
 nlc_threat_shot             = 0.35 ; polish pass 2 (2026-11-11): a player shot that hits it or its shield adds this to the threat meter (shield, wrench, tug)
 nlc_puppet_seen_ms          = 6000 ; polish pass 2 (2026-11-11): the puppet gun also fires while the burer saw the target within this long (blind penalty applies)
 nlc_gaze_drain_start        = 0.25 ; mutant polish pass 2026-11: the gaze drains stamina above this meter level (was fixed 0.5 = the passive cap: no drain outside a window)
@@ -35,7 +36,7 @@ MaxHealthValue		    = 450; 500 hard
 keep_visual = true
 
 Spawn_Inventory_Item_Section = mutant_burer_hand
-Spawn_Inventory_Item_Probability = 0.25; 0.2 
+Spawn_Inventory_Item_Probability = 0.3 ; NLC burer pass 6 (2026-12-21): was 0.25 (weak inherits it)
 
 ;---
 ; Offline Alife
@@ -144,8 +145,8 @@ sound_steal				= monsters\biting\def_
 sound_panic				= monsters\burer\burer_attacking_
 sound_growling			= monsters\biting\def_
 sound_gravi_attack		= monsters\burer\burer_gravi_attack_
-sound_tele_attack		= monsters\biting\def_
-sound_gravi_wave		= monsters\burer\burer_gravi_wave_0
+sound_tele_attack           = monsters\nlc_burer\tele_cast_ ; pass 9: was monsters\biting\def_, a silent file; strike, pull, throws, gun grab
+sound_gravi_wave            = monsters\nlc_burer\blast_flight ; pass 9: was monsters\burer\burer_gravi_wave_0
 sound_die_in_anomaly	= monsters\burer\burer_attacking_
 
 killer_clsids				= Z_MBALD,Z_AMEBA,ZS_ICE,Z_MINCER,Z_GALANT,ZS_BFUZZ,ZS_MBALD,ZS_GALAN,ZS_MINCE
@@ -199,13 +200,13 @@ Morale_Despondent_Threashold	= 0.5
 ; Gravi Ability
 ;----
 Gravi_MaxDist				= 30	; was 15 (default): it stood idle at ~29 m with nothing in range (NLC burer)
-Gravi_Speed					= 100	; was 225 (NLC burer pass 1 round 4); 250 hard+improved meter/sec
+Gravi_Speed                 = 66 ; NLC burer pass 6: was 100 (225 stock); 15 m = 0.23 s
 Gravi_Step					= 2		; meter
 Gravi_Time_To_Hold			= 350	; milisec
 Gravi_Radius				= 5.0
 Gravi_Impulse_To_Objects	= 500.0
 Gravi_Impulse_To_Enemy		= 0		; NLC burer: was 1000; the hit's impulse cancelled the gravi push (nlc_gravi_push_*)
-Gravi_Hit_Power				= 0.65; 0.95; 0.65 hard
+Gravi_Hit_Power             = 0.42 ; NLC burer pass 6: x0.65 of 0.65; the push is the threat
 gravi_animation_fire     = stand_power_attack_
 
 ;----
@@ -241,7 +242,7 @@ scan_effector_section	= m_burer_scan_effector
 Particle_Tele_Object	= static\fire_distort
 Particle_Gravi_Wave		= anomaly2\burer_wave
 Particle_Gravi_Prepare	= anomaly2\burer_prepare
-Particle_Shield			= anomaly2\burer_shield_01
+Particle_Shield			= nlc\burer_none ; draws nothing: the rings and the light from hits replace it. Was anomaly2\burer_shield_01 (warm sparks), needed again with nlc_fx = false
 
 shield_animation_start = stand_shield_
 shield_animation_cont  = stand_shield_idle_
@@ -299,7 +300,7 @@ anti_aim_timeout      = 2       ;sec
 anti_aim_effectors    = effector_monster_hit_1, effector_monster_hit_2, effector_monster_hit_3, effector_monster_hit_4
 anti_aim_animation    = stand_stamina_attack_
 anti_aim_max_angle    = 0.3
-anti_aim_detection_gain_speed  = 0      ; NLC burer pass 5: the gaze meter (nlc_gaze_*) starts the stamina attack (was 10)
+anti_aim_detection_gain_speed = 4 ; NLC burer pass 6: crosshair on its body starts the stamina attack again, milder than Denis 10 (pass 5: 0, gaze only)
 anti_aim_detection_loose_speed = 0.1
 weapon_drop_velocity  = 8
 ; IF player stamina < stamina_hit*inv_weight(weapon
@@ -337,9 +338,9 @@ nlc_repulse_hit             = 0.12
 nlc_repulse_push_speed      = 27     ; x1.5 after the .54 test (18; 9 before); m/s set on the target at the burer, falloff to 30 % at the edge (impulses were eaten by the character controller)
 nlc_repulse_push_up         = 7      ; m/s upward, lifts the target off the ground (9 would be ~4 m high: fall damage)
 nlc_repulse_falloff_min     = 0.7    ; push / damage share at the edge of the radius (was 0.3)
-nlc_gravi_push_speed        = 18     ; the gravi hit pushes along the wave (a strike hit never moved characters)
-nlc_gravi_push_up           = 6
-nlc_gravi_push_ms           = 400    ; pass 5: applied the frame after the hit, away from the burer (was 300)
+nlc_gravi_push_speed        = 22 ; pass 6: was 18; the gravi hit pushes away from the burer
+nlc_gravi_push_up           = 6.5 ; pass 6: was 6
+nlc_gravi_push_ms           = 450 ; pass 6: was 400
 nlc_repulse_push_ms         = 400    ; the actor's horizontal push is held this long (was 250)
 nlc_repulse_impulse_objects = 8      ; x mass: props and bodies
 nlc_repulse_hit_time        = 0.35   ; share of the cast clip before the blast
@@ -365,9 +366,11 @@ nlc_threat_radius           = 0.7    ; m between the crosshair ray and the burer
 nlc_shield_strain_hp        = 0.40   ; the shield absorbs this share of max health (weak 0.30, strong 0.42, hos 0.50); mutant polish pass 2026-11 (was 0.25 / 0.15 / 0.35 / 0.45)
 nlc_shield_leak_start       = 0.5    ; past this share of the capacity, hits leak through more and more
 nlc_shield_leak_max         = 1.0
-nlc_shield_break_stamina    = 0.35   ; psi pulse on a break (plus camera shake / the strong ones' wrench)
-nlc_shield_break_shake      = 20     ; degrees
-nlc_deflect_chance          = 0.2    ; passive: bullets turned away while not casting (weak 0.15, strong 0.3, hos 0.35)
+nlc_shield_break_stamina    = 0.15   ; taken on a break (pass 15: was 0.35)
+nlc_shield_break_shake      = 20     ; degrees, only with nlc_shield_break_wrench
+nlc_deflect_chance          = 0.2    ; passive: bullets turned away while the shield is down (weak 0.15, strong 0.3, hos 0.35)
+nlc_deflect_busy_k          = 0.5    ; share of that chance while it casts (was 0: it casts about 70 % of a fight)
+nlc_deflect_front           = 0      ; cosine between its facing and the shooter: 0 = the front half; never from behind
 nlc_shield_break_cooldown   = 8000
 nlc_wrench                  = false  ; camera wrench while the shield recharges (strong / hos)
 nlc_wrench_cooldown         = 15000
@@ -384,6 +387,15 @@ nlc_barricade_cooldown      = 4000
 nlc_barricade_speed         = 9      ; m/s cap of the held object: faster than the burer runs (5 lost it)
 nlc_barricade_gain          = 5      ; m/s per metre off its post: how fast it swings round between the burer and the enemy (was 2.5)
 nlc_barricade_accel         = 20     ; m/s^2 (was 12)
+nlc_barricade_swing         = true   ; pass 13: it swings out of the blast's line (left, right or up) and back; no room = it is let go
+nlc_barricade_swing_ms      = 270    ; the way out, the blast is charged at least this long
+nlc_barricade_swing_back_ms = 80     ; back this long after the blast has left
+nlc_barricade_swing_speed   = 12     ; m/s
+nlc_barricade_swing_accel   = 130    ; m/s^2
+nlc_barricade_swing_gain    = 14
+nlc_barricade_swing_clear   = 0.5    ; m between the blast's line and its border
+nlc_barricade_dy_max        = 2      ; m above it (1 m more below): things from further up or down, or behind a wall, are not picked; 0 = not checked
+nlc_barricade_unblock_ms    = 500    ; it hardly gets on for this long with the thing ahead: over its head, aside, else let go; 0 = off
 nlc_barricade_leash         = 8      ; m from its post; dropped after 2 s beyond it (the 6 m rule dropped corpses as they were pulled in)
 nlc_barricade_min_size      = 0.8    ; largest side, m (bone pieces never qualify)
 nlc_barricade_min_volume    = 0.12   ; m^3
@@ -397,7 +409,7 @@ nlc_tele_vs_npc             = true   ; tele also against stalkers and monsters
 nlc_puppet                  = true
 nlc_puppet_radius           = 20     ; search around the burer (half around the enemy)
 nlc_puppet_max_dist         = 30     ; gun - burer
-nlc_puppet_seize_delay      = 1500   ; a gun lies this long before it is taken (grab it back first)
+nlc_puppet_seize_delay      = 2500   ; a gun lies this long before it is taken (grab it back first)
 nlc_puppet_settle_ms        = 900    ; aiming before the first shot
 nlc_puppet_cooldown         = 4000
 nlc_puppet_max_ms           = 25000
@@ -406,6 +418,14 @@ nlc_puppet_disp_k           = 2.0    ; x the gun's dispersion (x(1 + gun-burer d
 nlc_puppet_blind_disp_k     = 1.6    ; the burer does not see the target itself (senses it)
 nlc_puppet_fire_cone        = 4      ; degrees between the barrel and the aim
 nlc_puppet_recoil           = 0.06   ; rad of barrel kick per shot
+nlc_puppet_gun_hits         = 2 ; hits on the held gun that knock it out of the hold (strong, hos, yan 3); 0 = never
+nlc_puppet_gun_stun_ms      = 3000 ; a hit on the gun, or one that wounds the burer, stops its fire this long; hits meanwhile do not prolong it
+nlc_tele_hits               = 1 ; hits that knock a lifted prop (not a gun) out of the hold; 0 = never
+nlc_held_hit_cap            = 0.6 ; m, the veil round a held thing stops bullets and counts as a hit on it; bigger props: the prop itself; 0 = off. Needs nlc_fx
+nlc_held_safe_ms            = 1000 ; bullets and blasts do not wear a held gun, nor this long after it was let go. Needs nlc_fx
+nlc_puppet_first_dist       = 8      ; m from the actor: no first shot from closer than this ...
+nlc_puppet_first_ms         = 3000   ; ... until it has been held this long
+nlc_puppet_shield_hits      = 6      ; hits its shield stops while it holds a gun, then it lets go (weak 4, strong 8, hos, yan 10); a broken shield always does; 0 = never
 nlc_puppet_break_damage     = 0.10   ; health lost since the seize that breaks the hold; polish pass 2 (2026-11-11) (was 0.05)
 nlc_puppet_keep_away_chance = 0.5
 nlc_puppet_keep_dist        = 5
@@ -434,9 +454,9 @@ nlc_brain                   = true
 nlc_phase_wounded           = 0.6
 nlc_phase_desperate         = 0.3
 nlc_engage_max              = 25     ; beyond this it advances (tele reaches 30)
-nlc_cover_min               = 8
-nlc_cover_max               = 22
-nlc_cover_hold_min          = 2000
+nlc_cover_min               = 10 ; pass 6: was 8
+nlc_cover_max               = 20 ; pass 6: was 22
+nlc_cover_hold_min          = 1200 ; pass 6: was 2000; with nlc_peek_loop it holds until the blast is almost ready
 nlc_cover_hold_max          = 4000
 normal_distance             = 16     ; was 12 (default): holds mid range instead of walking in
 
@@ -481,13 +501,13 @@ nlc_catch_max               = 6      ; bullets held at most (weak 0, strong 10, 
 nlc_catch_return_k          = 0.7    ; damage of a returned bullet, x the damage it would have done
 nlc_catch_disp              = 1.5    ; degrees of spread on the way back
 nlc_catch_delay_ms          = 400    ; the tell: every caught bullet flares, then the volley after this long (was 200)
-nlc_catch_flare             = anomaly2\group_items\burer_shield_flash
+nlc_catch_flare             =        ; was anomaly2\group_items\burer_shield_flash; pass 7: the streaks heat up instead
 nlc_catch_glow_fast_ms      = 350    ; the glow pulses this fast in the shield's last second
 nlc_catch_interval_min      = 40     ; ms between returned bullets
 nlc_catch_interval_max      = 80
 nlc_catch_drop_on_break     = true   ; a broken shield drops them (false: returned anyway)
 nlc_catch_particle          =        ; optional looping particle per caught bullet (static\fire_distort was invisible)
-nlc_catch_glow              = anomaly2\group_items\burer_shield_bullet2 ; the shield's bullet glow, replayed at each caught bullet
+nlc_catch_glow              =        ; was anomaly2\group_items\burer_shield_bullet2, replayed at each caught bullet; pass 7: nlc_catch_streaks
 nlc_catch_glow_ms           = 1200
 ; pull: an enemy up on a roof / ledge (a drop toward the burer 2-6 m out) is yanked over the edge; fall damage applies
 nlc_pull                    = true
@@ -496,6 +516,8 @@ nlc_pull_speed              = 10     ; m/s horizontal, held nlc_pull_ms
 nlc_pull_up                 = 3.5
 nlc_pull_ms                 = 300
 nlc_pull_cooldown           = 12000
+nlc_pull_ground_ms          = 250    ; both pulls start only when the actor has stood this long, heights count from his floor; 0 = off
+nlc_pull_wait_ms            = 600    ; he jumped during the cast: the pull waits this long for him to land
 nlc_pull_delay_ms           = 500    ; cast time before the pull (warning)
 nlc_pull_tug                = 8      ; degrees of the camera tug
 ; elevation: the enemy up on a roof stays in memory while there is contact (sight, sound, hits, psy sense) plus
@@ -532,6 +554,196 @@ nlc_gaze_ppe                = yantar_underground_psi.ppe
 nlc_gaze_ppe_id             = 2071
 nlc_gaze_whisper            = characters_voice\scenario\yantar\psy_voices_1
 
+;-------------------------------------------------------------------------
+; NLC burer pass 6 (docs/BURER_REDESIGN.md 8): exposure probe, squeeze, exposure strike, committed blast,
+; cover / peek loop, floor pull. Every part has its own switch.
+;-------------------------------------------------------------------------
+; exposure probe: rays from its head to the actor's bones; a head or chest over cover counts as seen
+nlc_expose                  = true
+nlc_expose_ms               = 150    ; probe interval
+nlc_expose_range            = 35
+nlc_expose_min              = 0.05   ; weighted body share that counts as seen (a hand or a calf alone does not)
+nlc_expose_hold_ms          = 400    ; bridges a frame of cover; ducking fully stops every effect after this
+nlc_expose_vis_min          = 0.10   ; see-through product of foliage that still counts as seen (a bush face lets 0.70 through: 6 faces)
+;nlc_expose_bones           = bip01_spine1, bip01_spine2, bip01_pelvis, bip01_head, bip01_neck, bip01_l_upperarm, bip01_r_upperarm, bip01_l_thigh, bip01_r_thigh, bip01_l_calf, bip01_r_calf
+;nlc_expose_weights         = 0.15, 0.15, 0.10, 0.25, 0.07, 0.05, 0.05, 0.05, 0.05, 0.04, 0.04
+;nlc_expose_vital           = bip01_head, bip01_neck, bip01_spine1, bip01_spine2
+; squeeze: stamina drain while a vital part (head, neck, chest) stays in its view
+nlc_squeeze_drain           = 0.07   ; per second (x(1 + exposure), half at the range, x psy factor; weak 0.04, strong 0.10, hos / yan 0.12); 0 = off
+nlc_squeeze_delay_ms        = 600
+nlc_squeeze_range           = 25
+; stamina floors: his drains stop there (a bar already lower is not raised). actor.ltx: no sprint below 0.20 until 0.30,
+; no running below 0.10 until 0.20, no walking below 0.02 until 0.15
+nlc_drain_floor_view        = 0.33   ; the squeeze and the gaze, while he sees or stares at the player (above 0.30, or a sprint once locked stays locked); 0 = no floor
+nlc_drain_floor_hit         = 0.15   ; every single hit (blast, strike, tug, seize, anti-aim, shield break); every gun still goes from the hands below 0.25 (tug: when it leaves less than that); 0 = no floor
+; exposure strike: a short telekinetic blow at the exposed head / chest while the blast recharges
+nlc_strike                  = true
+nlc_strike_hit              = 0.07   ; on the exposed bone, armour and helmet apply (weak 0.05, strong 0.09, hos / yan 0.11)
+nlc_strike_head_k           = 1.5
+nlc_strike_stamina          = 0.25
+nlc_strike_expose_min       = 0.2
+nlc_strike_expose_ms        = 800    ; exposed this long first
+nlc_strike_cooldown         = 4000   ; weak 6000
+nlc_strike_cast_ms          = 350    ; a duck during the cast dodges it
+nlc_strike_min_dist         = 4
+nlc_strike_max_dist         = 25
+nlc_strike_kick             = 8      ; degrees of camera kick
+nlc_strike_particle         = anomaly2\group_items\burer_shield_flash
+; blast: cast from the hands at a part it sees, aim locked at the charge, flies on past it, dies on walls
+nlc_gravi_commit            = true
+nlc_gravi_wall_stop         = true
+nlc_gravi_cast_height       = 1.25
+nlc_gravi_hit_radius        = 1.4    ; m around the wave's path
+nlc_gravi_overshoot         = 3
+nlc_gravi_lead              = 0.3    ; share of the target's movement led (weak 0)
+nlc_gravi_stamina           = 0.25
+nlc_gravi_cam_inert         = 0.6    ; sluggish camera after a hit: held, then eased back
+nlc_gravi_cam_hold_ms       = 900
+nlc_gravi_cam_recover_ms    = 3000
+nlc_gravi_gun_gap_ms        = 1200   ; no blast this soon after a shot of the held gun, which leaves room when a blast is ready; 0 = off
+; pass 9: mouse speed after a hit: held, then eased back to normal (1 = off)
+nlc_gravi_look_k            = 0.45
+nlc_gravi_look_hold_ms      = 900
+nlc_gravi_look_recover_ms   = 3000
+nlc_repulse_look_k          = 0.35
+nlc_repulse_look_hold_ms    = 1500
+nlc_repulse_look_recover_ms = 4500
+nlc_knock_dull_gain         = 0.55   ; after either the world sounds dull as long as the mouse is slow: loudness, share of high
+nlc_knock_dull_hf           = 0.12   ; frequencies; both 1 = off. The blow itself stays clear (sivol_mask_audio, exempt)
+; pass 9: a peek point may be this much further from the actor than the burer is (0 = off), and is dropped when he moved
+nlc_peek_away_max           = 3
+nlc_peek_moved_max          = 8
+nlc_repulse_cam_hold_ms     = 1500   ; the repulse camera (nlc_repulse_cam_inert) is held this long, then eased back
+nlc_repulse_cam_recover_ms  = 4500
+nlc_gravi_miss_relocate     = 2      ; misses in a row before a new angle (strong / hos / yan 1)
+; cover / peek loop: hide while the blast recharges, peek when it is almost ready, cast, move to another angle
+nlc_peek_loop               = true
+nlc_cover_shift_deg         = 25     ; a new cover at least this far round the enemy from the last cast
+nlc_peek_cast_ms            = 1500   ; no cast this soon after a peek: a new angle
+nlc_peek_lead_ms            = 800    ; leaves cover this long before the blast is ready
+; floor pull: a target one floor up or down, through an opening, along a swept arc (fall damage is physics only)
+nlc_floor_pull              = true
+nlc_floor_pull_dy_min       = 2.2
+nlc_floor_pull_dy_max       = 7.5
+nlc_floor_pull_range        = 16
+nlc_floor_pull_seen_ms      = 600
+nlc_floor_pull_cooldown     = 16000
+nlc_floor_pull_global_ms    = 10000  ; one floor pull on the player per this long over all burers
+nlc_floor_pull_apex         = 0.8
+nlc_floor_pull_apex_below   = 0.4
+nlc_floor_pull_speed_max    = 12
+nlc_floor_pull_below        = open   ; open: yanked into the open on his own floor; off
+nlc_floor_pull_gravi_grace  = 1000   ; no blast this soon after the landing
+nlc_floor_pull_break_hit    = 0.1
+nlc_floor_pull_zone_dist    = 0      ; pass 12: no landing this close (m) to an anomaly; 0 = anomalies do not matter (2.5 before)
+nlc_pull_breaks_tele        = true   ; a pull does not wait for the end of the telekinesis, the held props drop
+nlc_pull_retry_ms           = 3000   ; a pull that was cut short or cancelled: next try after this, not after the cooldown
+nlc_restr_keep              = true   ; an anomaly noticed or forgotten in a fight changes the path only, not the whole behaviour
+nlc_tele_seen_ms            = 2000   ; telekinesis starts only this long after it last saw the enemy; 0 = always
+
+;-------------------------------------------------------------------------
+; NLC burer pass 7 (docs/BURER_REDESIGN.md 8.16, 8.17): fight fixes and the look of the shield. Every part has its own switch.
+;-------------------------------------------------------------------------
+; push (blast, repulse, pull): no collision damage while it throws him; a wall stops it with one small knock
+nlc_push_launch             = true   ; pass 11: he is thrown like in a jump, walking does not stop the push or the floor pull; false = as before
+nlc_push_no_crash           = true
+nlc_push_wall_hit           = 0.05   ; strike of that knock, once per push; 0 = none
+nlc_push_end_speed_max      = 13     ; m/s left after the hold (collision damage starts at 14)
+; graze: the wave still flies at the spot it was cast at, but someone hidden from there is only brushed (no damage, no push)
+nlc_gravi_graze             = true
+nlc_gravi_graze_stamina     = 0.08
+nlc_gravi_graze_shake       = 3      ; degrees; only without the near miss below
+; near miss: the wave went by close to him (dodged, or he is behind cover): felt, no damage, no push
+nlc_near_miss_radius        = 3.5    ; m, 0 = off
+nlc_near_miss_full          = 1.5    ; m, full strength up to here (a clear pass within nlc_gravi_hit_radius is a hit)
+nlc_near_miss_jolt          = 7      ; degrees away from it, the view comes back by itself
+nlc_near_miss_shake         = 4      ; degrees
+nlc_near_miss_ms            = 700
+nlc_near_miss_look_k        = 0.7    ; mouse speed, held, then eased back
+nlc_near_miss_look_hold_ms  = 300
+nlc_near_miss_look_recover_ms = 1200
+nlc_near_miss_dull          = 0.3    ; share of nlc_knock_dull_*
+nlc_near_miss_wall_k        = 0.5    ; it burst on the wall he is behind
+nlc_snd_near_miss           = monsters\nlc_burer\blast_pass_b ; or blast_pass: with a low push under it
+; cover and peek search aims at the part it last saw (behind a panel the body centre is never in view)
+nlc_cover_aim_memory_ms     = 5000   ; 0 = always the body centre
+nlc_expose_eye              = true   ; the player's eye counts as his head: whoever sees the burer over an edge is seen
+; caught bullets: glowing streaks that turn to the target and heat up before the volley, then white-hot tracers
+nlc_catch_streaks           = true
+nlc_catch_new_sight         = true   ; a part in view is enough to send them back
+nlc_catch_memory_ms         = 3000   ; just ducked: they go at the last spot it saw; 0 = off
+nlc_catch_return_speed      = 160    ; m/s, same damage; 0 = the speed they came with
+; passive field: its own small spark (empty = the raised shield's hit effect)
+nlc_deflect_particle        = nlc\burer_deflect ; with nlc_fx on: nlc_fx_deflect
+; the raised shield: a flowing field that wears thin with the damage (particles_nlc_shield.s)
+nlc_shield_fx               = nlc\burer_shield ; empty = no field
+nlc_shield_fx_radius        = 1.25   ; m, at most 1.4; the light from hits has its own copy (shaders\r3\nlc_hit_light.h)
+nlc_shield_fx_height        = 1.0    ; centre above its feet
+nlc_shield_fx_bright_day    = 1.0    ; 0 - 1
+nlc_shield_fx_bright_night  = 0.6
+nlc_shield_fx_dust          = nlc\burer_shield_ground ; dust and grit near the ground; empty = off
+nlc_shield_fx_light_range   = 4.5    ; m, faint light on the ground and walls; 0 = off
+nlc_shield_fx_light_color   = 0.13,0.15,0.16 ; pass 13: was 0.18,0.22,0.25
+nlc_shield_fx_light_hot     = 0.42,0.19,0.09 ; almost broken
+
+; pass 8: blast, close-range blast, telekinesis and deflection in the shield's style (docs/BURER_REDESIGN.md 8.22)
+nlc_fx                      = true   ; false = the old effects (Particle_Gravi_*, Particle_Tele_Object, nlc_repulse_particle)
+nlc_fx_field                = nlc\burer_field ; held things, the charge, the flying wave
+nlc_fx_held                 = nlc\burer_held ; pass 13: round held things (NLC_HELD_* in shaders\r3\nlc_shield.h); empty = nlc_fx_field
+nlc_fx_ripple               = nlc\burer_ripple ; pass 13: rings of bent air from a hit on the shield or a held thing; empty = the old pulse
+nlc_fx_hit_light            = nlc\burer_hit_light ; pass 15: a hit lights up the shield, the light runs over it; empty = off
+nlc_fx_hit_light_k          = 0.6    ; 0 - 1, how bright
+nlc_fx_front                = nlc\burer_front ; pass 9: the wave, one shape from the charge to the landing; empty = the old ball
+nlc_fx_pulse                = nlc\burer_pulse ; the ring of both blasts
+nlc_fx_wake                 = nlc\burer_wave_wake
+nlc_fx_wave_dust            = nlc\burer_wave_dust ; torn off the ground below the wave
+nlc_fx_burst                = nlc\burer_wave_burst
+nlc_fx_ground               = nlc\burer_repulse_dust
+nlc_fx_deflect              = nlc\burer_deflect_fx
+nlc_fx_bright_day           = 0.9    ; 0 - 1
+nlc_fx_bright_night         = 0.5
+nlc_fx_light_range          = 5      ; m, the charge and the wave light up what they pass; 0 = off
+nlc_fx_light_color          = 0.42,0.19,0.09
+nlc_shield_hum              = monsters\nlc_burer\shield_hum
+nlc_shield_hum_volume       = 0.7
+nlc_shield_hum_pitch        = 1.5    ; almost broken (1 = fresh)
+nlc_shield_tick             = monsters\nlc_burer\bullet_caught_a ; a blocked bullet (take b: bullet_caught_b)
+nlc_shield_tick_volume      = 0.8
+nlc_shield_crack            = monsters\nlc_burer\shield_break ; it breaks
+; pass 9: one-shot sounds, folder sounds\monsters\nlc_burer; an empty key gives the old sound back (charge, hit and deflect need nlc_fx = true)
+nlc_snd_blast_charge        = monsters\nlc_burer\blast_charge
+nlc_snd_blast_release       = monsters\nlc_burer\blast_release
+nlc_snd_blast_hit           = monsters\nlc_burer\blast_hit
+nlc_snd_aoe                 = monsters\nlc_burer\aoe  ; breathes in for 0.45 s, then the boom
+nlc_snd_shield_up           = monsters\nlc_burer\shield_up
+nlc_snd_deflect             = monsters\nlc_burer\bullet_deflected_a ; or bullet_deflected_b
+nlc_snd_volley              = monsters\nlc_burer\bullets_returned_a ; or bullets_returned_b
+nlc_snd_held_hit            = monsters\nlc_burer\bullet_caught_a ; a hit on a held thing
+nlc_snd_held_slip           = monsters\nlc_burer\shield_break ; the hit that knocks it out of the hold
+;-------------------------------------------------------------------------
+; NLC burer pass 15 (docs/BURER_REDESIGN.md 8.38): room for the player, no wasted time for the burer
+;-------------------------------------------------------------------------
+nlc_blast_quiet             = true   ; no camera wrench, tug or stamina attack while a blast is charged or in the air ...
+nlc_blast_quiet_ms          = 1200   ; ... nor this long after it left
+nlc_strike_gravi_gap_ms     = 2500   ; no strike this soon after a blast left; 0 = off
+nlc_puppet_gravi_gap_ms     = 1200   ; no shot of the held gun this soon after a blast left; 0 = off
+nlc_shield_break_gravi_ms   = 2000   ; its shield broke: no blast this long, one being charged is lost; 0 = off
+nlc_shield_break_wrench     = false  ; true = the break turns the player's camera
+nlc_puppet_head_min_dist    = 10     ; m, a held gun closer than this aims at the chest, not at the head (hos, yan)
+nlc_drop_tug_speed          = 7      ; m/s towards the burer for a gun torn from the player's hands (it lands short of him); 0 = where the player looks
+nlc_path_ratio              = 2      ; the way to a cover or a peek: at most this many times the straight line ...
+nlc_path_extra              = 3      ; ... plus this many m; nlc_path_ratio 0 = ways are not checked
+nlc_floor_spot              = true   ; he is on another floor and out of sight: a place that sees him
+nlc_floor_spot_ms           = 2000   ; ... after this long out of sight
+nlc_floor_spot_radius       = 22     ; ... looked for up to this far around him (3, 6, 10, 14, 18, 22 m)
+nlc_spot_eye_height         = 1.2    ; m, its eyes over the ground when it looks for a place that sees him; 0 = as before (1.5, overwatch 1.7)
+nlc_floor_way_max           = 130    ; ... else along the way to him, if it is no longer than this (m, up to 200)
+nlc_turn_ms                 = 1500   ; where it lost him: it stands and turns to him this long (on arrival, or the line is clear and its back is to him); 0 = off
+nlc_seek_ms                 = 4000   ; out of sight this long and nowhere to peek from: along the way to him until it sees him; 0 = off
+nlc_tele_unseen_ms          = 1500   ; telekinesis ends this long after it last saw the enemy; 0 = off
+nlc_tele_start_near         = 1.5    ; it starts this many m inside the distances it ends at (8 and 30 m)
+nlc_tele_start_far          = 3
+nlc_anti_aim_smart          = true   ; no stamina attack when there is no stamina left and no gun may be taken
 ;=================================================================================
 ; Burer Attack Params
 ;=================================================================================
@@ -594,7 +806,7 @@ wound_immunity			= 1.0
 radiation_immunity		= 0.0
 telepatic_immunity		= 0.0
 chemical_burn_immunity	= 0.5
-explosion_immunity		= 0.3; hard 0.2
+explosion_immunity		= 0.40 ; pass 15: was 0.3, the weak burer took blasts better than the normal one (0.35)
 fire_wound_immunity		= 0.3; hard 0.2
 
 ;=================================================================================
@@ -645,6 +857,11 @@ time_release		= 0.85		; fade out
 
 
 [burer_weak]:m_burer_e
+nlc_floor_pull              = false
+nlc_gravi_lead              = 0
+nlc_strike_cooldown         = 6000
+nlc_strike_hit              = 0.05
+nlc_squeeze_drain           = 0.04
 nlc_shield_leak_start       = 0.65 ; mutant polish pass 2026-11 (base 0.5: weak shields leaked almost at once)
 nlc_gaze_seize_stamina      = 0.3 ; mutant polish pass 2026-11
 nlc_tug_cooldown            = 4000 ; mutant polish pass 2026-11
@@ -652,6 +869,7 @@ nlc_tug_stamina             = 0.15
 Tele_Find_Radius		= 5.0
 nlc_shield_strain_hp	= 0.30
 nlc_deflect_chance		= 0.15
+nlc_puppet_shield_hits	= 4
 nlc_grenade_airburst	= false ; weak burers throw back with the grenade's own remaining fuse
 nlc_grenade_min_hold_ms	= 3000
 nlc_gaze_range			= 20 ; NLC burer pass 5 (docs/BURER_REDESIGN.md 5.13)
@@ -659,7 +877,7 @@ nlc_gaze_cooldown		= 7000
 nlc_catch_max			= 0 ; weak burers catch no bullets
 nlc_pull				= false
 Tele_Max_Handled_Objects		= 3
-Gravi_Hit_Power		= 0.50
+Gravi_Hit_Power             = 0.33 ; pass 6: was 0.50
 $spawn		= "monsters\burers\burer_normal"
 visual				= monsters\burer\burer_weak
 monster_type		= indoor
@@ -672,14 +890,14 @@ Tele_Time_To_Hold	= 200
 nlc_shield_leak_start       = 0.65 ; mutant polish pass 2026-11 (base 0.5: weak shields leaked almost at once)
 Tele_Find_Radius		= 6.0
 Tele_Max_Handled_Objects		= 5
-Gravi_Hit_Power		= 0.65
+Gravi_Hit_Power             = 0.42 ; pass 6: was 0.65
 $spawn		= "monsters\burers\burer_normal"
 monster_type		= indoor
 rank				= 401
 spec_rank			= normal
 community			= burer
 Tele_Time_To_Hold	= 200
-Spawn_Inventory_Item_Probability = 0.35; 0.25
+Spawn_Inventory_Item_Probability = 0.4 ; pass 6: was 0.35
 immunities_sect			= burer_normal_immunities
 
 [burer_normal_immunities]
@@ -694,6 +912,10 @@ explosion_immunity		= 0.35
 fire_wound_immunity		= 0.2
 
 [burer_strong]:m_burer_e
+nlc_gravi_miss_relocate     = 1
+nlc_strike_hit              = 0.09
+nlc_squeeze_drain           = 0.10
+Gravi_Cooldown              = 4500
 nlc_gaze_seize_stamina      = 0.5 ; mutant polish pass 2026-11
 nlc_tug_cooldown            = 2500 ; mutant polish pass 2026-11
 nlc_tug_stamina             = 0.25
@@ -706,8 +928,11 @@ nlc_grenade_min_hold_ms	= 2000
 nlc_wrench				= true
 nlc_shield_strain_hp	= 0.42
 nlc_deflect_chance		= 0.3
+nlc_puppet_gun_hits		= 3
+nlc_tele_hits			= 1
+nlc_puppet_shield_hits	= 8
 Tele_Max_Handled_Objects		= 6
-Gravi_Hit_Power		= 0.80
+Gravi_Hit_Power             = 0.52 ; pass 6: was 0.80
 $spawn		= "monsters\burers\burer_normal"
 visual				= monsters\burer\burer_strong
 monster_type		= indoor
@@ -715,8 +940,9 @@ rank				= 801
 spec_rank			= strong
 community			= burer
 Tele_Time_To_Hold	= 200
-Spawn_Inventory_Item_Probability = 0.4
+Spawn_Inventory_Item_Probability = 0.55 ; pass 6: was 0.4
 immunities_sect			= burer_strong_immunities
+panic_threshold			= 0 ; pass 15: like the hospital one
 
 [burer_strong_immunities]
 burn_immunity			= 1.0
@@ -730,6 +956,10 @@ explosion_immunity		= 0.25
 fire_wound_immunity		= 0.15
 
 [burer_hos]:m_burer_e
+nlc_gravi_miss_relocate     = 1
+nlc_strike_hit              = 0.11
+nlc_squeeze_drain           = 0.12
+Gravi_Cooldown              = 4000
 nlc_gaze_seize_stamina      = 0.55 ; mutant polish pass 2026-11
 nlc_tug_cooldown            = 2500 ; mutant polish pass 2026-11
 nlc_tug_stamina             = 0.3
@@ -744,8 +974,11 @@ nlc_wrench				= true
 nlc_puppet_head_aim		= true
 nlc_shield_strain_hp	= 0.50
 nlc_deflect_chance		= 0.35
-Tele_Max_Handled_Objects		= 7
-Gravi_Hit_Power		= 0.90
+nlc_puppet_gun_hits		= 3
+nlc_tele_hits			= 1
+nlc_puppet_shield_hits	= 10
+Tele_Max_Handled_Objects		= 4 ; pass 15: was 7, but it threw only a part of them
+Gravi_Hit_Power             = 0.59 ; pass 6: was 0.90
 $spawn		= "monsters\burers\burer_normal"
 visual				= monsters\burer\burer_hos
 ;monster_type		= outdoor
@@ -753,7 +986,7 @@ rank				= 901
 spec_rank			= strong
 community			= burer
 Tele_Time_To_Hold	= 200
-Spawn_Inventory_Item_Probability = 0.9
+Spawn_Inventory_Item_Probability = 1.0 ; pass 6: was 0.9
 immunities_sect			= burer_hos_immunities
 panic_threshold			= 0
 
@@ -771,6 +1004,10 @@ fire_wound_immunity		= 0.14 ; was 0.1 (hospital burer pass 2026-11-29: early-gam
 ; Yantar / labx10 / Monolith burer: a full copy of the burer_hos values before the 2026-11-29 hospital nerf,
 ; so later burer_hos tuning does not reach it
 [burer_yan]:m_burer_e
+nlc_gravi_miss_relocate     = 1
+nlc_strike_hit              = 0.11
+nlc_squeeze_drain           = 0.12
+Gravi_Cooldown              = 4000
 nlc_gaze_seize_stamina      = 0.55
 nlc_tug_cooldown            = 2500
 nlc_tug_stamina             = 0.3
@@ -785,15 +1022,18 @@ nlc_wrench				= true
 nlc_puppet_head_aim		= true
 nlc_shield_strain_hp	= 0.50
 nlc_deflect_chance		= 0.35
-Tele_Max_Handled_Objects		= 7
-Gravi_Hit_Power		= 0.90
+nlc_puppet_gun_hits		= 3
+nlc_tele_hits			= 1
+nlc_puppet_shield_hits	= 10
+Tele_Max_Handled_Objects		= 4 ; pass 15: was 7, but it threw only a part of them
+Gravi_Hit_Power             = 0.59 ; pass 6: was 0.90
 $spawn		= "monsters\burers\burer_normal"
 visual				= monsters\burer\burer_hos
 rank				= 901
 spec_rank			= strong
 community			= burer
 Tele_Time_To_Hold	= 200
-Spawn_Inventory_Item_Probability = 0.4
+Spawn_Inventory_Item_Probability = 0.55 ; pass 6: was 0.4
 immunities_sect			= burer_yan_immunities
 panic_threshold			= 0
 

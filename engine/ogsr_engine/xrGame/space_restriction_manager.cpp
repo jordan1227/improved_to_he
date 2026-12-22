@@ -157,6 +157,17 @@ bool CSpaceRestrictionManager::accessible(ALife::_OBJECT_ID id, u32 level_vertex
     return (true);
 }
 
+bool CSpaceRestrictionManager::nlc_accessible_without(ALife::_OBJECT_ID id, const Fsphere& sphere, shared_str skip)
+{
+    CRestrictionPtr client_restriction = restriction(id);
+    if (!client_restriction)
+        return (true);
+    shared_str rest = client_restriction->in_restrictions();
+    difference_restrictions(rest, skip);
+    CRestrictionPtr other = restriction(client_restriction->out_restrictions(), rest);
+    return (!other || other->accessible(sphere));
+}
+
 CSpaceRestrictionManager::CRestrictionPtr CSpaceRestrictionManager::restriction(shared_str out_restrictors, shared_str in_restrictors)
 {
     string4096 m_temp;

@@ -146,6 +146,18 @@ public:
         return m_nlc_hit_min_ms && !m_nlc_touch_ms && (!m_time_started || Device.dwTimeGlobal < m_time_started + m_nlc_hit_min_ms);
     }
     void nlc_set_next_ground_speed(float k) { m_nlc_next_ground_speed = k; }
+    // NLC (CHIMERA_SNORK_REDESIGN.md, "Anomalies"): a leap at an enemy beside an anomaly. The caller has tested the way against the
+    // anomalies themselves: can_jump lets the closed target pass while this is on
+    void nlc_permit_closed(bool on) { m_nlc_closed_ok = on; }
+    // the next jump runs out only where no anomaly is on the line (its restrictions are lifted for the leap)
+    void nlc_set_next_clear_runout(bool on) { m_nlc_next_clear_runout = on; }
+    // why the last can_jump said no (nullptr: it did not)
+    LPCSTR nlc_refuse_reason() const { return m_nlc_refuse; }
+    void nlc_refuse_reset() { m_nlc_refuse = nullptr; }
+    bool m_nlc_closed_ok{};
+    bool m_nlc_next_clear_runout{};
+    bool m_nlc_clear_runout{};
+    LPCSTR m_nlc_refuse{};
     // NLC: the positioning jump did not start: the stock data is put back
     void nlc_pos_disarm();
     bool nlc_pos_active() { return m_nlc_pos && is_active(); }

@@ -318,14 +318,29 @@ local prev_inert
 local last_speed_chain = nil
 -- other systems can raise the camera inertia above the health-based value (controller proximity); this
 -- module stays the only writer of cam_inert, and a floor that is not refreshed expires
-local inert_floors = {} -- source -> { value, time }
+local inert_floors = {} -- source -> { value, time [, hold, recover] }
 local base_inert = 0
+
+-- NLC burer pass 6: a timed floor (hold, recover) is held, then eases back to nothing (most of the drop first, the
+-- last part slow); a plain floor holds until it is not refreshed for 6 s (controller proximity)
+local function inert_floor_value(f, now)
+	local t = now - f.time
+	if not f.recover then
+		if t > 6000 then return nil end
+		return f.value
+	end
+	if t <= f.hold then return f.value end
+	local r = (t - f.hold) / f.recover
+	if r >= 1 then return nil end
+	return f.value * (1 - r) * (1 - r)
+end
 
 local function apply_inert()
 	local now = time_global()
 	local v = base_inert
 	for source, f in pairs(inert_floors) do
-		if now - f.time > 6000 then inert_floors[source] = nil else v = math.max(v, f.value) end
+		local fv = inert_floor_value(f, now)
+		if fv then v = math.max(v, fv) else inert_floors[source] = nil end
 	end
 	v = sprintf('%.2f', v)
 	if prev_inert ~= v then
@@ -335,9 +350,39 @@ local function apply_inert()
 	end
 end
 
-function params.set_inert_floor(source, value)
+-- NLC burer pass 6: while a timed floor exists, the inertia is re-applied every 100 ms (the 5 s bio tick made the old
+-- floor last 6-11 s and snap back); the update unsubscribes itself when the last timed floor is gone
+local inert_slot = nil
+local inert_tick_next = 0
+local function inert_tick()
+	local now = time_global()
+	if now < inert_tick_next then return end
+	inert_tick_next = now + 100
+	apply_inert()
+	for _, f in pairs(inert_floors) do
+		if f.recover then return end
+	end
+	if inert_slot then
+		local sm = ogse_signals.get_mgr()
+		if sm:is_already_subscribed(inert_slot, true) then sm:unsubscribe(inert_slot) end
+		inert_slot = nil
+	end
+end
+
+function params.set_inert_floor(source, value, hold_ms, recover_ms)
 	if value and value > 0 then
-		inert_floors[source] = { value = math.min(0.95, value), time = time_global() }
+		local f = { value = math.min(0.95, value), time = time_global() }
+		hold_ms, recover_ms = tonumber(hold_ms) or 0, tonumber(recover_ms) or 0
+		if hold_ms > 0 or recover_ms > 0 then
+			f.hold = hold_ms
+			f.recover = math.max(recover_ms, 1)
+			local sm = ogse_signals.get_mgr()
+			if not ( inert_slot and sm:is_already_subscribed(inert_slot, true) ) then
+				inert_slot = { signal = "on_update", fun = inert_tick }
+				sm:subscribe(inert_slot)
+			end
+		end
+		inert_floors[source] = f
 	else
 		inert_floors[source] = nil
 	end

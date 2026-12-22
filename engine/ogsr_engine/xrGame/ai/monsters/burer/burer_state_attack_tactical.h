@@ -51,7 +51,7 @@ public:
     virtual bool check_completion()
     {
         const bool arrived = object->ai_location().level_vertex_id() == object->m_nlc_move_node || object->Position().distance_to_xz(object->m_nlc_move_target) < 1.2f;
-        return arrived || Device.dwTimeGlobal >= object->m_nlc_move_until;
+        return arrived || Device.dwTimeGlobal >= object->m_nlc_move_until || object->m_nlc_move_cut || object->nlc_peek_astray() || object->nlc_floor_spot_done();
     }
 
 };

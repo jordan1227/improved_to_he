@@ -2561,6 +2561,21 @@ function burer_disarm_age()
 end
 
 -- engine call (burer repulse blast hit the actor): k = distance falloff 0..1
+-- NLC burer pass 6: the camera inertia floor of a repulse or a blast hit (CBurer::nlc_cam_inert): value, held hold_ms,
+-- then eased back over recover_ms (both 0: the old 6 s floor)
+function burer_cam_inert( source, value, hold_ms, recover_ms )
+	local v = tonumber( value ) or 0
+	if params and params.set_inert_floor then params.set_inert_floor( source or "burer", v, hold_ms, recover_ms ) end
+	burer_log( "%s cam_inert=%.2f hold=%s recover=%s", tostring( source ), v, tostring( hold_ms ), tostring( recover_ms ) )
+end
+
+-- NLC burer pass 9, engine call (CBurer::nlc_actor_knock): the world goes dull after a blast hit the actor, for as long as his mouse is slow
+function burer_dull( gain, hf, hold_ms, recover_ms, k )
+	if sivol_mask_audio and sivol_mask_audio.kick then
+		sivol_mask_audio.kick( "burer_blast", tonumber( gain ) or 1, tonumber( hf ) or 1, tonumber( hold_ms ), tonumber( recover_ms ), tonumber( k ) )
+	end
+end
+
 function burer_repulse_actor( inert, k )
 	local v = ( tonumber( inert ) or 0 ) * ( tonumber( k ) or 1 )
 	if params and params.set_inert_floor then params.set_inert_floor( "burer_repulse", v ) end

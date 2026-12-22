@@ -26,6 +26,7 @@ public:
     virtual void remove_links(CObject* object) = 0 { inherited::remove_links(object); }
 
     virtual EMonsterState get_state_type();
+    virtual u32 nlc_top_state() const { return current_substate; }
 
     virtual bool check_control_start_conditions(ControlCom::EControlType type) { return inherited::check_control_start_conditions(type); }
 

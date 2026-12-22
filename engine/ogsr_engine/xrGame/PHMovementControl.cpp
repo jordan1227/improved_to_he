@@ -100,6 +100,14 @@ void CPHMovementControl::ApplyImpulse(const Fvector& dir, const dReal P)
     AddControlVel(force);
     m_character->ApplyImpulse(dir, P);
 }
+void CPHMovementControl::nlc_launch(const Fvector& v, u32 ms)
+{
+    if (!m_character || !m_character->b_exist)
+        return;
+    vVelocity.set(v);
+    m_character->nlc_launch(v, u32(ceilf(float(ms) * 0.001f / float(fixed_step))) + 1);
+}
+
 void CPHMovementControl::SetVelocityLimit(float val)
 {
     if (m_character)
@@ -162,7 +170,9 @@ void CPHMovementControl::Calculate(Fvector& vAccel, const Fvector& camDir, float
 
     if (auto* hcb = cdi->HitCallback())
     {
-        hcb->call(nullptr, fMinCrashSpeed, fMaxCrashSpeed, fContactSpeed, gcontact_HealthLost, cdi);
+        // NLC: BlockDamageSet spares him the walls, not an object thrown at him
+        float speed = _max(fContactSpeed, m_nlc_blocked_speed);
+        hcb->call(nullptr, fMinCrashSpeed, fMaxCrashSpeed, speed, gcontact_HealthLost, cdi);
     }
 
     TraceBorder(previous_position);
@@ -175,6 +185,7 @@ void CPHMovementControl::UpdateCollisionDamage()
 {
     // reset old
     fContactSpeed = 0.f;
+    m_nlc_blocked_speed = 0.f;
     gcontact_HealthLost = 0;
     gcontact_Power = 0;
     const ICollisionDamageInfo* di = m_character->CollisionDamageInfo();
@@ -184,6 +195,7 @@ void CPHMovementControl::UpdateCollisionDamage()
     {
         if (ph_world->StepsNum() < block_damage_step_end)
         {
+            m_nlc_blocked_speed = fContactSpeed;
             fContactSpeed = 0.f;
             return;
         }

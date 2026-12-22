@@ -170,6 +170,10 @@ void CActorCondition::UpdateCondition()
         // ClearWounds() would leave CEntityAlive::m_BloodWounds dangling (see bloodsucker_tactics.cpp, UpdateBloodDrops)
         health() = max_health();
         m_bIsBleeding = false;
+        // NLC: the return below skips the stamina regeneration too, and changes queued by scripts and hits meanwhile would
+        // all land at once when god mode goes off
+        m_fPower = m_fPowerMax;
+        m_fDeltaHealth = m_fDeltaPower = m_fDeltaRadiation = m_fDeltaPsyHealth = m_fDeltaEntityMorale = 0.f;
         return;
     }
     if (!object().g_Alive())

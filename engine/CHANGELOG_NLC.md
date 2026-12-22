@@ -5,6 +5,166 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.69 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `AEDC8F34A0ED9283F96EC783B5C1CC8989F185DEC9CBFE7A45855CFBD3C7AB79` (archived with its PDB in `nlc_tools/builds/20261222_114636_aedc8f34`).
+- **Status:** runtime pending. Burer pass 19 (`docs/BURER_REDESIGN.md` 8.47).
+- **Burer, near miss of the blast:** a wave that goes by within 3.5 m jolts the camera (the aim comes back), slows the mouse and dulls the world for a moment, by distance (`nlc_near_miss_*`). No damage, no push.
+- **Lua:** `level.nlc_burer_fx("near", metres to the right)` plays it.
+- **Required game data:** `creatures\m_burer.ltx`, `sounds\monsters\nlc_burer\blast_pass.ogg`, `sivol_mask_audio.script` (without the new keys the old behaviour stays).
+
+## nlc-3.612.68 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `5E2D2B253EC12FF28EFF0FF0A461CA5F4764B995A3779D2A6D49FFE52D53E653` (archived with its PDB in `nlc_tools/builds/20261222_112626_5e2d2b25`).
+- **Status:** runtime pending. Burer pass 18 (`docs/BURER_REDESIGN.md` 8.45).
+- **Burer, the thing held as cover:** only things near its own height that it can reach are picked (`nlc_barricade_dy_max`). One that stops it on its way goes over its head or aside, else it is let go (`nlc_barricade_unblock_ms`).
+- **Burer, places that see an enemy** are judged from its real head height to his real head (`nlc_spot_eye_height`).
+- **Required game data:** `creatures\m_burer.ltx` (without the new keys the old behaviour stays).
+
+## nlc-3.612.67 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0EEF9DC2B92E606A05B39FA3B5529CDF57DD5646FDAB8D84516035B4F1BF4E5F` (archived with its PDB in `nlc_tools/builds/20261222_110158_0eef9dc2`).
+- **Status:** runtime pending. Burer pass 17 (`docs/BURER_REDESIGN.md` 8.43).
+- **Burer, an enemy it has lost:** it turns to him when it reaches a place and does not see him, and when the line between them is clear but its back is to him (`nlc_turn_ms`). Out of sight for `nlc_seek_ms` with nowhere to peek from, it goes along the way to him until it sees him. The log says why a floor search was skipped.
+- **Required game data:** `creatures\m_burer.ltx` (without the new keys the old behaviour stays).
+
+## nlc-3.612.66 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `1D2EBE6BBF6B92A441539FA2A0C1D35F578D188782A59A42BE3525F382FDF1D9` (archived with its PDB in `nlc_tools/builds/20261222_103727_1d2ebe6b`).
+- **Status:** runtime pending. Burer pass 16 (`docs/BURER_REDESIGN.md` 8.41).
+- **Bullets:** a bullet hits a body part of the actor once. A ricochet starts on the surface it left and could hit the same bone again every 33 ms step (chains of up to 19 in the logs). `nlc_one_hit_per_part` in `[bullet_manager]`: 0 off, 1 the actor, 2 everybody.
+- **Burer, an enemy on another floor and out of sight:** ways up to `nlc_floor_way_max` (130 m), places up to `nlc_floor_spot_radius` (22 m) around him, then back to where it last saw him from; it stays at a place while it sees him from there. The log names why no way was found.
+- **Required game data:** `weapons\weapons.ltx`, `creatures\m_burer.ltx`; `particles\nlc\burer_none.pe`.
+
+## nlc-3.612.65 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `6B6D3F741ACCEAFF0566186104DAAF38C2C37ADE2AA9DCCA52C24E1122A89402` (archived with its PDB in `nlc_tools/builds/20261222_095716_6b6d3f74`).
+- **Status:** runtime pending. Burer pass 15 (`docs/BURER_REDESIGN.md` 8.38, 8.39).
+- **All mutants:** a target closed only by avoided anomalies gives the nearest open point, not a random one within 30 m; the monster paces near it (`nlc_closed_nearest` in `[monster_evasion]`, override per section). Positioning hops also count an anomaly the monster stands right beside.
+- **Chimera:** within about 1 m of an anomaly it steps clear first, no run or leap through it.
+- **Burer, room for the player:** no camera wrench, tug or stamina attack while a blast is charged or in the air; gaps between a blast and the strike or the held gun; a broken shield costs it the blast for 2 s and no longer turns the camera; the held gun aims at the chest from close by; a gun torn from the actor's hands flies towards the burer.
+- **Burer, moves and telekinesis:** covers and peeks are judged by the real way; an enemy on another floor and out of sight is looked for from a place that sees him; telekinesis ends out of sight, takes the nearest things in order and throws each once.
+- **Burer shield:** light runs over the field from the point of a hit (`nlc_fx_hit_light`). Console: `level.nlc_burer_fx("light", 4)`.
+- **Required game data:** `creatures\m_burer.ltx`, `creatures\game_relations.ltx`; `particles\nlc\burer_hit_light.pe`; `shaders\r3\nlc_hit_light.*`, `particles_nlc_hit_light.s`; `scripts\sivol\sivol_mask_audio.script`.
+
+## nlc-3.612.64 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0D50362BF081EA0265A80E7FF5B5F917C844102EAC6D3028648582022B051C53` (archived with its PDB in `nlc_tools/builds/20261222_083804_0d50362b`).
+- **Status:** runtime pending. Burer pass 14 (`docs/BURER_REDESIGN.md` 8.35, 8.36), chimera and anomalies (`docs/CHIMERA_SNORK_REDESIGN.md`, last section).
+- **Burer stamina drains have a floor:** `nlc_drain_floor_hit` (single hits) and `nlc_drain_floor_view` (squeeze, gaze). The actor is no longer held at zero, where he can neither run nor walk. Guns go from the hands below the hit floor + 0.1 at least.
+- **All mutants:** a stop order reaches the path builder also while the last target is closed by a restriction (`CControlPathBuilder::update_schedule`): a body turning on the spot was turned back to its old path every frame. A stale closed level target no longer blocks walks along the game graph.
+- **Chimera:** attack leaps at an enemy beside or in an anomaly (`nlc_chimera_leap_edge`), landing at least 1.2 m clear of every anomaly it knows, no run-out into one; run points only where it can go, for a closed one the nearest open point instead of a random one within 30 m. Log: `attack leap refused (...)` with the reason, once a second.
+- **Required game data:** `creatures\m_burer.ltx`, `creatures\m_chimera.ltx`.
+
+## nlc-3.612.63 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `9A574D766631BCED37FB2A414085DC281ED3385A90D3ACFCCC7EEFFD54D45241` (archived with its PDB in `nlc_tools/builds/20261222_075403_9a574d76`).
+- **Status:** runtime pending. Burer pass 13 (`docs/BURER_REDESIGN.md` 8.33, 8.34).
+- **All mutants go on with what they do when an anomaly changes their restrictions in a fight** (`nlc_restr_keep` in `[monster_evasion]`, override per section; off for poltergeists and psy phantoms). Only in the attack states and only for changes by the anomaly detector. A monster that then stands at a closed point for 0.4 s starts over (`[restr]` log). `IStateManagerBase::nlc_top_state`.
+- **Burer:** the thing it holds as cover swings out of the blast's line (left, right or up) and back (`nlc_barricade_swing*`); without room it is let go. A blast with cover is charged for at least 0.27 s.
+- **Burer effects:** fainter, shimmering shield and fields round held things, rings of bent air from hits (`nlc_fx_held`, `nlc_fx_ripple`). Console: `level.nlc_burer_fx("ripple", 3)`.
+- **Required game data:** `creatures\m_burer.ltx`, `game_relations.ltx`, `m_poltergeist.ltx`, `m_boar.ltx`; `particles\nlc\burer_held.pe`, `burer_ripple.pe`; `shaders\r3\nlc_shield.h`, `nlc_held*`, `nlc_ripple*`, `particles_nlc_held.s`, `particles_nlc_ripple.s`.
+
+## nlc-3.612.62 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `6ACBFB64F0FF595EF4ECF17F8939414AE19B56CA4598C5FFAB054A993E064C1E` (archived with its PDB in `nlc_tools/builds/20261222_064918_6acbfb64`).
+- **Status:** runtime pending. Burer pass 12 (`docs/BURER_REDESIGN.md` 8.30, 8.31).
+- **A burer goes on with what it does when an anomaly changes its restrictions in a fight** (`nlc_restr_keep`): only the path is built anew, unless the point it walks to is closed now. All other mutants start their behaviour over as before.
+- **New log** `~ [restr]` (`restr_debug_log` in `[monster_evasion]`): every mutant whose behaviour starts over in a fight because of a restriction, with the cause and the anomaly.
+- **Burer floor pull:** anomalies at the landing do not matter by default (`nlc_floor_pull_zone_dist`, 0 = off), more landing points, may break off the telekinesis (`nlc_pull_breaks_tele`), a pull that did not fire is tried again after `nlc_pull_retry_ms` instead of the cooldown.
+- **Telekinesis:** burers and poltergeists leave artefacts alone; a burer starts it only within `nlc_tele_seen_ms` of seeing the enemy, and throws at a partly covered one too.
+- **Required game data:** `creatures\m_burer.ltx`, `creatures\game_relations.ltx`.
+
+## nlc-3.612.61 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `DD24CFC511EF632386852B9E27DC78C921BA77DE2EE5E0BBB4AEA7D2E79B2585` (archived with its PDB in `nlc_tools/builds/20261222_061921_dd24cfc5`).
+- **Status:** runtime pending. Burer pass 11 (`docs/BURER_REDESIGN.md` 8.28, 8.29).
+- **Burer pushes and floor pull always move the actor** (`nlc_push_launch`): `CPHCharacter::nlc_launch` throws the character like a jump, for some physics steps free of the walk speed limit, the walking force and friction. `CActor::HitSignal` does not stop him meanwhile, the close-range push comes one frame after its hit, a push that did not get going is launched again (twice at most), and only something solid in front of him counts as a wall.
+- **Changing the height of the character** (`ActivateBoxDynamic`) no longer uses up a throw or `BlockDamageSet` with its own physics steps.
+- **Launcher rounds** (`CExplosiveRocket`, VOG and RPG) go off by a bullet or a strong blast, like grenades: 0.12 m around it in flight, 0.25 m while a burer holds it. Not within 5 m of the launch, not by the bullets of its owner. Keys as for grenades: `nlc_detonate_by_bullet`, `nlc_detonation_explosion_hit`, `nlc_bullet_detonate_radius`, `nlc_bullet_detonate_radius_held`.
+- **Required game data:** `creatures\m_burer.ltx`.
+
+## nlc-3.612.60 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `BCEA05DBBED4E040E51015B804D72EF087A95E7EEE0B1A7F740BD32AD681287C` (archived with its PDB in `nlc_tools/builds/20261222_053809_bcea05db`).
+- **Status:** runtime pending. Burer pass 10 (`docs/BURER_REDESIGN.md` 8.26, 8.27).
+- **Burer pulls** start only from the ground (`nlc_pull_ground_ms`); a jump during the cast delays the pull until the landing (`nlc_pull_wait_ms`).
+- **Held things are hit anywhere in their veil:** a bullet ends at it and counts as a hit (`nlc_held_hit_cap`, `CBulletManager::nlc_held_set`). Hits also knock a lifted prop out of the hold (`nlc_tele_hits`). Explosive and breakable props keep their own shape.
+- **No wear** of a held gun from bullets and blasts, nor for `nlc_held_safe_ms` after the release.
+- **Burer-held grenades** have their own detonation radius (`nlc_bullet_detonate_radius_held`).
+- **Knocked actor:** the dull hearing follows the slow mouse (`nlc_knock_dull_gain`, `nlc_knock_dull_hf`, replace `nlc_knock_dull_ms`); the blow itself stays clear.
+- **Telekinesis attack** ends as soon as nothing is held; a peek goes on when the actor moved but its point still sees them; the charge sound ends with the release at any range.
+- **Required game data:** `creatures\m_burer.ltx`, `weapons\w_grenades.ltx`, `sounds\monsters\nlc_burer`, `bind_monster.script`, `sivol_mask_audio.script`.
+
+## nlc-3.612.59 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `999469475CC9261C13136B78D407939AA934A4D0B54A7AFCD378D8DC7922B3F7` (archived with its PDB in `nlc_tools/builds/20261222_044625_99946947`).
+- **Status:** runtime pending. Burer pass 9 (`docs/BURER_REDESIGN.md` 8.23-8.25).
+- **Burer wave as one shape** from the charge to the landing: a torn front with a wake (`nlc_fx_front`, new shader `particles\nlc_front`; empty = the old ball). The close-range blast's ring reaches its radius in 150 ms, and the blast fires on time (`UpdateCL` instead of the state's think).
+- **Burer sounds:** charge, release, hit, close-range blast, shield up, deflection, volley (`nlc_snd_*`); the wave's sound ends with the wave.
+- **Knocked actor:** the mouse slows down and eases back (`nlc_look_knock` in `ActorInput.cpp`, `nlc_gravi_look_*`, `nlc_repulse_look_*`), the world goes dull for a moment (`nlc_knock_dull_ms`).
+- **Puppet gun:** a hit on it or a wound of the burer stops its fire for `nlc_puppet_gun_stun_ms`; it and the wave take turns (`nlc_gravi_gun_gap_ms`); no first shot from close by (`nlc_puppet_first_dist`, `nlc_puppet_first_ms`).
+- **Peeks** that would lead away from the enemy are dropped (`nlc_peek_away_max`, `nlc_peek_moved_max`).
+- **Required game data:** `creatures\m_burer.ltx`, `shaders\r3\nlc_front*`, `nlc_pulse.h`, `particles_nlc_front.s`, `particles\nlc\burer_*`, `sounds\monsters\nlc_burer`, `bind_monster.script`, `sivol_mask_audio.script`.
+
+## nlc-3.612.58 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `DB9DA0C5752403EDEACAFBA03DE6755DF83690407A80DA08A1BAD529E2AAD03C` (archived with its PDB in `nlc_tools/builds/20261222_033252_db9da0c5`).
+- **Status:** runtime pending. Burer pass 8 (`docs/BURER_REDESIGN.md` 8.21, 8.22).
+- **Puppet gun can be shot out of the hold.** Hits on the held gun spoil its aim and pause its fire; enough of them, enough hits stopped by the burer's shield, or a broken shield make it drop the gun (`nlc_puppet_gun_hits`, `nlc_puppet_gun_stun_ms`, `nlc_puppet_shield_hits`).
+- **Passive deflection while casting** at a share of its chance (`nlc_deflect_busy_k`), with a configurable arc (`nlc_deflect_front`) and a log line that says why bullets were not deflected.
+- **Burer effects in the shield's style** (`nlc_fx*`, false = the old particles): a veil round held objects, the charge in its hands that becomes the flying wave, a ring where it lands and for the close-range blast, a lit patch for a deflection. New shaders `particles\nlc_field` and `particles\nlc_pulse`.
+- **Script:** `level.nlc_burer_fx(name, distance)` shows an effect in front of the camera (`deflect`, `tele`, `blast`, `aoe`).
+- **Required game data:** `creatures\m_burer.ltx`, `shaders\r3\nlc_shield.h`, `nlc_field*`, `nlc_pulse*`, `particles_nlc_field.s`, `particles_nlc_pulse.s`, `particles\nlc\burer_*`.
+
+## nlc-3.612.57 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `6E09BE40AFF1C9394652D9CC57785E3D6E250B854FF3063119C63A99064C9D4B` (archived with its PDB in `nlc_tools/builds/20261222_024847_6e09be40`).
+- **Status:** runtime pending. Fix of .56 (`docs/BURER_REDESIGN.md` 8.19, 8.20).
+- **Crash fix.** Shooting a dead burer crashed .56 (`CBurer::nlc_unseen_hit` read the visual memory of a monster that had left its group). `nlc_sees_enemy`, `nlc_unseen_hit` and `nlc_catch_bullet` now return for a dead burer; `nlc_puppet_release` had the same read when it died with an empty gun.
+- **Required game data:** as .56, with the newer `shaders\r3\nlc_shield.h` (softer shield) and `creatures\m_burer.ltx`.
+
+## nlc-3.612.56 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `BD77E80916C6730B189606E10EFD1D2569B0AFBFFE83783897EBCC7DF7BF6A25` (archived with its PDB in `nlc_tools/builds/20261222_021124_bd77e809`).
+- **Status:** runtime pending. Burer pass 7 (`docs/BURER_REDESIGN.md` 8.16-8.18).
+- **Burer push without wall damage.** No collision damage while the push holds the actor's speed (`CPHMovementControl::BlockDamageSet`); something in the way ends it with one small strike; the leftover speed is capped under the crash speed. Objects thrown at the actor still hurt meanwhile (`nlc_push_*`).
+- **Grazing wave.** The committed gravi wave gives its full hit only to a target visible from its cast point; a hidden one within the radius loses a little stamina and the wave flies on (`nlc_gravi_graze*`).
+- **Aim memory.** Cover search, peeking and the bullet return use the part the burer last saw; the first-person camera counts as a second point of the head (`nlc_cover_aim_memory_ms`, `nlc_expose_eye`).
+- **Shield effect.** A looping field drawn by the new shader `particles\nlc_shield` (a sphere met along the view ray, distortion pass), wearing thin with the strain, a pulse per blocked hit, a break; ground dust, a point light, a hum rising with the strain (`nlc_shield_fx*`, `nlc_shield_hum*`). The passive deflection has its own spark.
+- **Caught bullets.** Held ones are drawn as glowing streaks that swing to the target and heat up (`CBulletManager::nlc_streaks_set`); returned ones fly at `nlc_catch_return_speed` with their full damage and are always drawn (`SBullet::flags.nlc_returned`).
+- **Particles: runtime colour scale.** `IParticleCustom::nlc_set_color` / `CParticlesObject::nlc_set_color`, default 1.
+- **God mode keeps stamina full** and drops condition changes queued meanwhile. Burer stamina drains are not applied in god mode; with `nlc_burer_debug` they are logged against a simulated bar.
+- **Burer log:** hits taken while it does not see the player, a line every 2 s while unseen, pause marks.
+- **Required game data:** `creatures\m_burer.ltx`, `shaders\r3\nlc_shield.*`, `nlc_shield_distort.ps`, `particles_nlc_shield.s`, `particles\nlc\burer_*`, `textures\fx\nlc_shield_*.dds`.
+
+## nlc-3.612.55 (2026-12-21)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `7A675AAAE1317A7AC8B7F112721EC5292D025E9786326C1276B1260C7F0DF242` (archived with its PDB in `nlc_tools/builds/20261221_003718_7a675aaa`).
+- **Status:** runtime pending. Burer pass 6 (`docs/BURER_REDESIGN.md` 8, 8.15).
+- **Burer exposure probe.** `burer_nlc6.cpp`: every 150 ms, rays from the burer's head to 11 actor bones (see-through faces by their transparency, dynamic objects solid except its own held props); a weighted exposure share, a vital flag (head, neck, chest) and an aim bone. `nlc_sees_enemy` (stock sight or a fresh probe) now gates the gravi start, stare, pull, puppet, tug and gaze; anti-aim asks the new virtual `CBaseMonster::nlc_anti_aim_sees_actor`. Logged as `[burer] expose`.
+- **Squeeze and exposure strike.** A stamina drain while a vital part stays in view (`nlc_squeeze_*`, scaled by psy protection, off with the glass-beads ward); a new cast `eStateBurerAttack_Strike` hits the exposed bone (`nlc_strike_*`, bone re-checked at the hit moment, so a duck dodges it).
+- **Committed gravi wave.** The aim is locked at the charge on a part the burer sees (chest, pelvis, head, legs), cast from chest height (`nlc_gravi_cast_height`), flies past the point by `nlc_gravi_overshoot` and hits only within `nlc_gravi_hit_radius` of its path; a finished wave counts a miss, `nlc_gravi_miss_relocate` misses move the burer. It now stops at the first opaque wall with a burst (`nlc_gravi_wall_stop`). On a hit: stamina loss and a recovering camera inertia.
+- **Cover / peek loop.** `nlc_cover_pick` picks a cover hidden from the enemy at least `nlc_cover_shift_deg` round from the last cast spot, paired with a peek point that has a cast line; the burer holds cover until the blast is nearly ready, peeks, casts and relocates (`nlc_peek_*`).
+- **Floor pull.** A target 2.2-7.5 m above or below whose vital part is in view is pulled along a ballistic arc (`ph_world->Gravity()`), swept for slabs, railings and walls, landing checked for anomalies; the actor's flight is steered per frame and ends on landing, a hit or a blocker (`nlc_floor_pull_*`, one per 10 s over all burers). The roof pull's flight is swept the same way when the floor pull is on.
+- **Camera inertia hold and recovery.** The repulse and the wave call `bind_monster.burer_cam_inert(source, value, hold_ms, recover_ms)`.
+- **Required game data:** `creatures\m_burer.ltx`, `scripts\binders\bind_monster.script`, `scripts\params\params.script` (the exe calls `burer_cam_inert`).
+
 ## nlc-3.612.54 (2026-12-19)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

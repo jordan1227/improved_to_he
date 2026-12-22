@@ -1,0 +1,108 @@
+-- The mutant book: the note bar_attantion_new in the Bar (config/scripts/bar/bar_attantion_new.ltx) opens it.
+-- From Old HE (kotovod); the note was ported without its script, so using it did nothing. sivol: own layout file
+-- (ui_mutant_book.xml), titles, a page counter, scrolling for long pages.
+
+-- picture (ui_npc_monster.xml), title and text ids (string_table_enc_mutants.xml, shared with the PDA encyclopedia)
+local pages = {
+	{ "ui_npc_monster_tushkano",		"Tushkano",					"enc_mutant_tushkano" },
+	{ "ui_npc_monster_dog_red",			"Blind",					"enc_mutant_blind_general" },
+	{ "ui_npc_monster_mutant_boar",		"Boar",						"enc_mutant_boar_general" },
+	{ "ui_npc_monster_flesh",			"Flesh",					"enc_mutant_flesh_general" },
+	{ "ui_npc_monster_pseudodog_grey",	"Pseudodog",				"enc_mutant_pseudodog_general" },
+	{ "ui_npc_monster_cat",				"Cat",						"enc_mutant_cat_general" },
+	{ "ui_npc_monster_zomb1",			"Zombie",					"enc_mutant_zombie_general" },
+	{ "ui_npc_monster_snork",			"Snork",					"enc_mutant_snork_general" },
+	{ "ui_npc_monster_burer",			"Burer",					"enc_mutant_burer_general" },
+	{ "ui_npc_monster_krovosos",		"Bloodsucker",				"enc_mutant_bloodsucker_general" },
+	{ "ui_npc_monster_chimera",			"Chimera",					"enc_mutant_chimera_general" },
+	{ "ui_npc_monster_psevdogigant",	"Pseudogiant",				"enc_mutant_pseudogiant_general" },
+	{ "ui_npc_monster_poltergeist",		"Poltergeist",				"enc_mutant_poltergeist_general" },
+	{ "ui_npc_monster_kontroler_4",		"Controller",				"enc_mutant_controller_general" },
+	{ "ui_npc_monster_fracture",		"enc_mutant_fracture_name",	"enc_mutant_fracture_general" },
+}
+local current_page = 1 -- opens where it was closed
+
+class "mutant_book"(CUIScriptWnd)
+
+function mutant_book:__init(owner) super()
+	self.owner = owner
+	self:InitControls()
+	self:InitCallBacks()
+	self:ShowPage()
+end
+
+function mutant_book:__finalize() end
+
+function mutant_book:InitControls()
+	self:Init(0, 0, 1024, 768)
+	local xml = CScriptXmlInit()
+	xml:ParseFile("ui_mutant_book.xml")
+	xml:InitStatic("background", self)
+	self.picture = xml:InitStatic("picture", self)
+	self.header = xml:InitStatic("header", self)
+	self.header:SetText(game.translate_string("Mutants"))
+	self.title = xml:InitStatic("title", self)
+	self.scroll = xml:InitScrollView("scroll", self)
+	self.descr = xml:InitStatic("scroll:descr", self.scroll)
+	self.page = xml:InitStatic("page", self)
+	self:Register(xml:Init3tButton("btn_prev", self), "btn_prev")
+	self:Register(xml:Init3tButton("btn_next", self), "btn_next")
+	self:Register(xml:Init3tButton("btn_quit", self), "btn_quit")
+end
+
+function mutant_book:InitCallBacks()
+	self:AddCallback("btn_prev", ui_events.BUTTON_CLICKED, self.on_prev, self)
+	self:AddCallback("btn_next", ui_events.BUTTON_CLICKED, self.on_next, self)
+	self:AddCallback("btn_quit", ui_events.BUTTON_CLICKED, self.on_quit, self)
+end
+
+function mutant_book:ShowPage()
+	local p = pages[current_page]
+	self.picture:InitTexture(p[1])
+	self.picture:SetStretchTexture(true)
+	self.title:SetText(game.translate_string(p[2]))
+	self.descr:SetText(game.translate_string(p[3]))
+	self.descr:AdjustHeightToText()
+	self.scroll:ForceUpdate()
+	self.scroll:ScrollToBegin()
+	self.page:SetText(current_page .. "/" .. #pages)
+end
+
+function mutant_book:turn(step, snd)
+	current_page = (current_page - 1 + step) % #pages + 1
+	self:ShowPage()
+	vergas_lib.s_play(snd, 1)
+end
+
+function mutant_book:on_prev()
+	self:turn(-1, [[device\notebook\notepad_page_down]])
+end
+
+function mutant_book:on_next()
+	self:turn(1, [[device\notebook\notepad_page_up]])
+end
+
+function mutant_book:OnKeyboard(dik, keyboard_action)
+	CUIScriptWnd.OnKeyboard(self, dik, keyboard_action)
+	if keyboard_action == ui_events.WINDOW_KEY_PRESSED then
+		if dik == DIK_keys.DIK_ESCAPE then
+			self:on_quit()
+		elseif dik == DIK_keys.DIK_LEFT or dik == DIK_keys.DIK_A then
+			self:on_prev()
+		elseif dik == DIK_keys.DIK_RIGHT or dik == DIK_keys.DIK_D then
+			self:on_next()
+		end
+	end
+	return true
+end
+
+function mutant_book:on_quit()
+	self:GetHolder():start_stop_menu(self, true)
+	self:ClearCallbacks()
+end
+
+function enc_screen()
+	level.start_stop_menu(mutant_book(get_hud()), true)
+end
+
+-- fl ui_hud_encyclopedia.enc_screen()

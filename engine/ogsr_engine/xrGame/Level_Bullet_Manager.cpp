@@ -12,6 +12,8 @@
 #include "mt_config.h"
 #include "nlc_stealth.h" // NLC: near-miss concern
 #include "Grenade.h" // NLC: bullet proximity detonation
+#include "ExplosiveRocket.h" // NLC: the same for launcher rounds
+#include "ai/monsters/burer/burer.h" // NLC: hits on what a burer holds
 
 #ifdef DEBUG
 #include "debug_renderer.h"
@@ -21,11 +23,13 @@
 #define WALLMARK_SIZE 0.04f
 
 float CBulletManager::m_fMinBulletSpeed = 2.f;
+u32 CBulletManager::m_nlc_one_hit = 0;
 
 // NLC flytrap: the zones register from the main thread, the bullets may be updated in parallel
 static std::mutex s_nlc_stasis_lock;
 static xr_vector<CBulletManager::SNlcStasis> s_nlc_stasis;
 static xr_vector<CBulletManager::SNlcFuse> s_nlc_fuses;
+static xr_vector<CBulletManager::SNlcHeld> s_nlc_held;
 static const float s_nlc_stasis_tracer = 0.45f; // m, tracer length of a bullet inside a field
 
 void CBulletManager::nlc_stasis_set(u16 id, const Fvector& center, float radius, float cap, float ramp)
@@ -54,6 +58,35 @@ void CBulletManager::nlc_stasis_clear()
     std::scoped_lock lock(s_nlc_stasis_lock);
     s_nlc_stasis.clear();
     s_nlc_fuses.clear();
+    s_nlc_held.clear();
+}
+
+void CBulletManager::nlc_held_set(u16 holder, const xr_vector<SNlcHeld>& held)
+{
+    std::scoped_lock lock(s_nlc_stasis_lock);
+    s_nlc_held.erase(std::remove_if(s_nlc_held.begin(), s_nlc_held.end(), [holder](const SNlcHeld& it) { return it.holder == holder; }), s_nlc_held.end());
+    s_nlc_held.insert(s_nlc_held.end(), held.begin(), held.end());
+}
+
+// the way along the unit dir to the veil (0: started inside it, toward its middle), or -1. Heights are stretched so that it becomes a sphere
+static float nlc_held_enter(const CBulletManager::SNlcHeld& h, const Fvector& pos, const Fvector& dir, float range)
+{
+    const float k = 1.f / std::max(h.squash, 0.1f);
+    Fvector d, v = dir;
+    d.sub(pos, h.center);
+    d.y *= k;
+    v.y *= k;
+    const float c = d.square_magnitude() - h.radius * h.radius;
+    const float a = v.square_magnitude(), b = d.dotproduct(v);
+    if (c <= 0.f)
+        return b < 0.f ? 0.f : -1.f; // a muzzle inside the veil shoots out of it
+    if (b >= 0.f || a < EPS)
+        return -1.f;
+    const float disc = b * b - a * c;
+    if (disc <= 0.f)
+        return -1.f;
+    const float t = (-b - _sqrt(disc)) / a;
+    return t < range ? t : -1.f;
 }
 
 // NLC: armed thrown grenades (docs/ANOMALY_DESIGN.md 20), same lock as the stasis fields
@@ -75,6 +108,15 @@ void CBulletManager::nlc_fuse_remove(u16 id)
     std::scoped_lock lock(s_nlc_stasis_lock);
     s_nlc_fuses.erase(std::remove_if(s_nlc_fuses.begin(), s_nlc_fuses.end(), [id](const SNlcFuse& it) { return it.id == id; }), s_nlc_fuses.end());
 }
+
+namespace
+{
+xr_map<u16, xr_vector<CBulletManager::SNlcStreak>> s_nlc_streaks; // main thread only
+}
+
+void CBulletManager::nlc_streaks_set(u16 owner, const xr_vector<SNlcStreak>& streaks) { s_nlc_streaks[owner] = streaks; }
+
+void CBulletManager::nlc_streaks_remove(u16 owner) { s_nlc_streaks.erase(owner); }
 
 SBullet::SBullet() : m_on_bullet_hit(false) {}
 
@@ -117,6 +159,8 @@ void SBullet::Init(const Fvector& position, const Fvector& direction, float star
     flags.skipped_frame = 0;
 
     targetID = 0;
+    nlc_hit_id = u16(-1);
+    nlc_hit_parts = 0;
     m_ExplodeParticles = cartridge.m_ExplodeParticles;
 }
 
@@ -151,6 +195,7 @@ void CBulletManager::Load()
     m_fCollisionEnergyMax = pSettings->r_float(BULLET_MANAGER_SECTION, "collision_energy_max");
 
     m_fHPMaxDist = pSettings->r_float(BULLET_MANAGER_SECTION, "hit_probability_max_dist");
+    m_nlc_one_hit = READ_IF_EXISTS(pSettings, r_u32, BULLET_MANAGER_SECTION, "nlc_one_hit_per_part", 0);
 
     LPCSTR whine_sounds = pSettings->r_string(BULLET_MANAGER_SECTION, "whine_sounds");
     int cnt = _GetItemCount(whine_sounds);
@@ -197,6 +242,7 @@ void CBulletManager::Clear() //Вызывается при загрузке и �
     m_Bullets.clear();
     m_Events.clear();
     nlc_stasis_clear(); // NLC: the zones of the next level register again
+    s_nlc_streaks.clear();
 }
 
 SBullet& CBulletManager::AddBullet(const Fvector& position, const Fvector& direction, float starting_speed, float power, float impulse, u16 sender_id, u16 sendersweapon_id,
@@ -226,6 +272,10 @@ void CBulletManager::UpdateWorkload()
         std::scoped_lock lock(s_nlc_stasis_lock); // NLC flytrap
         m_nlc_stasis = s_nlc_stasis;
         m_nlc_fuses = s_nlc_fuses;
+        m_nlc_held.clear();
+        for (const SNlcHeld& h : s_nlc_held)
+            if (Device.dwTimeGlobal < h.time + 300) // a holder that is not updated any more
+                m_nlc_held.push_back(h);
     }
 
     int k = m_Bullets.size() - 1;
@@ -311,6 +361,21 @@ bool CBulletManager::CalcBullet(collide::rq_results& rq_storage, xr_vector<ISpat
     if (range > max_range)
         range = max_range;
 
+    // NLC: the veil round a thing a burer holds: the step ends at it, so nothing behind it is hit
+    const SNlcHeld* held = nullptr;
+    if (!m_nlc_held.empty() && bullet->hit_type == ALife::eHitTypeFireWound)
+        for (const SNlcHeld& h : m_nlc_held)
+        {
+            if (h.holder == bullet->parent_id)
+                continue;
+            const float t = nlc_held_enter(h, bullet->pos, bullet->dir, range);
+            if (t >= 0.f)
+            {
+                held = &h;
+                range = std::max(t, EPS_L);
+            }
+        }
+
     //запомнить текущую скорость пули, т.к. в
     // RayQuery() она может поменяться из-за рикошетов
     //и столкновений с объектами
@@ -328,6 +393,7 @@ bool CBulletManager::CalcBullet(collide::rq_results& rq_storage, xr_vector<ISpat
 
     if (result && bullet_data.bStopTracing)
     {
+        held = nullptr; // NLC: something was hit before the veil; a bullet that went through it meets the veil next step
         range = (rq_storage.r_begin() + rq_storage.r_count() - 1)->range;
     }
     range = std::max(EPS_L, range);
@@ -378,6 +444,15 @@ bool CBulletManager::CalcBullet(collide::rq_results& rq_storage, xr_vector<ISpat
                 break;
             }
         }
+    }
+
+    // NLC: caught by the veil
+    if (held)
+    {
+        Fvector pt;
+        pt.mad(bullet->pos, cur_dir, range);
+        m_nlc_held_hits.push_back({held->id, bullet->parent_id, pt, cur_dir, bullet->hit_impulse * bullet->speed / std::max(bullet->max_speed, 1.f)});
+        return false;
     }
 
     bullet->flags.skipped_frame = (Device.dwFrame >= bullet->frame_num);
@@ -483,20 +558,47 @@ void CBulletManager::Render()
     }
 #endif
 
-    if (m_BulletsRendered.empty())
+    u32 streak_num = 0;
+    for (const auto& it : s_nlc_streaks)
+        streak_num += it.second.size();
+    if (m_BulletsRendered.empty() && !streak_num)
         return;
 
     u32 bullet_num = m_BulletsRendered.size();
 
-    UIRender->StartPrimitive((u32)bullet_num * 12, IUIRender::ptTriList, IUIRender::pttLIT);
+    // NLC: a streak and a returned bullet are two tracers each (glow and core)
+    UIRender->StartPrimitive((bullet_num + streak_num) * 24, IUIRender::ptTriList, IUIRender::pttLIT);
+
+    for (const auto& it : s_nlc_streaks)
+        for (const SNlcStreak& s : it.second)
+        {
+            tracers.nlc_render(s.pos, s.pos, s.dir, s.length, s.width, s.halo, s.color);
+            tracers.nlc_render(s.pos, s.pos, s.dir, s.length * 0.6f, s.width * 0.45f, s.halo * 0.35f, s.core);
+        }
 
     for (auto& bullet : m_BulletsRendered)
     {
         const bool stasis = bullet.nlc_stasis_speed > 0.f; // NLC flytrap: every bullet inside a stasis field shows, as a short streak
-        if (!bullet.flags.allow_tracer && !stasis)
+        if (!bullet.flags.allow_tracer && !stasis && !bullet.flags.nlc_returned)
             continue;
         if (!bullet.flags.skipped_frame)
             continue;
+
+        if (bullet.flags.nlc_returned)
+        {
+            // NLC: an orange-red tail with a white core, never longer than the way flown, kept off the camera
+            float tail = std::min(std::clamp(bullet.speed * 0.022f, 1.2f, 3.5f), bullet.fly_dist);
+            tail = std::min(tail, Device.vCameraPosition.distance_to(bullet.pos) - 0.3f);
+            if (tail < 0.05f)
+                continue;
+            constexpr u32 glow = color_argb(255, 255, 92, 26), core = color_argb(255, 255, 240, 214);
+            Fvector mid;
+            mid.mad(bullet.pos, bullet.dir, -tail * 0.5f);
+            tracers.nlc_render(bullet.pos, mid, bullet.dir, tail, 0.13f, 0.26f, glow);
+            mid.mad(bullet.pos, bullet.dir, -tail * 0.18f);
+            tracers.nlc_render(bullet.pos, mid, bullet.dir, tail * 0.36f, 0.055f, 0.09f, core);
+            continue;
+        }
 
         float length = bullet.speed * float(m_dwStepTime) / 1000.f; // dist.magnitude();
 
@@ -572,7 +674,11 @@ void CBulletManager::CommitEvents() // @ the start of frame
         {
         case EVENT_HIT: {
             if (E.dynamic)
+            {
                 DynamicObjectHit(E);
+                if (E.bullet.hit_type == ALife::eHitTypeFireWound && E.R.O) // NLC: a held thing too big for a veil
+                    CBurer::nlc_held_bullet(E.R.O->ID(), E.bullet.parent_id, E.point, E.bullet.dir, 0.f, true);
+            }
             else
                 StaticObjectHit(E);
             if (E.bullet.isOnBulletHit())
@@ -600,7 +706,13 @@ void CBulletManager::CommitEvents() // @ the start of frame
     for (const auto& h : m_nlc_fuse_hits)
         if (CGrenade* grenade = smart_cast<CGrenade*>(Level().Objects.net_Find(h.first)))
             grenade->nlc_bullet_detonate(h.second);
+        else if (CExplosiveRocket* round = smart_cast<CExplosiveRocket*>(Level().Objects.net_Find(h.first)))
+            round->nlc_bullet_detonate(h.second);
     m_nlc_fuse_hits.clear();
+
+    for (const SNlcHeldHit& h : m_nlc_held_hits)
+        CBurer::nlc_held_bullet(h.id, h.shooter, h.point, h.dir, h.impulse, false);
+    m_nlc_held_hits.clear();
 
     if (m_Bullets.empty())
         m_dwTimeRemainder = 0;

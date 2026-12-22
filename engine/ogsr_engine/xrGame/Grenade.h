@@ -60,6 +60,7 @@ private:
     float m_grenade_detonation_threshold_hit{};
     bool m_nlc_detonate_by_bullet{true}; // NLC: a bullet detonates a parentless grenade
     float m_nlc_detonation_explosion_hit{5.f}; // NLC: explosion hit power that detonates a parentless grenade
+    float m_nlc_bullet_radius_held{0.12f}; // the same while a burer holds it
     float m_nlc_bullet_radius{0.12f}; // NLC: m, a bullet passing this close to an armed thrown grenade detonates it
     bool m_nlc_fuse_registered{};
     void nlc_fuse_register(bool on);

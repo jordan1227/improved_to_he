@@ -220,5 +220,9 @@ void stalker_step_exposure(const CAI_Stalker* stalker, float weighted_power);
 // one-time sum bump (fraction of the visibility threshold) after an unsuppressed actor shot (CVisualMemoryManager::visible)
 float flash_reveal(CCustomMonster* observer, CVisualMemoryManager& v, float distance);
 
+// the actor's psy protection factor for psy auras (1 = unprotected): the script-pushed actor_psy_k, else the
+// telepathic immunity (NLC burer pass 6 squeeze)
+float actor_psy_k(CActor* actor);
+
 void script_register(lua_State* L);
 } // namespace nlc_stealth

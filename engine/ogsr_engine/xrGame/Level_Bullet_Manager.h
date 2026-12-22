@@ -20,6 +20,7 @@ struct SBullet
             u16 allow_ricochet : 1; //разрешить рикошет
             u16 allow_sendhit : 1; // statistics
             u16 skipped_frame : 1; //пропуск первой отрисовки
+            u16 nlc_returned : 1; // NLC: sent back by a burer's shield: always drawn, as a white-hot tracer
             u16 aim_bullet : 1; //прицеленная пуля( вылетевшая первой после длительного молчания оружия (1-3 сек.))
         };
         u16 _storage;
@@ -65,6 +66,11 @@ struct SBullet
     // NLC flytrap (docs/ANOMALY_DESIGN.md 3.3): > 0 while the bullet is inside a stasis field: it advances at this speed,
     // "speed" keeps the true one (hit power, pierce and impulse are unchanged)
     float nlc_stasis_speed{};
+
+    // NLC (docs/BURER_REDESIGN.md 8.41): the body it hit last and the parts of it hit so far. A ricochet starts on the very surface
+    // it left and often met it again in the next step: one bullet hit the same arm up to 19 times
+    u16 nlc_hit_id{u16(-1)};
+    u64 nlc_hit_parts{};
 
 public:
     SBullet();
@@ -141,6 +147,8 @@ protected:
     float m_fCollisionEnergyMin;
     //сколькол процентов энергии устанется у пули при любом столкновении
     float m_fCollisionEnergyMax;
+    static u32 m_nlc_one_hit; // a bullet hits a body part once: 0 off, 1 the actor's parts, 2 everybody's
+    static bool nlc_part_hit_before(SBullet* bullet, const collide::rq_result& result);
 
     //параметры отрисовки трассеров
     float m_fTracerWidth;
@@ -208,10 +216,40 @@ public:
     static void nlc_fuse_set(u16 id, const Fvector& center, float radius);
     static void nlc_fuse_remove(u16 id);
 
+    // NLC (docs/BURER_REDESIGN.md 8.26): what a burer holds in the air is hit anywhere in the veil round it. The holder sets its
+    // whole list every frame on the main thread; a bullet of anyone else ends at the veil, unless it hits something before it
+    struct SNlcHeld
+    {
+        u16 id, holder;
+        Fvector center;
+        float radius, squash; // height / width
+        u32 time;
+    };
+    static void nlc_held_set(u16 holder, const xr_vector<SNlcHeld>& held);
+
+    // NLC (docs/BURER_REDESIGN.md 8.17): bullets held in a burer's shield, drawn as short glowing streaks. Set every frame by
+    // the owner on the main thread, drawn by Render until removed
+    struct SNlcStreak
+    {
+        Fvector pos, dir;
+        float length, width, halo;
+        u32 color, core;
+    };
+    static void nlc_streaks_set(u16 owner, const xr_vector<SNlcStreak>& streaks);
+    static void nlc_streaks_remove(u16 owner);
+
 private:
     xr_vector<SNlcStasis> m_nlc_stasis; // this update's copy of the registered fields
     xr_vector<SNlcFuse> m_nlc_fuses; // this update's copy of the armed grenades
     xr_vector<std::pair<u16, u16>> m_nlc_fuse_hits; // grenade, shooter: detonated in CommitEvents (main thread)
+    struct SNlcHeldHit
+    {
+        u16 id, shooter;
+        Fvector point, dir;
+        float impulse;
+    };
+    xr_vector<SNlcHeld> m_nlc_held; // this update's copy
+    xr_vector<SNlcHeldHit> m_nlc_held_hits; // told to the holder in CommitEvents (main thread)
 
 public:
     void CommitEvents(); // @ the start of frame

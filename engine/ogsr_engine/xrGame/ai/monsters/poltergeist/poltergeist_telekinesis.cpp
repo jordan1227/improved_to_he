@@ -4,6 +4,7 @@
 #include "../../../level.h"
 #include "../../../actor.h"
 #include "../../../IColisiondamageInfo.h"
+#include "../../../Artifact.h"
 #include "../telekinesis_hit_callback.h"
 CPolterTele::CPolterTele(CPoltergeist* polter) : inherited(polter), m_pmt_object_collision_damage(0.5f) {}
 
@@ -196,7 +197,7 @@ void CPolterTele::tele_find_objects(xr_vector<CObject*>& objects, const Fvector&
         CCustomMonster* custom_monster = smart_cast<CCustomMonster*>(m_nearest[i]);
         if (!obj || !obj->PPhysicsShell() || !obj->PPhysicsShell()->isActive() || custom_monster || (obj->spawn_ini() && obj->spawn_ini()->section_exist("ph_heavy")) ||
             (obj->m_pPhysicsShell->getMass() < m_pmt_object_min_mass) || (obj->m_pPhysicsShell->getMass() > m_pmt_object_max_mass) || (obj == m_object) ||
-            m_object->CTelekinesis::is_active_object(obj) ||
+            m_object->CTelekinesis::is_active_object(obj) || smart_cast<CArtefact*>(obj) || // NLC: artefacts stay where they are
             (pSettings->line_exist(obj->cNameSect().c_str(), "ph_heavy") && pSettings->r_bool(obj->cNameSect().c_str(), "ph_heavy")) ||
             (pSettings->line_exist(obj->cNameSect().c_str(), "quest_item") && pSettings->r_bool(obj->cNameSect().c_str(), "quest_item")) || obj->hasFixedBones() ||
             !obj->m_pPhysicsShell->get_ApplyByGravity())

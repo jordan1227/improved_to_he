@@ -2601,4 +2601,11 @@ void script_register(lua_State* L)
     lua_register(L, "nlc_stealth_monster_notice", lua_monster_notice);
     lua_register(L, "nlc_stealth_heard", lua_heard);
 }
+
+float actor_psy_k(CActor* actor)
+{
+    if (!actor)
+        return 1.f;
+    return p_actor_psy_k >= 0.f ? p_actor_psy_k : actor->conditions().GetHitImmunity(ALife::eHitTypeTelepatic);
+}
 } // namespace nlc_stealth

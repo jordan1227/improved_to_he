@@ -21,9 +21,7 @@ public:
     virtual bool check_completion();
 
 private:
-    TTime m_blast_tick{};
     TTime m_end_tick{};
-    bool m_blast_done{};
 };
 
 #include "burer_state_attack_repulse_inline.h"

@@ -206,6 +206,7 @@ public:
     // short time after the burer lets go
     bool m_nlc_tele_held{};
     u32 m_nlc_tele_lock_until{};
+    u32 m_nlc_hit_safe_until{}; // until then bullets and blasts do not wear it (held by a burer, and a moment after)
     bool CanTrade(bool check_listed = false) const;
     virtual bool IsNecessaryItem(CInventoryItem* item);
     virtual bool IsNecessaryItem(const shared_str& item_sect) { return false; };

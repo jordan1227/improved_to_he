@@ -848,8 +848,13 @@ void CBaseMonster::on_restrictions_change()
 {
     inherited::on_restrictions_change();
 
-    if (StateMan)
-        StateMan->reinit();
+    if (nlc_restr_goes_on())
+    {
+        nlc_restr_log("goes on in a fight");
+        nlc_restr_watch();
+        return;
+    }
+    nlc_restr_restart();
 }
 
 void CBaseMonster::load_effector(LPCSTR section, LPCSTR line, SAttackEffector& effector)

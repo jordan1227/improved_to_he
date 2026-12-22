@@ -20,6 +20,7 @@ public:
     virtual void critical_finalize() = 0;
     virtual void remove_links(CObject* O) = 0;
     virtual EMonsterState get_state_type() = 0;
+    virtual u32 nlc_top_state() const = 0; // NLC: the manager's own state; get_state_type() is the deepest one
 
     virtual bool check_control_start_conditions(ControlCom::EControlType type) = 0;
 

@@ -28,7 +28,7 @@ local cfg = {
 	-- sound name parts never filtered (comma separated): heard inside the mask or not through the ears.
 	-- Matched anywhere in the name, so keep them specific: a bare "actor\" also caught the actor's footsteps
 	-- (materialctor\step\...).
-	exempt = [[actor\gas_mask, actor\scient_mask, actor\exo_mask, actor\without_mask, actor\breath, actor\heartbeat, actor\pain, actor\headgear_hud, interface\, scenario\yantar\psy_voices]], -- psy whispers are heard inside the head (sivol_psy_vision)
+	exempt = [[actor\gas_mask, actor\scient_mask, actor\exo_mask, actor\without_mask, actor\breath, actor\heartbeat, actor\pain, actor\headgear_hud, interface\, scenario\yantar\psy_voices, monsters\nlc_burer\blast_hit, monsters\nlc_burer\blast_pass, monsters\nlc_burer\blast_charge, monsters\nlc_burer\aoe]], -- psy whispers are heard inside the head (sivol_psy_vision)
 }
 
 local last_gain, last_hf = 1, 1
@@ -50,6 +50,32 @@ end
 
 local function engine_ok()
 	return level and level.nlc_set_listener_filter ~= nil
+end
+
+-- a blow: the contribution is applied at once with a short fade ( the poll alone is up to 200 ms late and fades over 0.5 s ) and
+-- is held for hold_ms, then eases back over recover_ms. k (0..1) is its share. Burer blasts: bind_monster.burer_dull
+local kick_now -- set below, needs target()
+
+-- the share of a timed contribution left now ( the curve of the slow mouse, CActor nlc_look_knock ), nil = over
+local function kick_left(c, now)
+	local t = now - c.start
+	if t <= c.hold then return c.k end
+	local q = (t - c.hold) / c.recover
+	if q >= 1 then return nil end
+	return c.k * (1 - q * q * (3 - 2 * q))
+end
+
+function kick(name, gain, hf, hold_ms, recover_ms, k)
+	if not (name and kick_now) then return end
+	local now = time_global()
+	k = math.max(0, math.min(1, k or 1))
+	local c = contrib[name]
+	if c and c.start and (kick_left(c, now) or 0) > k then return end -- a stronger one still holds
+	set_contribution(name, gain, hf)
+	c = contrib[name]
+	if not c then return end
+	c.start, c.hold, c.recover, c.k = now, hold_ms or 400, math.max(recover_ms or 300, 1), k
+	kick_now()
 end
 
 local function send_exempt()
@@ -80,11 +106,25 @@ end
 local function target()
 	if test_gain then return test_gain, test_hf end
 	local gain, hf = mask_target()
-	for _, c in pairs(contrib) do
-		gain = gain * c.gain
-		hf = hf * c.hf
+	local now = time_global()
+	for name, c in pairs(contrib) do
+		local left = 1
+		if c.start then left = kick_left(c, now) end
+		if not left then
+			contrib[name] = nil
+		else
+			gain = gain * c.gain ^ left
+			hf = hf * c.hf ^ left
+		end
 	end
 	return gain, hf
+end
+
+kick_now = function()
+	if not engine_ok() then return end
+	send_exempt()
+	last_gain, last_hf = target()
+	level.nlc_set_listener_filter(last_gain, last_hf, 0.05)
 end
 
 local function on_update()

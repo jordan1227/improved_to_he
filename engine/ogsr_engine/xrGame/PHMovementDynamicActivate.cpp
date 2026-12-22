@@ -307,6 +307,24 @@ bool CPHMovementControl::ActivateBoxDynamic(DWORD id, int num_it /*=8*/, int num
     if (character_exist && id == old_id)
         return true;
 
+    // NLC: the box is fitted in physics steps of its own, they do not count for a throw and for the damage block that goes with it
+    struct SNlcKeep
+    {
+        CPHMovementControl* mc;
+        u32 launch;
+        u64 block, from;
+        ~SNlcKeep()
+        {
+            if (!mc)
+                return;
+            if (block != u64(-1) && from < block)
+                mc->block_damage_step_end = block + (ph_world->StepsNum() - from);
+            if (launch && mc->CharacterExist())
+                mc->m_character->nlc_launch_restore(launch);
+        }
+    } nlc_keep{character_exist ? this : nullptr, m_character->nlc_launch_steps(), block_damage_step_end, ph_world->StepsNum()};
+    m_character->nlc_launch_stop();
+
     if (!character_exist)
     {
         CreateCharacter();

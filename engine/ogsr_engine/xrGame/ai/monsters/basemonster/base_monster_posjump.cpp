@@ -439,7 +439,7 @@ bool CBaseMonster::nlc_pos_leg_ok(Fvector& land, const CEntityAlive* enemy, floa
         reason = "AI-map line blocked";
         return false;
     }
-    if (!anomaly_detector().nlc_segment_clear(self, land))
+    if (!anomaly_detector().nlc_segment_clear(self, land, true)) // NLC: also one it stands beside, whose restriction is lifted
     {
         reason = "anomaly";
         return false;

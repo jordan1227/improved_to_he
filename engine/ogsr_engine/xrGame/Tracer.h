@@ -21,4 +21,5 @@ public:
     ~CTracer();
 
     void Render(const Fvector& pos, const Fvector& center, const Fvector& dir, float length, float width, u8 colorID);
+    void nlc_render(const Fvector& pos, const Fvector& center, const Fvector& dir, float length, float width, float halo, u32 color); // NLC: own colour and halo size
 };

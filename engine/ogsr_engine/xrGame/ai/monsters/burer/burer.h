@@ -5,6 +5,8 @@
 #include "Actor.h"
 #include "../scanning_ability.h"
 #include "script_export_space.h"
+#include "../../../Level_Bullet_Manager.h" // SNlcStreak
+#include "burer_fx.h" // SNearMiss
 
 class CCharacterPhysicsSupport;
 class CBurerFastGravi;
@@ -184,6 +186,8 @@ public:
 
     bool nlc_repulse_ready();
     void nlc_repulse_blast();
+    u32 m_nlc_repulse_due{}; // the moment of a blast that is being cast, 0 = none
+    void nlc_repulse_check(u32 late_ms);
 
     // disarm grace shared with the script stare (bind_monster.burer_on_disarm)
     u32 m_nlc_disarm_grace{20000};
@@ -324,6 +328,11 @@ public:
         float hp_at_start{};
         bool keep_away{};
         bool los{};
+        u32 stun_until{}; // pass 9: disturbed, no shots until then
+        u32 last_shot{};
+        u32 gun_hits{}, gun_hit_at{}; // pass 8: hits on the gun, hits its shield stopped
+        u32 shield_hits{}, shield_hit_frame{};
+        LPCSTR broken_by{}; // let go on the next update
     } m_nlc_puppet;
     CTelekinesis m_nlc_gun_tele;
     bool m_nlc_puppet_enabled{};
@@ -381,6 +390,7 @@ public:
     u32 m_nlc_move_until{};
     bool m_nlc_move_active{};
     float m_nlc_move_start_dist{};
+    Fvector m_nlc_move_start_enemy{}; // where the enemy was then
     u32 m_nlc_last_cover_move{};
     u32 m_nlc_cover_retry{6000};
     u32 m_nlc_advance_straight_until{};
@@ -402,6 +412,7 @@ public:
         eNlcCastStare = 0, // the gaze's stare window
         eNlcCastNpcDisarm,
         eNlcCastPull,
+        eNlcCastStrike, // pass 6: the exposure strike
     };
     bool nlc_cast_ready(u32 kind);
     void nlc_cast_begin(u32 kind);
@@ -495,6 +506,7 @@ public:
         u16 shooter{u16(-1)};
         CParticlesObject* ps{};
         u32 glow_next{};
+        Fvector dir{}; // pass 7: the way it was flying (held streak)
     };
     xr_vector<NlcCaught> m_nlc_caught;
     u32 m_nlc_catch_max{}; // 0 = off
@@ -583,6 +595,637 @@ public:
     void nlc_gaze_seize();
     // ---------------------------------------------------------------------
 
+    // ---------------------------------------------------------------------
+    // NLC burer pass 6 (docs/BURER_REDESIGN.md 8, burer_nlc6.cpp): exposure probe, squeeze, exposure strike, blast
+    // commitment and cover / peek loop, floor pull
+    void nlc_load_pass6(LPCSTR section);
+    void nlc_reinit_pass6();
+    void nlc_pass6_update(); // every UpdateCL while alive
+
+    // exposure probe: rays from its head to the actor's bones (static by material transparency, dynamic obstacles solid)
+    struct NlcExposeBone
+    {
+        shared_str name;
+        float weight{};
+        bool vital{}; // head, neck, chest: counts for the squeeze, the strike and the floor pull
+        u8 strike_rank{}; // lower = preferred strike point (head first)
+        u16 id{BI_NONE};
+    };
+    xr_vector<NlcExposeBone> m_nlc_expose_bones; // in blast-aim order (centre mass first, the stalker visible-bone rule)
+    const void* m_nlc_expose_visual{}; // the actor visual the bone ids belong to
+    bool m_nlc_expose_on{};
+    u32 m_nlc_expose_ms{150};
+    float m_nlc_expose_range{35.f};
+    float m_nlc_expose_min{0.05f};
+    u32 m_nlc_expose_hold_ms{400};
+    float m_nlc_expose_vis_min{0.3f}; // transparency product that still counts as seen
+    u32 m_nlc_expose_next{};
+    float m_nlc_expose{}; // 0..1 weighted share of the body in view
+    bool m_nlc_expose_vital{};
+    u32 m_nlc_expose_seen{}; // last probe with exposure >= min
+    u32 m_nlc_expose_since{}; // continuous exposure >= min since
+    u32 m_nlc_expose_vital_since{}; // continuous vital exposure since
+    Fvector m_nlc_expose_aim{}; // first visible bone in blast order
+    Fvector m_nlc_expose_strike{}; // best strike point (head first)
+    u16 m_nlc_expose_strike_bone{BI_NONE};
+    shared_str m_nlc_expose_aim_name, m_nlc_expose_strike_name;
+    u32 m_nlc_expose_mask{}; // visible bones (bit = index in m_nlc_expose_bones)
+    float m_nlc_expose_logged{-1.f};
+    u32 m_nlc_expose_log_next{};
+    float nlc_ray_vis(const Fvector& from, const Fvector& to, const CObject* target, LPCSTR* blocker) const; // 0..1
+    const CEntityAlive* m_nlc_pass6_enemy{}; // pass 6 request state belongs to this enemy
+    float nlc_opaque_wall(const Fvector& from, const Fvector& dir, float len) const; // range of the first opaque static face, -1 none
+    bool nlc_expose_bone_pos(CActor* actor, NlcExposeBone& bone, Fvector& pos);
+    void nlc_expose_update();
+    bool nlc_expose_fresh() const; // exposure >= min within the hold time
+    bool nlc_sees_enemy(); // see_enemy_now, or the actor exposed (probe) within the hold time
+    bool nlc_anti_aim_sees_actor() override;
+
+    // squeeze: stamina drain while a vital part stays exposed
+    float m_nlc_squeeze_drain{}; // stamina per second (0 = off)
+    u32 m_nlc_squeeze_delay_ms{600};
+    float m_nlc_squeeze_range{25.f};
+    u32 m_nlc_squeeze_log_next{};
+    void nlc_squeeze_update();
+
+    // exposure strike: a short telekinetic blow at the exposed part (eNlcCastStrike)
+    bool m_nlc_strike{};
+    float m_nlc_strike_hit{0.07f};
+    float m_nlc_strike_head_k{1.5f};
+    float m_nlc_strike_stamina{0.25f};
+    float m_nlc_strike_expose_min{0.2f};
+    u32 m_nlc_strike_expose_ms{800};
+    u32 m_nlc_strike_cooldown{4000};
+    u32 m_nlc_strike_cast_ms{350};
+    float m_nlc_strike_min_dist{4.f}, m_nlc_strike_max_dist{25.f};
+    float m_nlc_strike_kick{8.f}; // degrees of camera kick
+    shared_str m_nlc_strike_particle;
+    u32 m_nlc_strike_next{};
+    u16 m_nlc_strike_bone{BI_NONE};
+    shared_str m_nlc_strike_bone_name;
+    bool nlc_strike_ready();
+    void nlc_strike_begin();
+    void nlc_strike_fire();
+    void nlc_hit_bone(CEntityAlive* entity, float power, const Fvector& dir, u16 bone, ALife::EHitType type);
+
+    // blast: commitment (aim locked at the charge, flies on past it, stops at walls, a tube hit test), knock-back
+    bool m_nlc_gravi_commit{};
+    bool m_nlc_gravi_wall_stop{};
+    float m_nlc_gravi_cast_height{1.25f};
+    float m_nlc_gravi_hit_radius{1.4f};
+    float m_nlc_gravi_overshoot{3.f};
+    float m_nlc_gravi_lead{};
+    float m_nlc_gravi_stamina{};
+    float m_nlc_gravi_cam_inert{}, m_nlc_repulse_cam_hold{}, m_nlc_repulse_cam_recover{};
+    u32 m_nlc_gravi_cam_hold{400}, m_nlc_gravi_cam_recover{2500};
+    u32 m_nlc_gravi_miss_relocate{2};
+    u32 m_nlc_gravi_misses{};
+    u32 m_nlc_gravi_next{}; // the gravi state's cooldown end (mirrored for the brain)
+    u32 m_nlc_gravi_block_until{}; // no wave before then (after a floor pull landing)
+    u32 m_nlc_last_gravi_cast{};
+    Fvector m_nlc_gravi_aim{};
+    bool m_nlc_gravi_aim_locked{};
+    shared_str m_nlc_gravi_aim_name;
+    Fvector nlc_cast_origin();
+    void nlc_gravi_lock_aim();
+    void nlc_gravi_fire_committed();
+    void nlc_gravi_missed(LPCSTR why);
+    void nlc_cam_inert(LPCSTR source, float value, u32 hold_ms, u32 recover_ms);
+    bool nlc_blast_ready_soon(u32 lead_ms);
+
+    // cover / peek loop
+    bool m_nlc_peek_loop{};
+    float m_nlc_cover_shift_deg{25.f};
+    u32 m_nlc_peek_cast_ms{1500};
+    u32 m_nlc_peek_lead_ms{800};
+    bool m_nlc_relocate{}; // after a cast, a shield break or misses: a new cover at another angle
+    float m_nlc_relocate_shift{}; // the shift wanted for that move (deg)
+    LPCSTR m_nlc_relocate_why{""};
+    Fvector m_nlc_last_cast_pos{};
+    bool m_nlc_last_cast_valid{};
+    Fvector m_nlc_peek_pt{};
+    u32 m_nlc_peek_node{u32(-1)};
+    bool m_nlc_peek_valid{};
+    u32 m_nlc_peek_deadline{}; // arrived at a peek point: a cast is expected before then
+    u32 m_nlc_peek_arrived{};
+    u32 m_nlc_dry_peeks{};
+    bool nlc_cover_pick(float shift_deg, LPCSTR kind);
+    bool nlc_peek_move();
+    void nlc_peek_check(); // a dry peek: relocate
+
+    // floor pull: a target one floor up or down, through an opening, along a swept arc
+    bool m_nlc_floor_pull{};
+    float m_nlc_floor_pull_dy_min{2.2f}, m_nlc_floor_pull_dy_max{7.5f};
+    float m_nlc_floor_pull_range{16.f};
+    u32 m_nlc_floor_pull_seen_ms{600};
+    u32 m_nlc_floor_pull_cooldown{16000};
+    u32 m_nlc_floor_pull_global_ms{10000};
+    float m_nlc_floor_pull_apex{0.8f}, m_nlc_floor_pull_apex_below{0.4f};
+    float m_nlc_floor_pull_speed_max{12.f};
+    bool m_nlc_floor_pull_below{true}; // nlc_floor_pull_below = open | off
+    u32 m_nlc_floor_pull_gravi_grace{1000};
+    float m_nlc_floor_pull_break_hit{0.1f};
+    static u32 s_nlc_floor_pull_global_next;
+    u8 m_nlc_pull_mode{}; // 0 roof pull, 1 floor pull
+    bool m_nlc_floor_ok{};
+    u32 m_nlc_floor_check_next{};
+    u32 m_nlc_floor_log_next{};
+    Fvector m_nlc_gravi_path_pt{}; // the point the last clear gravi line test found (chest to a visible bone)
+    bool m_nlc_gravi_path_ok{};
+    u32 m_nlc_gravi_path_next{};
+    shared_str m_nlc_gravi_path_name;
+    struct NlcFlight
+    {
+        bool active{};
+        u32 start{};
+        float T{}; // seconds
+        Fvector S{}, dir{}, L{};
+        float vh{}, vy0{};
+        float hp{};
+        bool landed_logged{};
+    } m_nlc_flight, m_nlc_floor_plan;
+    bool nlc_floor_pull_ready(const CEntityAlive* enemy);
+    bool nlc_floor_pull_plan(const CEntityAlive* enemy, NlcFlight& plan, LPCSTR* why);
+    bool nlc_arc_clear(const NlcFlight& plan, LPCSTR* why) const;
+    bool nlc_roof_pull_clear(const CEntityAlive* enemy, const Fvector& dir, float landing) const;
+    void nlc_floor_pull_fire();
+    void nlc_flight_update();
+    void nlc_flight_end(LPCSTR why);
+    // ---------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------
+    // NLC burer pass 7 (docs/BURER_REDESIGN.md 8.16, 8.17, burer_nlc7.cpp)
+    void nlc_load_pass7(LPCSTR section);
+    void nlc_reinit_pass7();
+    void nlc_pass7_update(); // every UpdateCL while alive
+
+    // push: no collision damage during the hold, it ends when something stops him (one small knock), the rest is capped
+    bool m_nlc_push_no_crash{};
+    float m_nlc_push_wall_hit{0.05f};
+    float m_nlc_push_end_speed{13.f}; // m/s, under the actor's crash speed (14)
+    bool m_nlc_push_guard{};
+    u32 m_nlc_push_start{}, m_nlc_push_sim_frame{}, m_nlc_push_fails{};
+    float m_nlc_push_sim{}, m_nlc_push_prev_dt{}; // s of physics since the last check; the last frame's step
+    Fvector m_nlc_push_check_pos{};
+    void nlc_push_guard_begin(CActor* actor, u32 hold_ms);
+    bool nlc_push_blocked(CActor* actor);
+    void nlc_push_guard_end(CActor* actor, bool blocked);
+
+    // NLC pass 11 (8.28): the actor is launched like a jump, a push that did not get going is tried again
+    bool m_nlc_push_launch{};
+    u32 m_nlc_push_again{}; // tries of this push after the first
+    bool nlc_push_wall(CActor* actor, LPCSTR* what = nullptr) const;
+    void nlc_push_retry(CActor* actor, LPCSTR why);
+    static u16 s_nlc_launch_by; // the burer whose launch the actor is in: only that one ends it
+    void nlc_launch_actor(CActor* actor, const Fvector& v, u32 ms);
+    void nlc_launch_actor_stop(CActor* actor);
+    struct // the close-range push of the actor, one frame after its hit
+    {
+        bool on{};
+        u32 frame{};
+        Fvector dir{};
+        float speed{}, up{};
+    } m_nlc_repulse_push;
+
+    // graze: the wave passes someone its cast point could not see
+    bool m_nlc_gravi_graze{};
+    float m_nlc_gravi_graze_stamina{0.08f};
+    float m_nlc_drain_floor_hit{}; // nlc_drain_floor_hit: no single hit of the burer takes the stamina lower (0 = no limit)
+    float m_nlc_drain_floor_view{}; // nlc_drain_floor_view: the same for the squeeze and the gaze
+    float m_nlc_gravi_graze_shake{3.f}; // degrees
+    bool m_nlc_gravi_grazed{}; // this wave
+    // pass 19: near miss, one per wave, at its closest point to the actor
+    nlc_burer_fx::SNearMiss m_nlc_near_miss;
+    struct
+    {
+        bool done{true};
+        float best{};
+        Fvector at{}, last{}; // last: where the wave has got to
+    } m_nlc_near;
+    void nlc_near_miss_step(const Fvector& from, const Fvector& to);
+    void nlc_near_miss_end(bool wall);
+    bool nlc_gravi_target_exposed();
+    void nlc_gravi_graze_hit();
+
+    // the last seen part; the actor's eye as a second sample of the head
+    u32 m_nlc_aim_memory_ms{}; // 0 = the body centre
+    bool m_nlc_expose_eye{};
+    u32 m_nlc_expose_aim_time{};
+    Fvector m_nlc_expose_aim_actor{}; // where he stood then
+    LPCSTR nlc_enemy_aim_point(const CEntityAlive* enemy, Fvector& aim); // returns the part's name
+    float nlc_expose_bone_vis(const Fvector& from, CActor* actor, NlcExposeBone& bone, Fvector& pos, LPCSTR* blocker); // -1 no bone
+
+    // stamina drains; estimates in god mode
+    struct NlcDrainLog
+    {
+        LPCSTR why;
+        float sum;
+        u32 since;
+    };
+    xr_vector<NlcDrainLog> m_nlc_drain_log;
+    static float nlc_sim_stamina();
+    float nlc_drain(float amount, LPCSTR why, bool continuous); // what it took (in god mode: would have taken)
+    float nlc_drop_limit(float stamina_hit) const; // a weapon leaves the hands below this stamina
+
+    // diagnostics while the enemy is out of sight
+    LPCSTR m_nlc_state_name{"-"};
+    LPCSTR m_nlc_probe_note{"not run"};
+    u32 m_nlc_probe_static{}, m_nlc_probe_object{}, m_nlc_probe_foliage{};
+    u32 m_nlc_unseen_since{}, m_nlc_unseen_log_next{}, m_nlc_unseen_hit_next{};
+    void nlc_ray_report(const Fvector& from, const Fvector& to, const CObject* target, string128& out) const;
+    void nlc_unseen_hit(const SHit* hit);
+    void nlc_unseen_status();
+
+    // held and returned bullets
+    bool m_nlc_catch_streaks{}; // drawn as glowing streaks (Level_Bullet_Manager), returned ones as white-hot tracers
+    float m_nlc_catch_return_speed{}; // m/s, 0 = the speed they came with
+    u32 m_nlc_catch_memory_ms{}; // return to the last seen spot this long
+    bool m_nlc_catch_new_sight{}; // the exposure probe counts as seeing him
+    bool m_nlc_streaks_shown{};
+    xr_vector<CBulletManager::SNlcStreak> m_nlc_streak_buf;
+    bool nlc_catch_target(u16 shooter_id, Fvector& aim, const CEntityAlive*& lead, LPCSTR& how);
+    void nlc_streaks_update();
+
+    shared_str m_nlc_deflect_particle; // passive field; empty = the full shield's hit effect
+
+    // shield effect
+    struct NlcShieldFx
+    {
+        enum EState
+        {
+            eNone,
+            eUp,
+            eDrop,
+            eBreak
+        };
+        shared_str particle, dust;
+        float radius{1.25f}, height{1.f};
+        float bright_day{1.f}, bright_night{0.6f};
+        float light_range{};
+        Fvector light_cold{}, light_hot{};
+        float hum_volume{0.5f}, hum_pitch{1.5f}, tick_volume{0.4f};
+        ref_sound hum, tick, crack;
+        ref_light light;
+        CParticlesObject* ps{};
+        CParticlesObject* dust_ps{};
+        EState state{eNone};
+        bool broken{}; // set by the strain break, read when the shield drops
+        u32 start{}, updated{}, pulse_start{}, tick_next{}, ripple_next{};
+        float raise{}, amp{}, strain{};
+        struct SHit // pass 15: a light running over the field from the point of a hit
+        {
+            CParticlesObject* ps{};
+            Fvector dir{};
+            u32 start{};
+        };
+        SHit hits[5];
+        u32 hit_next{};
+    } m_nlc_sfx;
+    void nlc_shield_fx_hit(const Fvector& point, const Fvector& dir);
+    void nlc_shield_fx_hits(const Fvector& centre, float amp, float bright);
+    void nlc_shield_fx_update(); // every UpdateCL, also after death (the fade)
+    void nlc_shield_fx_blocked(const Fvector& point, const Fvector& dir);
+    void nlc_shield_fx_kill();
+    void nlc_shield_fx_watch();
+    // ---------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------
+    // NLC burer pass 8 (docs/BURER_REDESIGN.md 8.21, 8.22, burer_nlc8.cpp, burer_fx.h)
+    void nlc_load_pass8(LPCSTR section);
+    void nlc_reinit_pass8();
+    void nlc_pass8_update(); // every UpdateCL while alive
+
+    // puppet gun: hits on the held gun and hits its shield stops break the hold too
+    u32 m_nlc_puppet_gun_hits{}; // 0 = never
+    u32 m_nlc_puppet_gun_stun_ms{700};
+    u32 m_nlc_puppet_shield_hits{}; // 0 = never
+    void nlc_puppet_shield_hit(const SHit* hit);
+    float nlc_puppet_slip() const; // 0 firm .. 1 about to be let go
+
+    // passive field
+    enum ENlcDeflect
+    {
+        eDeflDone,
+        eDeflMissed,
+        eDeflMissedBusy,
+        eDeflBehind,
+        eDeflPuppet,
+        eDeflShield,
+        eDeflCount
+    };
+    float m_nlc_deflect_busy_k{}; // share of the chance left while casting
+    float m_nlc_deflect_front{0.2f}; // cosine between its facing and the shooter
+    u32 m_nlc_deflect_stat[eDeflCount]{};
+    u32 m_nlc_deflect_stat_next{};
+    void nlc_deflect_status();
+
+    // effects
+    struct NlcFxCfg
+    {
+        bool on{};
+        shared_str field, pulse, wake, burst, ground, deflect;
+        shared_str hit_light; // pass 15: a hit lights up the shield; empty = off
+        float hit_light_k{0.6f};
+        shared_str held, ripple; // pass 13; held empty = field, ripple empty = the pulse from the middle
+        shared_str front, wave_dust; // pass 9; front empty = the old ball
+        float bright_day{0.9f}, bright_night{0.5f};
+        float light_range{};
+        Fvector light{};
+    } m_nlc_fx;
+    struct NlcHeldFx
+    {
+        u16 id{u16(-1)};
+        CParticlesObject* ps{};
+        u32 start{}, let_go{};
+        float radius{}, squash{1.f}, heat{};
+        u32 hits{}, hit_at{}; // pass 10
+        bool drop{};
+    };
+    xr_vector<NlcHeldFx> m_nlc_held_fx;
+    struct NlcCastFx
+    {
+        enum EState
+        {
+            eNone,
+            eCharge,
+            eRepulse,
+            eWave,
+            eFade
+        };
+        EState state{eNone};
+        CParticlesObject* ps{};
+        ref_light light;
+        u32 start{}, ms{};
+        Fvector pos{}, prev{}, cur{};
+        float radius{}, heat{}, amp{};
+        // pass 9: the wave as one shape
+        bool front{}, ended{};
+        Fvector dir{}, end{};
+        float life{}, release_life{};
+        u32 glide_ms{};
+    } m_nlc_cast_fx;
+    u32 nlc_fx_step_ms() const; // the wave's step in time
+    u32 m_nlc_fx_updated{};
+    float nlc_fx_bright() const;
+    void nlc_held_fx_start(CGameObject* obj);
+    void nlc_held_fx_stop(CGameObject* obj);
+    void nlc_held_fx_update(float dt);
+    void nlc_fx_cast_begin(bool repulse, u32 ms);
+    void nlc_fx_cast_place(float q);
+    void nlc_fx_cast_end();
+    void nlc_fx_cast_kill();
+    void nlc_fx_burst(const Fvector& pos, const Fvector& dir);
+    void nlc_fx_wave_begin();
+    void nlc_fx_wake(const Fvector& pos, const Fvector& dir);
+    void nlc_fx_repulse(const Fvector& pos, float radius);
+    void nlc_fx_deflect(const Fvector& pos);
+    void nlc_fx_update(); // every UpdateCL, also after death (the fades)
+    void nlc_fx_kill();
+    void nlc_fx_watch();
+    static void nlc_puppet_gun_hit(CWeapon* gun, const SHit* hit); // CWeapon::Hit of a held gun
+    // ---------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------
+    // NLC burer pass 9 (docs/BURER_REDESIGN.md 8.23 - 8.25, burer_nlc9.cpp)
+    void nlc_load_pass9(LPCSTR section);
+    void nlc_reinit_pass9();
+    void nlc_sounds_update(); // every UpdateCL, also after death
+
+    // sounds; an empty key keeps the old sound of that event
+    struct NlcSounds
+    {
+        ref_sound charge, release, hit, aoe, shield_up, deflect, volley;
+        bool charging{}, aoe_pending{}, wave_on{};
+        u32 aoe_blast{}; // the moment the boom belongs to
+        u32 deflect_next{};
+    } m_nlc_snd;
+    void nlc_snd_charge(u32 hold_ms);
+    void nlc_snd_release();
+    bool nlc_snd_aoe(u32 blast_in_ms);
+    void nlc_snd_aoe_cancel();
+    void nlc_snd_at(ref_sound& sound, const Fvector& pos, float pitch_spread);
+
+    // the actor is knocked: the mouse slows down and the world goes dull for a moment
+    float m_nlc_knock_look[2]{1.f, 1.f}; // 0 blast, 1 close-range blast
+    u32 m_nlc_knock_hold[2]{400, 800}, m_nlc_knock_recover[2]{1500, 2500};
+    float m_nlc_knock_dull_gain{1.f}, m_nlc_knock_dull_hf{1.f}; // the same hold and recovery; 1 = off
+    void nlc_actor_knock(bool repulse, float k);
+
+    // puppet gun: a disturbed gun does not fire
+    void nlc_puppet_stun(LPCSTR why);
+    void nlc_puppet_body_hit(const SHit* hit);
+
+    // spacing: the blast and the held gun take turns, no first shot in the actor's face
+    u32 m_nlc_gravi_gun_gap_ms{};
+    float m_nlc_puppet_first_dist{};
+    u32 m_nlc_puppet_first_ms{3000};
+    u32 m_nlc_gravi_locked_at{};
+    u32 m_nlc_gravi_wants{}; // the blast was ready but waited for the gun
+    u32 m_nlc_space_log_next{};
+    bool nlc_gravi_waits_for_gun();
+    bool nlc_gravi_has_turn() const; // the blast is ready and only waits for the gun: no other cast now
+    bool nlc_puppet_waits(const CEntityAlive* enemy);
+
+    // a peek that would lead away from the enemy
+    float m_nlc_peek_away_max{}; // m, 0 = off
+    float m_nlc_peek_moved_max{8.f};
+    Fvector m_nlc_peek_enemy_pos{};
+    bool nlc_peek_leads_away(const Fvector& point, const CEntityAlive* enemy) const;
+    bool nlc_peek_astray(); // the walk there turned into a retreat
+    // ---------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------
+    // NLC burer pass 12 (docs/BURER_REDESIGN.md 8.30, 8.31, burer_nlc10.cpp)
+    bool m_nlc_restr_keep{}; // a restriction change in a fight rebuilds the path only
+    u32 m_nlc_seen_time{}; // last time it saw the enemy (nlc_sees_enemy), 0 = never
+    u32 m_nlc_tele_seen_ms{}; // telekinesis only this long after that, 0 = off
+    bool m_nlc_tele_drop{}; // the channel is broken off for a pull: nothing is thrown
+    bool m_nlc_pull_breaks_tele{};
+    u32 m_nlc_pull_retry_ms{}; // a pull that did not fire: next try after this instead of the cooldown, 0 = off
+    bool m_nlc_pull_fired{};
+    u8 m_nlc_pull_cast_mode{}; // m_nlc_pull_mode of the running cast: the start check changes that one before the cast's end
+    u16 m_nlc_seen_enemy{u16(-1)}; // whom m_nlc_seen_time is about
+    float m_nlc_floor_pull_zone_dist{}; // no landing this close to an anomaly, 0 = off
+
+    // ---------------------------------------------------------------------
+    // NLC burer pass 13 (docs/BURER_REDESIGN.md 8.33, 8.34, burer_nlc11.cpp): the barricade swings out of the blast's line
+    struct NlcSwingCfg
+    {
+        bool on{};
+        u32 ms{270}, back_ms{80};
+        float speed{12.f}, accel{130.f}, gain{14.f};
+        float clear{0.5f}; // m between the blast's line and the object's border
+        float max_way{2.2f};
+    } m_nlc_swing_cfg;
+    struct NlcSwing
+    {
+        enum EPhase
+        {
+            eNone,
+            eOut, // on its way out, or out
+            eBack
+        };
+        EPhase phase{eNone};
+        Fvector post{}, dir{}; // where it was held, which way it faced
+        Fvector line{}, ray{}, right{}, up{}; // the blast's line: a point, its direction, square to it
+        Fvector axis{}; // the way out
+        float way{}, need_r{}, need_u{};
+        u32 start{}, release{}, since{};
+        float speed{12.f};
+        LPCSTR name{""};
+    } m_nlc_swing;
+    Fvector m_nlc_bar_post{}, m_nlc_bar_mid{}; // its place in front of the burer; from the steered point to the middle of the thing
+    bool m_nlc_bar_post_ok{};
+    u8 m_nlc_swing_last{}; // 1 right, 2 left, 3 up
+    u32 m_nlc_gravi_hold_min{}; // the charge lasts at least this long: the object needs the time
+    u16 m_nlc_swing_dropped{u16(-1)}; // let go for a blast: that blast passes through it
+    u32 m_nlc_swing_dropped_until{};
+    // pass 18 (8.44, 8.45): only things it can reach; one that stops it on its way goes over its head, aside or down
+    float m_nlc_bar_dy_max{}; // m above or below it a thing may lie to be picked, 0 = not checked
+    u32 m_nlc_bar_unblock_ms{}; // it hardly gets on for this long with the thing ahead, 0 = off
+    enum ENlcBarWay : u8
+    {
+        eBarFront,
+        eBarOver,
+        eBarAside
+    };
+    ENlcBarWay m_nlc_bar_way{eBarFront};
+    u32 m_nlc_bar_way_until{};
+    float m_nlc_bar_way_side{}; // aside: m to the right of its way, negative = left
+    u16 m_nlc_bar_skip_id{u16(-1)}; // let go because it was in its own way: not its cover again before this time (it may throw it)
+    u32 m_nlc_bar_skip_until{};
+    Fvector m_nlc_bar_way_dir{};
+    bool m_nlc_bar_moving{};
+    u32 m_nlc_bar_prog_time{};
+    Fvector m_nlc_bar_prog_pos{};
+    void nlc_bar_way_reset();
+    bool nlc_bar_reachable(CPhysicsShellHolder* obj) const;
+    bool nlc_bar_unblock(Fvector& center, float hang); // hang: from the steered point down to its lowest; false = it was let go
+    bool nlc_bar_skipped(const CObject* obj) const { return obj->ID() == m_nlc_bar_skip_id && Device.dwTimeGlobal < m_nlc_bar_skip_until; }
+    float m_nlc_spot_eye{}; // m over the ground, its eyes when it judges a place; 0 = 1.5 m (1.7 m for the overwatch)
+    bool nlc_spot_sees(const Fvector& feet, const CEntityAlive* enemy, float old_height) const;
+    void nlc_load_pass13(LPCSTR section);
+    void nlc_reinit_pass13();
+    float nlc_bar_half(const Fvector& axis) const; // half its size along the axis
+    void nlc_swing_begin(); // the charge starts, the aim is locked
+    bool nlc_swing_ready(); // the blast may leave
+    void nlc_swing_fired();
+    void nlc_swing_cancel(); // the cast is over, fired or not
+    void nlc_swing_update(CTelekineticObject& tele, Fvector& center, Fvector& dir, const Fvector& mid);
+    bool nlc_swing_let_go(const CObject* obj) const;
+    void nlc_fx_ripple(const CObject* follow, const Fvector& point, float size); // rings of bent air from a hit
+    // ---------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------
+    // NLC burer pass 15 (docs/BURER_REDESIGN.md 8.38, burer_nlc12.cpp)
+    bool m_nlc_blast_quiet{}; // no camera wrench, tug or stamina attack while a blast is charged or in the air ...
+    u32 m_nlc_blast_quiet_ms{}; // ... nor this long after it left
+    u32 m_nlc_strike_gravi_gap_ms{}, m_nlc_puppet_gravi_gap_ms{}; // no strike / no shot of the held gun this soon after a blast left
+    u32 m_nlc_gun_shot_time{}; // the last shot of a held gun, also after it let go
+    bool m_nlc_break_wrench{true};
+    u32 m_nlc_break_gravi_ms{}; // no blast this long after its shield broke
+    bool m_nlc_gravi_cut{}; // the shield broke during the charge
+    float m_nlc_puppet_head_min_dist{}; // a held gun closer than this aims at the chest
+    float m_nlc_drop_tug{}; // m/s towards the burer for a gun torn from the actor's hands, 0 = where he looks
+    float m_nlc_path_ratio{}, m_nlc_path_extra{3.f}; // the way to a cover or a peek: at most ratio x straight + extra m; 0 = not checked
+    u32 m_nlc_path_budget{5};
+    xr_vector<u32> m_nlc_path;
+    bool m_nlc_floor_spot{};
+    u32 m_nlc_floor_spot_ms{2000}, m_nlc_floor_spot_next{};
+    // pass 16: what worked before, for when nothing is found from here
+    float m_nlc_floor_way_max{80.f};
+    float m_nlc_floor_spot_radius{14.f};
+    u32 m_nlc_floor_way_node{u32(-1)}; // where he was when a way to him was found
+    bool m_nlc_floor_way_retry{}; // no way to where he is now: the next search goes there
+    Fvector m_nlc_floor_seen_pos{}; // from here it last saw him on another floor
+    u32 m_nlc_floor_seen_node{u32(-1)};
+    Fvector m_nlc_floor_seen_enemy{}; // ... and where he was then
+    void nlc_floor_forget()
+    {
+        m_nlc_floor_way_node = u32(-1);
+        m_nlc_floor_way_retry = false;
+        m_nlc_floor_seen_node = u32(-1);
+        m_nlc_floor_stay_until = m_nlc_floor_route_until = 0;
+    }
+    float m_nlc_floor_leg{}; // length of the leg being ordered, when it is known already (0 = search)
+    u32 m_nlc_floor_stay_until{}; // a floor spot led to sight of him: no walking off towards him while it lasts
+    u32 m_nlc_floor_route_until{}; // a leg of the way to him ended without sight: the next one, no advance on its own floor
+    u32 nlc_floor_way_nodes() const { return m_nlc_floor_way_max > 80.f ? 30000 : 20000; }
+    bool nlc_floor_stay() { return Device.dwTimeGlobal < m_nlc_floor_stay_until && nlc_sees_enemy(); }
+    void nlc_floor_spot_ended(const CEntityAlive* enemy);
+    void nlc_floor_seen_update(const CEntityAlive* enemy);
+    u32 m_nlc_tele_unseen_ms{}; // the channel ends this long after it last saw the enemy, 0 = off
+    float m_nlc_tele_start_near{}, m_nlc_tele_start_far{}; // m inside the limits it ends at
+    bool m_nlc_anti_aim_smart{};
+    u32 m_nlc_quiet_log_next{}, m_nlc_anti_aim_log_next{};
+    void nlc_load_pass15(LPCSTR section);
+    void nlc_reinit_pass15();
+    bool nlc_blast_quiet() const;
+    void nlc_break_gravi();
+    bool nlc_gravi_cut_now(); // asked once a charge
+    bool nlc_anti_aim_pointless();
+    Fvector nlc_drop_velocity(const CActor* actor) const;
+    void nlc_torn_gun(const CObject* gun);
+    bool nlc_torn_guard(const CObject* obj) const;
+    float nlc_path_length(u32 dest, float max_length, u32 max_nodes, xr_vector<u32>& path) const;
+    bool nlc_move_way(const Fvector& pos, u32 node, bool run, LPCSTR kind, u32& time);
+    void nlc_path_budget_reset();
+    bool nlc_floor_spot_pick(const CEntityAlive* enemy);
+    bool nlc_floor_spot_done() { return (!xr_strcmp(m_nlc_move_kind, "floor spot") || !xr_strcmp(m_nlc_move_kind, "seek")) && nlc_sees_enemy(); }
+    // ---------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------
+    // NLC burer pass 17 (docs/BURER_REDESIGN.md 8.42, 8.43, burer_nlc12.cpp): it turns to an enemy it has lost, and goes to him
+    u32 m_nlc_turn_ms{}; // it stands and turns to him this long, 0 = off
+    u32 m_nlc_seek_ms{}; // out of sight this long and no peek: by the way to him, 0 = off
+    u32 m_nlc_lost_since{}; // out of sight since, 0 = seen
+    u32 m_nlc_turn_until{}, m_nlc_turn_check_next{};
+    bool m_nlc_turn_hold{}; // the hold is the turn's own: over when it sees him
+    bool m_nlc_move_cut{}; // the move ends now
+    u32 m_nlc_seek_next{}, m_nlc_floor_fail_time{};
+    float m_nlc_seek_way{-1.f}; // what the floor search of this frame found, not searched twice
+    xr_vector<u32> m_nlc_seek_path;
+    void nlc_turn_reset();
+    void nlc_turn_update(const CEntityAlive* enemy);
+    float nlc_off_enemy(const CEntityAlive* enemy) const; // rad in the plane between where it looks and him
+    void nlc_turn_start(LPCSTR why, float off);
+    bool nlc_turning() { return Device.dwTimeGlobal < m_nlc_turn_until && !nlc_sees_enemy(); }
+    bool nlc_seek_pick(const CEntityAlive* enemy);
+    // ---------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------
+    // NLC burer pass 10 (docs/BURER_REDESIGN.md 8.26, 8.27, burer_nlc10.cpp)
+    void nlc_load_pass10(LPCSTR section);
+    void nlc_reinit_pass10();
+
+    // pulls count from the ground the actor stands on, never from a jump
+    u32 m_nlc_pull_ground_ms{}, m_nlc_pull_wait_ms{}; // 0 ground ms = off
+    u32 m_nlc_foot_since{}, m_nlc_foot_air{};
+    float m_nlc_foot_y{};
+    bool m_nlc_pull_wait_logged{};
+    void nlc_footing_update();
+    bool nlc_footed() const; // has stood for nlc_pull_ground_ms
+    bool nlc_grounded() const; // stands now
+    float nlc_actor_floor_y(const CEntityAlive* enemy) const;
+    bool nlc_pull_waits_landing(); // the cast's moment came with the actor in the air
+
+    // held things: the veil is their hit shape, hits knock them out of the hold
+    float m_nlc_held_hit_cap{}; // m, 0 = only the thing itself
+    u32 m_nlc_tele_hits{}; // hits on a prop that make it drop it, 0 = never
+    u32 m_nlc_held_safe_ms{};
+    ref_sound m_nlc_snd_held_hit, m_nlc_snd_held_slip;
+    bool m_nlc_held_shapes_on{};
+    xr_vector<std::pair<u16, u32>> m_nlc_knocked; // knocked out of the hold: not picked up again before this time
+    void nlc_held_shapes_update();
+    void nlc_held_shapes_clear();
+    void nlc_held_hit_fx(CObject* obj, const Fvector& point, bool last);
+    void nlc_puppet_struck(CObject* who, const Fvector& point);
+    void nlc_held_drop(CPhysicsShellHolder* obj);
+    bool nlc_knocked_out(const CObject* obj) const;
+    static void nlc_held_bullet(u16 id, u16 shooter, const Fvector& point, const Fvector& dir, float impulse, bool mesh); // CBulletManager
+    static void nlc_round_lost(CExplosiveRocket* rocket); // a held launcher round was set off
+    // ---------------------------------------------------------------------
+
 private:
     // grenade catch: own telekinesis container, so the tele attack state never touches grenades
     struct NlcGrenadeParams
@@ -650,6 +1293,7 @@ public:
     virtual bool nlc_siege_capable() const { return false; } // NLC: own attack state (species pass)
 
     virtual void reinit();
+    virtual void on_restrictions_change(); // NLC pass 12
     virtual void reload(LPCSTR section);
 
     virtual void Load(LPCSTR section);

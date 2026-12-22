@@ -228,6 +228,9 @@ void CInventoryItem::Hit(SHit* pHDS)
     if (!m_flags.test(FUsingCondition))
         return;
 
+    if (Device.dwTimeGlobal < m_nlc_hit_safe_until && (pHDS->hit_type == ALife::eHitTypeFireWound || pHDS->hit_type == ALife::eHitTypeExplosion))
+        return; // NLC: shot out of a burer's hold, not to pieces
+
     float hit_power = pHDS->damage();
     hit_power *= m_HitTypeK[pHDS->hit_type];
 

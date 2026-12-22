@@ -34,6 +34,7 @@ public:
     void SetXFORM(const Fmatrix& m);
     IC Fmatrix& XFORM() { return renderable.xform; }
     void UpdateParent(const Fmatrix& m, const Fvector& vel);
+    void nlc_set_color(float r, float g, float b, float a); // NLC: IParticleCustom::nlc_set_color
 
     void play_at_pos(const Fvector& pos, BOOL xform = FALSE);
     void Play(bool hudMode) override;

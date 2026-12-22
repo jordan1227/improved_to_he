@@ -59,6 +59,7 @@
 #include "embedded_editor/embedded_editor_main.h"
 #include "nlc_stealth.h"
 #include "nlc_flash_light.h"
+#include "ai/monsters/burer/burer_fx.h"
 #include "nlc_gunplay.h"
 #include "..\xr_3da\xr_ioc_cmd.h"
 
@@ -136,6 +137,7 @@ CLevel::CLevel()
 CLevel::~CLevel()
 {
     nlc_flash_light::clear(); // NLC: scripted flash lights
+    nlc_burer_fx::clear(); // NLC: short burer effects
     nlc_gunplay::clear(); // NLC: HUD clips and springs
     xr_delete(g_player_hud);
     //	g_pGameLevel		= NULL;
@@ -428,6 +430,7 @@ void CLevel::OnFrame()
     m_ph_commander_scripts->update();
     nlc_stealth::on_frame(); // NLC: bolt contacts queued by the physics thread, handled here on the main thread (Lua, AI memory)
     nlc_flash_light::on_frame(); // NLC: scripted flash light envelopes
+    nlc_burer_fx::on_frame(); // NLC: short burer effects
 
     //просчитать полет пуль
     Device.Statistic->BulletManager.Begin();

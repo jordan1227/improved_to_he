@@ -652,9 +652,10 @@ void CActor::HitSignal(float perc, Fvector& vLocalDir, CObject* who, s16 element
 {
     if (g_Alive())
     {
-        // stop-motion
-        if (character_physics_support()->movement()->Environment() == CPHMovementControl::peOnGround ||
-            character_physics_support()->movement()->Environment() == CPHMovementControl::peAtWall)
+        // stop-motion. NLC: not while something throws him, the hit that threw him would stop him
+        if (!character_physics_support()->movement()->nlc_launched() &&
+            (character_physics_support()->movement()->Environment() == CPHMovementControl::peOnGround ||
+             character_physics_support()->movement()->Environment() == CPHMovementControl::peAtWall))
         {
             Fvector zeroV;
             zeroV.set(0, 0, 0);

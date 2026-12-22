@@ -230,7 +230,7 @@ float anti_aim_ability::calculate_angle() const
 {
     float const opposite_angle_return_value = M_PI;
 
-    if (!m_object->EnemyMan.see_enemy_now(Actor()))
+    if (!m_object->nlc_anti_aim_sees_actor()) // NLC burer pass 6 (was EnemyMan.see_enemy_now(Actor()))
     {
         return opposite_angle_return_value;
     }

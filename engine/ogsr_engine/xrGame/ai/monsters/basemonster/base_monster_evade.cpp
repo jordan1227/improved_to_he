@@ -16,6 +16,7 @@
 #include "../controlled_entity.h"
 #include "../control_movement_base.h"
 #include "../control_path_builder.h"
+#include "../control_path_builder_base.h"
 #include "../monster_home.h"
 #include "../monster_velocity_space.h"
 #include "../../../actor.h"
@@ -37,6 +38,91 @@
 #include "../state_defs.h"
 
 bool CBaseMonster::s_nlc_evade_debug = false;
+bool CBaseMonster::s_nlc_restr_debug = false;
+LPCSTR CBaseMonster::s_nlc_restr_why = nullptr;
+u16 CBaseMonster::s_nlc_restr_zone = u16(-1);
+
+// The anomaly detector changes the restrictions whenever an anomaly comes within its range or is forgotten, a lunge changes them
+// twice. The state manager was started over each time: grabs, leaps, runs to cover and rings round the enemy ended in the middle
+// (docs/BURER_REDESIGN.md 8.33). In a fight only the path is built anew. Not for changes by scripts and smart terrains (no
+// s_nlc_restr_why), not outside of the attack: panic, rest and the thralls of a controller start over as before
+bool CBaseMonster::nlc_restr_fighting()
+{
+    if (!StateMan || getDestroy() || !g_Alive() || !EnemyMan.get_enemy() || GetScriptControl())
+        return false;
+    const u32 state = StateMan->nlc_top_state();
+    return state == eStateAttack || state == eStateVampire_Execute;
+}
+
+bool CBaseMonster::nlc_restr_goes_on() { return m_nlc_evade_p.enabled && m_nlc_evade_p.restr_keep && s_nlc_restr_why && nlc_restr_fighting(); }
+
+void CBaseMonster::nlc_restr_watch()
+{
+    m_nlc_restr_left = 3000;
+    m_nlc_restr_last = Device.dwTimeGlobal;
+    m_nlc_restr_stuck = 0;
+}
+
+void CBaseMonster::nlc_restr_restart()
+{
+    m_nlc_restr_left = 0;
+    if (!StateMan)
+        return;
+    if (s_nlc_restr_debug && !getDestroy() && g_Alive() && EnemyMan.get_enemy())
+        nlc_restr_log("its behaviour starts over in a fight");
+    StateMan->reinit();
+}
+
+void CBaseMonster::nlc_restr_check()
+{
+    if (!m_nlc_restr_left)
+        return;
+    const u32 now = Device.dwTimeGlobal;
+    const u32 passed = now - m_nlc_restr_last;
+    m_nlc_restr_last = now;
+    if (!nlc_restr_fighting())
+    {
+        m_nlc_restr_left = 0;
+        return;
+    }
+    // a jump, a lunge or a grab leads it: its own target is a stale one meanwhile
+    if (control().is_captured(ControlCom::eControlPath))
+    {
+        m_nlc_restr_stuck = 0;
+        return;
+    }
+    const u32 node = path().get_target_found_node();
+    bool closed = !movement().restrictions().accessible(path().get_target_found()) || (ai().level_graph().valid_vertex_id(node) && !movement().restrictions().accessible(node));
+    if (closed && !path().enabled())
+    {
+        m_nlc_restr_stuck = 0; // it stands on purpose; the watch waits: walking on to the closed point it would not move
+        return;
+    }
+    m_nlc_restr_left = passed < m_nlc_restr_left ? m_nlc_restr_left - passed : 0;
+    if (!closed)
+    {
+        m_nlc_restr_stuck = 0;
+        return;
+    }
+    if (!m_nlc_restr_stuck)
+        m_nlc_restr_stuck = _max(now, u32(1));
+    m_nlc_restr_left = _max(m_nlc_restr_left, u32(1)); // the watch does not end while the point is closed
+    if (now - m_nlc_restr_stuck < 400)
+        return;
+    s_nlc_restr_why = "stands at a closed point"; // for the log
+    path().prepare_builder();
+    nlc_restr_restart();
+    s_nlc_restr_why = nullptr;
+}
+
+void CBaseMonster::nlc_restr_log(LPCSTR what) const
+{
+    if (!s_nlc_restr_debug)
+        return;
+    const CObject* zone = s_nlc_restr_zone != u16(-1) ? Level().Objects.net_Find(s_nlc_restr_zone) : nullptr;
+    Msg("~ [restr] t=%u [%s] %s: %s [%s]", Device.dwTimeGlobal, cName().c_str(), what, s_nlc_restr_why ? s_nlc_restr_why : "changed by a script or the logic",
+        zone ? zone->cName().c_str() : "-");
+}
 float CBaseMonster::s_nlc_wound_floor = 0.f;
 
 #define EVADE_LOG(...) \
@@ -131,6 +217,8 @@ void CBaseMonster::nlc_evade_load(LPCSTR section)
     p.zz_pause_ms = evade_v2(section, "zz_pause_ms", Fvector2().set(300.f, 500.f));
     p.zz_aim_switch = evade_b(section, "zz_aim_switch", false);
     p.anomaly_combat = evade_b(section, "anomaly_detect_combat", false);
+    p.restr_keep = evade_b(section, "nlc_restr_keep", false);
+    p.closed_nearest = evade_b(section, "nlc_closed_nearest", false);
     p.impact_damage = std::max(evade_f(section, "impact_slow_damage", 0.f), 0.f);
     p.impact_window = u32(std::clamp(evade_f(section, "impact_slow_window_ms", 500.f), 50.f, 3000.f));
     p.impact_k = std::clamp(evade_f(section, "impact_slow_k", 0.3f), 0.f, 0.9f);
@@ -169,6 +257,7 @@ void CBaseMonster::nlc_evade_load(LPCSTR section)
     p.statue_ms = u32(std::clamp(evade_f(section, "statue_ms", 1500.f), 500.f, 10000.f));
 
     s_nlc_evade_debug = !!READ_IF_EXISTS(pSettings, r_bool, EVADE_SECTION, "evade_debug_log", false);
+    s_nlc_restr_debug = !!READ_IF_EXISTS(pSettings, r_bool, EVADE_SECTION, "restr_debug_log", false);
     s_nlc_wound_floor = std::clamp(READ_IF_EXISTS(pSettings, r_float, EVADE_SECTION, "monster_wound_floor", 0.f), 0.f, 1.f);
 }
 

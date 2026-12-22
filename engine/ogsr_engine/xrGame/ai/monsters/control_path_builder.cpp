@@ -57,10 +57,15 @@ void CControlPathBuilder::update_schedule()
 
     // the one and only reason is because of the restriction-change, so wait until
     // position and node will be in valid state
-    if (m_data.path_type != MovementManager::ePathTypePatrolPath)
+    // NLC: nor for a walk along the game graph: the level target is a stale one there
+    if (m_data.path_type != MovementManager::ePathTypePatrolPath && m_data.path_type != MovementManager::ePathTypeGamePath)
     {
         if (!accessible(m_data.target_position) || ((m_data.target_node != u32(-1)) && (!accessible(m_data.target_node))))
         {
+            // NLC: a stop has no use for the target. Left waiting, the body kept its old path: a turn on the spot (the chimera
+            // before a leap) was undone every frame, because a moving body takes its heading from the path
+            if (!m_data.enable)
+                enable_movement(false);
             return;
         }
     }

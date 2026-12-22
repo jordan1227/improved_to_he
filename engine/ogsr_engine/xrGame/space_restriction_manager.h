@@ -72,6 +72,8 @@ public:
     bool accessible(ALife::_OBJECT_ID id, const Fsphere& sphere);
     bool accessible(ALife::_OBJECT_ID id, u32 level_vertex_id, float radius);
     u32 accessible_nearest(ALife::_OBJECT_ID id, const Fvector& position, Fvector& result);
+    // NLC: accessible(), as if the in-restrictors listed in skip were not there
+    bool nlc_accessible_without(ALife::_OBJECT_ID id, const Fsphere& sphere, shared_str skip);
 
     /*IC*/ bool restriction_presented(shared_str restrictions, shared_str restriction) const;
 

@@ -852,6 +852,7 @@ void set_pp_effector_factor2(int id, float f)
 #include "nlc_mutant_aim.h" // NLC
 #include "nlc_view_lock.h" // NLC
 #include "nlc_locomotion.h" // NLC: locomotion setters
+#include "ai/monsters/burer/burer_fx.h" // NLC: effect demo
 
 int g_community_goodwill(LPCSTR _community, int _entity_id)
 {
@@ -1371,6 +1372,7 @@ void CLevel::script_register(lua_State* L)
 
             def("ray_query", &PerformRayQuery),
             def("nlc_ray_static_normal", &nlc_ray_static_normal), // NLC: placement tool
+            def("nlc_burer_fx", [](LPCSTR what, float dist) { nlc_burer_fx::demo(what, dist); }), // NLC: burer effects in front of the camera
 
             // Real Wolf 07.07.2014
             def("vertex_id", ((u32(*)(const Fvector&)) & vertex_id)), def("vertex_id", ((u32(*)(u32, const Fvector&)) & vertex_id)), def("nearest_vertex_id", &nearest_vertex_id),

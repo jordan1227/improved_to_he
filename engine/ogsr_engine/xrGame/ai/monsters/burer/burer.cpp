@@ -69,6 +69,13 @@ void CBurer::reinit()
 
     nlc_reinit_pass2();
     nlc_reinit_pass5();
+    nlc_reinit_pass6();
+    nlc_reinit_pass7();
+    nlc_reinit_pass8();
+    nlc_reinit_pass9();
+    nlc_reinit_pass10();
+    nlc_reinit_pass13();
+    nlc_reinit_pass15();
     if (std::find(s_nlc_burers.begin(), s_nlc_burers.end(), this) == s_nlc_burers.end())
         s_nlc_burers.push_back(this);
     m_nlc_pick_retry = 0;
@@ -96,6 +103,14 @@ void CBurer::net_Destroy()
         m_nlc_bar_tele.deactivate();
     m_nlc_wr.active = false;
     nlc_catch_drop("burer destroyed");
+    nlc_streaks_update();
+    nlc_shield_fx_kill();
+    nlc_fx_kill();
+    m_nlc_repulse_due = 0;
+    nlc_snd_aoe_cancel();
+    if (m_nlc_snd.charging && m_nlc_snd.charge._feedback())
+        m_nlc_snd.charge.stop();
+    m_nlc_snd.charging = false;
     if (m_nlc_scan_playing)
     {
         can_scan = true;
@@ -282,22 +297,20 @@ void CBurer::shedule_Update(u32 dt)
     m_nlc_bar_tele.schedule_update();
 
     nlc_scan_update();
+    nlc_shield_fx_watch();
+    nlc_fx_watch();
 }
 
 void CBurer::CheckSpecParams(u32 spec_params) {}
 
 void CBurer::StaminaHit()
 {
-    if (GodMode())
-    {
-        m_nlc_gaze_seize = false;
-        nlc_log("anti-aim hit skipped: god mode");
-        return;
-    }
-
+    const bool god = GodMode(); // NLC pass 7: nothing is taken, the log shows the estimate
     CWeapon* const active_weapon = smart_cast<CWeapon*>(Actor()->inventory().ActiveItem());
     if (!active_weapon)
     {
+        if (god)
+            m_nlc_gaze_seize = false;
         return;
     }
 
@@ -313,27 +326,33 @@ void CBurer::StaminaHit()
     {
         m_nlc_gaze_seize = false;
         m_nlc_gaze_force_until = 0;
-        Actor()->conditions().PowerHit(m_nlc_gaze_seize_stamina, false);
+        nlc_drain(m_nlc_gaze_seize_stamina, "gaze seize", false);
         luabind::functor<void> func_seize;
-        if (ai().script_engine().functor("bind_monster.burer_on_gaze_seize", func_seize))
+        if (!god && ai().script_engine().functor("bind_monster.burer_on_gaze_seize", func_seize))
             func_seize(ID());
     }
 
     float const weight = active_weapon->Weight();
     float const stamina_hit = weight * m_weight_to_stamina_hit;
 
-    const float power_before = Actor()->conditions().GetPower();
-    Actor()->conditions().PowerHit(stamina_hit, false);
+    const float power_before = god ? nlc_sim_stamina() : Actor()->conditions().GetPower();
+    nlc_drain(stamina_hit, "anti-aim", false);
+    if (god)
+    {
+        nlc_log("god mode: anti-aim would %s %s (stamina %.2f, dropped below %.2f)", power_before < nlc_drop_limit(stamina_hit) ? "tear out" : "leave",
+            active_weapon->cNameSect().c_str(), power_before, nlc_drop_limit(stamina_hit));
+        return;
+    }
     const bool dropped = nlc_drop_actor_weapon(stamina_hit, power_before, "anti_aim");
     nlc_log("anti-aim stamina hit weapon=%s weight=%.1f power=%.2f hit=%.2f drop=%d", active_weapon->cNameSect().c_str(), weight, power_before, stamina_hit, dropped ? 1 : 0);
 }
 
-// NLC: the weapon leaves the actor hands when stamina is below stamina_hit x weapon_drop_stamina_k (heavier guns go
+// NLC: the weapon leaves the actor hands when stamina is below stamina_hit x weapon_drop_stamina_k (nlc_drop_limit; heavier guns go
 // easier); one disarm grace period shared by every burer (docs/BURER_REDESIGN.md 5.2). Used by the stamina attack and the tug.
 bool CBurer::nlc_drop_actor_weapon(float stamina_hit, float power_before, LPCSTR why)
 {
     CActor* actor = Actor();
-    if (!actor || !actor->inventory().ActiveItem() || power_before >= stamina_hit * m_weapon_drop_stamina_k)
+    if (!actor || !actor->inventory().ActiveItem() || power_before >= nlc_drop_limit(stamina_hit))
         return false;
     luabind::functor<bool> func_disarm_allowed;
     if (ai().script_engine().functor("bind_monster.burer_disarm_allowed", func_disarm_allowed) && !func_disarm_allowed())
@@ -347,7 +366,9 @@ bool CBurer::nlc_drop_actor_weapon(float stamina_hit, float power_before, LPCSTR
     Fvector dir = actor->Direction();
     if (dir.y < 0.f)
         dir.y = -dir.y;
-    item->SetActivationSpeedOverride(normalize(dir) * m_weapon_drop_velocity);
+    // NLC pass 15: to the burer, whatever he looks at
+    item->SetActivationSpeedOverride(m_nlc_drop_tug > 0.f ? nlc_drop_velocity(actor) : normalize(dir) * m_weapon_drop_velocity);
+    nlc_torn_gun(item);
     if (!actor->inventory().Action((u16)kDROP, CMD_STOP))
         actor->g_PerformDrop();
     luabind::functor<void> func_on_disarm;
@@ -372,6 +393,9 @@ void CBurer::UpdateGraviObject()
     if (m_gravi_object.from_pos.distance_to(m_gravi_object.cur_pos) > m_gravi_object.from_pos.distance_to(m_gravi_object.target_pos))
     {
         m_gravi_object.deactivate();
+        nlc_near_miss_end(false);
+        if (m_nlc_gravi_commit)
+            nlc_gravi_missed(m_nlc_gravi_grazed ? "grazed" : "dodged"); // NLC pass 6: it flew past the locked point and its overshoot
         return;
     }
 
@@ -388,6 +412,49 @@ void CBurer::UpdateGraviObject()
 
     new_pos.mad(m_gravi_object.cur_pos, dir, dist);
 
+    // NLC pass 6: the wave dies on the first opaque wall (it used to fly on through it, harmless but visible); the tube
+    // test below runs on the step clipped to the wall, so a target right in front of it is still hit
+    float nlc_wall = -1.f;
+    Fvector nlc_step_dir{};
+    if (m_nlc_gravi_wall_stop)
+    {
+        nlc_step_dir.sub(new_pos, m_gravi_object.cur_pos);
+        const float step_len = nlc_step_dir.magnitude();
+        if (step_len > EPS_L)
+        {
+            nlc_step_dir.div(step_len);
+            nlc_wall = nlc_opaque_wall(m_gravi_object.cur_pos, nlc_step_dir, step_len);
+            if (nlc_wall >= 0.f)
+                new_pos.mad(m_gravi_object.cur_pos, nlc_step_dir, _max(nlc_wall - 0.1f, 0.f));
+        }
+    }
+    auto nlc_wall_burst = [&]() {
+        nlc_near_miss_end(true);
+        {
+            Fvector step_dir = nlc_step_dir;
+            const float wall = nlc_wall;
+            Fvector burst;
+            burst.mad(m_gravi_object.cur_pos, step_dir, _max(wall - 0.2f, 0.f));
+            if (m_nlc_fx.on)
+            {
+                nlc_fx_burst(burst, step_dir);
+                m_gravi_object.deactivate();
+                nlc_gravi_missed(m_nlc_gravi_grazed ? "grazed, then a wall" : "blocked by a wall");
+                return;
+            }
+            CParticlesObject* wall_ps = CParticlesObject::Create(particle_gravi_wave, TRUE);
+            Fmatrix wall_xform;
+            wall_xform.identity();
+            wall_xform.k.set(step_dir);
+            Fvector::generate_orthonormal_basis_normalized(wall_xform.k, wall_xform.j, wall_xform.i);
+            wall_xform.translate_over(burst);
+            wall_ps->UpdateParent(wall_xform, {});
+            wall_ps->Play(false);
+            m_gravi_object.deactivate();
+            nlc_gravi_missed(m_nlc_gravi_grazed ? "grazed, then a wall" : "blocked by a wall");
+        }
+    };
+
     // Trace to enemy
     Fvector enemy_center;
     m_gravi_object.enemy->Center(enemy_center);
@@ -396,16 +463,59 @@ void CBurer::UpdateGraviObject()
 
     float trace_dist = float(m_gravi.step);
 
+    bool nlc_tube_hit = false;
+    Fvector nlc_met = new_pos; // where the wave met the target, for the effect
+    if (m_nlc_gravi_commit && !m_nlc_gravi_grazed)
+    {
+        // NLC pass 6: the target within nlc_gravi_hit_radius of this step's segment, with a clear line to that part
+        Fvector parts[3];
+        m_gravi_object.enemy->Center(parts[0]);
+        parts[1] = get_head_position(const_cast<CEntityAlive*>(m_gravi_object.enemy));
+        parts[2] = m_gravi_object.enemy->Position();
+        parts[2].y += 0.3f;
+        for (const Fvector& part : parts)
+        {
+            Fvector seg = Fvector().sub(new_pos, m_gravi_object.cur_pos);
+            const float len2 = seg.square_magnitude();
+            float t = len2 > EPS_S ? Fvector().sub(part, m_gravi_object.cur_pos).dotproduct(seg) / len2 : 0.f;
+            clamp(t, 0.f, 1.f);
+            Fvector closest;
+            closest.mad(m_gravi_object.cur_pos, seg, t);
+            if (closest.distance_to(part) < m_nlc_gravi_hit_radius && nlc_ray_vis(closest, part, m_gravi_object.enemy, nullptr) >= m_nlc_expose_vis_min)
+            {
+                nlc_tube_hit = true;
+                nlc_met = closest;
+                break;
+            }
+        }
+        // NLC pass 7: it flies on at the committed spot, but someone who is behind cover from the cast point is only grazed
+        if (nlc_tube_hit && m_nlc_gravi_graze && !nlc_gravi_target_exposed())
+        {
+            nlc_tube_hit = false;
+            nlc_gravi_graze_hit();
+        }
+    }
+
+    if (!nlc_tube_hit && m_nlc_gravi_commit)
+        nlc_near_miss_step(m_gravi_object.cur_pos, new_pos);
+
+    if (!nlc_tube_hit && nlc_wall >= 0.f)
+    {
+        nlc_wall_burst();
+        return;
+    }
+
     collide::rq_result l_rq;
-    if (Level().ObjectSpace.RayPick(new_pos, dir, trace_dist, collide::rqtBoth, l_rq, NULL))
+    if (nlc_tube_hit || (!m_nlc_gravi_commit && Level().ObjectSpace.RayPick(new_pos, dir, trace_dist, collide::rqtBoth, l_rq, NULL)))
     {
         const CObject* enemy = smart_cast<const CObject*>(m_gravi_object.enemy);
-        if ((l_rq.O == enemy) && (l_rq.range < trace_dist))
+        if (nlc_tube_hit || ((l_rq.O == enemy) && (l_rq.range < trace_dist)))
         {
             // check for visibility
-            bool b_enemy_visible = false;
+            bool b_enemy_visible = nlc_tube_hit; // NLC pass 6: the tube test checked the line itself
             xr_vector<CObject*> visible_objects;
-            feel_vision_get(visible_objects);
+            if (!b_enemy_visible)
+                feel_vision_get(visible_objects);
 
             // find object
             for (u32 i = 0; i < visible_objects.size(); i++)
@@ -439,7 +549,22 @@ void CBurer::UpdateGraviObject()
                     m_nlc_gravi_push_frame = Device.dwFrame;
                     m_nlc_gravi_push_dir = away;
                 }
+                if (m_nlc_fx.on)
+                {
+                    Fvector flight = Fvector().sub(m_gravi_object.target_pos, m_gravi_object.from_pos);
+                    flight.normalize_safe();
+                    nlc_met.mad(flight, -0.4f); // in front of the target: the ring of a hit on the actor is not behind his eyes
+                    nlc_fx_burst(nlc_met, flight);
+                }
                 nlc_log("gravi hit %s power=%.2f travelled=%.1f", m_gravi_object.enemy->cName().c_str(), m_gravi.hit_power, m_gravi_object.from_pos.distance_to(new_pos));
+                // NLC pass 6: the knock costs stamina and leaves the camera sluggish (recovering)
+                m_nlc_gravi_misses = 0;
+                if (m_gravi_object.enemy == Actor())
+                {
+                    nlc_drain(m_nlc_gravi_stamina, "gravi hit", false);
+                    nlc_cam_inert("burer_gravi", m_nlc_gravi_cam_inert, m_nlc_gravi_cam_hold, m_nlc_gravi_cam_recover);
+                    nlc_actor_knock(false, 1.f);
+                }
                 m_gravi_object.deactivate();
                 return;
             }
@@ -451,16 +576,21 @@ void CBurer::UpdateGraviObject()
 
     // ---------------------------------------------------------------------
     // draw particle
-    CParticlesObject* ps = CParticlesObject::Create(particle_gravi_wave, TRUE);
+    if (m_nlc_fx.on)
+        nlc_fx_wake(m_gravi_object.cur_pos, dir); // the wave itself follows in nlc_fx_update
+    else
+    {
+        CParticlesObject* ps = CParticlesObject::Create(particle_gravi_wave, TRUE);
 
-    Fmatrix pos;
-    pos.identity();
-    pos.k.set(dir);
-    Fvector::generate_orthonormal_basis_normalized(pos.k, pos.j, pos.i);
-    pos.translate_over(m_gravi_object.cur_pos);
+        Fmatrix pos;
+        pos.identity();
+        pos.k.set(dir);
+        Fvector::generate_orthonormal_basis_normalized(pos.k, pos.j, pos.i);
+        pos.translate_over(m_gravi_object.cur_pos);
 
-    ps->UpdateParent(pos, {});
-    ps->Play(false);
+        ps->UpdateParent(pos, {});
+        ps->Play(false);
+    }
 
     // hit objects
     m_nearest.clear();
@@ -474,7 +604,7 @@ void CBurer::UpdateGraviObject()
 		  !obj ||
 		  !obj->m_pPhysicsShell ||
 		  smart_cast<CGrenade*>(obj) || // NLC: the 500 x mass shove launched thrown grenades out of sight
-		  nlc_own_held(obj) || // NLC: its own wave passes through its barricade / puppet gun
+		  nlc_swing_let_go(obj) || nlc_own_held(obj) || // NLC: its own wave passes through its barricade / puppet gun
 		  (obj->spawn_ini() && obj->spawn_ini()->section_exist( "ph_heavy" )) || 
           (pSettings->line_exist( obj->cNameSect().c_str(), "ph_heavy" ) && pSettings->r_bool( obj->cNameSect().c_str(), "ph_heavy" )) ||
 		  (pSettings->line_exist( obj->cNameSect().c_str(), "quest_item" ) && pSettings->r_bool( obj->cNameSect().c_str(), "quest_item" )) ||
@@ -508,13 +638,21 @@ void CBurer::UpdateCL()
 
     if (g_Alive())
     {
+        nlc_repulse_check(0);
         nlc_grenade_update();
         nlc_defense_update();
         nlc_puppet_update();
         nlc_barricade_update();
         nlc_pass5_update();
+        nlc_pass6_update();
+        nlc_pass7_update();
+        nlc_pass8_update();
     }
     nlc_push_update();
+    nlc_streaks_update();
+    nlc_shield_fx_update();
+    nlc_fx_update();
+    nlc_sounds_update();
     // if (m_fast_gravi->check_start_conditions())
     //	control().activate(ControlCom::eComCustom1);
 }
@@ -525,6 +663,16 @@ void CBurer::StartGraviPrepare()
     if (!enemy)
         return;
 
+    if (m_nlc_fx.on)
+    {
+        // NLC pass 8: in its own hands, for the time ExecuteGraviContinue holds the cast
+        const float hold = std::clamp(_abs(Position().distance_to(enemy->Position()) - m_gravi.min_dist) / _max(m_gravi.min_dist, 0.1f), 0.f, 1.f);
+        const u32 ms = _max(u32(hold * float(m_gravi.time_to_hold)), m_nlc_gravi_hold_min); // pass 13
+        nlc_fx_cast_begin(false, ms);
+        nlc_snd_charge(ms);
+        return;
+    }
+
     CActor* pA = const_cast<CActor*>(smart_cast<const CActor*>(enemy));
     if (!pA)
         return;
@@ -533,6 +681,13 @@ void CBurer::StartGraviPrepare()
 }
 void CBurer::StopGraviPrepare()
 {
+    m_nlc_gravi_aim_locked = false; // NLC pass 9: a charge that was cut short left it set
+    if (m_nlc_fx.on)
+    {
+        if (!m_gravi_object.active) // fired: the charge flies off as the wave
+            nlc_fx_cast_end();
+        return;
+    }
     CActor* pA = Actor();
     if (!pA)
         return;
@@ -541,6 +696,11 @@ void CBurer::StopGraviPrepare()
 
 void CBurer::StartTeleObjectParticle(CGameObject* pO)
 {
+    if (m_nlc_fx.on)
+    {
+        nlc_held_fx_start(pO);
+        return;
+    }
     CParticlesPlayer* PP = smart_cast<CParticlesPlayer*>(pO);
     if (!PP)
         return;
@@ -548,6 +708,11 @@ void CBurer::StartTeleObjectParticle(CGameObject* pO)
 }
 void CBurer::StopTeleObjectParticle(CGameObject* pO)
 {
+    if (m_nlc_fx.on)
+    {
+        nlc_held_fx_stop(pO);
+        return;
+    }
     CParticlesPlayer* PP = smart_cast<CParticlesPlayer*>(pO);
     if (!PP)
         return;
@@ -556,6 +721,8 @@ void CBurer::StopTeleObjectParticle(CGameObject* pO)
 
 void CBurer::Hit(SHit* pHDS)
 {
+    nlc_unseen_hit(pHDS); // NLC pass 7: diagnostics
+
     // NLC polish pass 2: the actor shooting it (body, shield or a deflected round) feeds the threat meter, once per frame
     if (m_nlc_threat_shot > 0.f && pHDS->hit_type == ALife::eHitTypeFireWound && pHDS->who && pHDS->who == Actor() && Device.dwFrame != m_nlc_threat_shot_frame)
     {
@@ -580,15 +747,20 @@ void CBurer::Hit(SHit* pHDS)
 
         ps->UpdateParent(pos, Fvector().set(0.f, 0.f, 0.f));
         GamePersistent().ps_needtoplay.push_back(ps);
+        nlc_shield_fx_blocked(pos.c, pHDS->dir); // NLC pass 7: the pulse through the field, the tick
     }
     else if (!m_shield_active)
     {
+        nlc_puppet_body_hit(pHDS); // NLC pass 9
         inherited::Hit(pHDS);
     }
 
     // NLC: every blocked hit strains the shield (nlc_shield_strain_hp); a strained shield leaks part of the hit
     if (m_shield_active)
     {
+        if (pHDS->hit_type == ALife::eHitTypeFireWound)
+            ++m_nlc_deflect_stat[eDeflShield];
+        nlc_puppet_shield_hit(pHDS); // NLC pass 8
         const float leak = nlc_on_shield_blocked(pHDS);
         if (leak > 0.f && m_shield_active)
         {
@@ -763,6 +935,13 @@ void CBurer::nlc_load(LPCSTR section)
     // scan feedback: the old scanner's sound and post-process (CScanningAbility::load) on the M2 psy sense
     nlc_load_pass2(section);
     nlc_load_pass5(section);
+    nlc_load_pass6(section);
+    nlc_load_pass7(section);
+    nlc_load_pass8(section);
+    nlc_load_pass9(section);
+    nlc_load_pass10(section);
+    nlc_load_pass13(section);
+    nlc_load_pass15(section);
 
     m_nlc_scan_fx = READ_IF_EXISTS(pSettings, r_bool, section, "nlc_scan_fx", false) && pSettings->line_exist(section, "scan_sound") &&
         pSettings->line_exist(section, "scan_effector_section");
@@ -871,10 +1050,22 @@ void CBurer::nlc_push(CEntityAlive* entity, const Fvector& dir, float speed, flo
     Fvector velocity;
     velocity.mul(dir, speed);
     velocity.y = up;
-    cps->movement()->EnableCharacter(); // a body at rest sleeps: a velocity set on it never moved a standing actor
-    cps->movement()->SetVelocity(velocity);
+    if (m_nlc_push_launch && entity == Actor())
+    {
+        const bool keys = (Actor()->MovingState() & mcAnyMove) != 0;
+        const int env = cps->movement()->Environment();
+        nlc_log("%s push: launch at %.1f m/s, up %.1f, move keys %s, %s", kind, speed, up, keys ? "held" : "off",
+            env == CPHMovementControl::peOnGround ? "on the ground" : (env == CPHMovementControl::peInAir ? "in the air" : "on a ladder"));
+        nlc_launch_actor(Actor(), velocity, _max(hold_ms, u32(100)));
+    }
+    else
+    {
+        cps->movement()->EnableCharacter(); // a body at rest sleeps: a velocity set on it never moved a standing actor
+        cps->movement()->SetVelocity(velocity);
+    }
     if (entity == Actor())
     {
+        m_nlc_push_again = 0;
         const u32 now = Device.dwTimeGlobal;
         m_nlc_push_frame = Device.dwFrame;
         m_nlc_push_first_logged = false;
@@ -883,6 +1074,7 @@ void CBurer::nlc_push(CEntityAlive* entity, const Fvector& dir, float speed, flo
         m_nlc_push_origin = entity->Position();
         m_nlc_push_log_at = now + 500;
         m_nlc_push_kind = kind;
+        nlc_push_guard_begin(Actor(), hold_ms);
     }
 }
 
@@ -897,6 +1089,14 @@ void CBurer::nlc_push_update()
             nlc_push(target, m_nlc_gravi_push_dir, m_nlc_gravi_push_speed, m_nlc_gravi_push_up, m_nlc_gravi_push_ms, "gravi");
     }
 
+    if (m_nlc_repulse_push.on && Device.dwFrame > m_nlc_repulse_push.frame)
+    {
+        m_nlc_repulse_push.on = false;
+        CActor* target = Actor();
+        if (target && target->g_Alive() && !target->getDestroy())
+            nlc_push(target, m_nlc_repulse_push.dir, m_nlc_repulse_push.speed, m_nlc_repulse_push.up, m_nlc_repulse.push_ms, "repulse");
+    }
+
     // the actor's velocity the frame after a push and at the end of the hold
     if (!m_nlc_push_first_logged && Device.dwFrame > m_nlc_push_frame)
     {
@@ -909,6 +1109,9 @@ void CBurer::nlc_push_update()
             cps->movement()->GetCharacterVelocity(v);
             nlc_log("%s push: next frame velocity %.1f m/s (horizontal %.1f, up %.1f; set %.1f)", m_nlc_push_kind, v.magnitude(), _sqrt(v.x * v.x + v.z * v.z), v.y,
                 m_nlc_push_vel.magnitude());
+            const float set = _sqrt(m_nlc_push_vel.x * m_nlc_push_vel.x + m_nlc_push_vel.z * m_nlc_push_vel.z);
+            if (m_nlc_push_launch && m_nlc_push_until && pushed->g_Alive() && _sqrt(v.x * v.x + v.z * v.z) < set * 0.5f && !nlc_push_wall(pushed))
+                nlc_push_retry(pushed, "lost in the first frame");
         }
     }
 
@@ -923,9 +1126,12 @@ void CBurer::nlc_push_update()
     if (!m_nlc_push_until)
         return;
     CActor* actor = Actor();
-    if (Device.dwTimeGlobal >= m_nlc_push_until || !actor || !actor->g_Alive())
+    const bool push_blocked = actor && actor->g_Alive() && Device.dwTimeGlobal < m_nlc_push_until && nlc_push_blocked(actor); // NLC pass 7
+    if (push_blocked || Device.dwTimeGlobal >= m_nlc_push_until || !actor || !actor->g_Alive())
     {
         m_nlc_push_until = 0;
+        if (actor)
+            nlc_push_guard_end(actor, push_blocked);
         CCharacterPhysicsSupport* end_cps = actor ? actor->character_physics_support() : nullptr;
         if (end_cps && end_cps->movement())
         {
@@ -960,6 +1166,14 @@ bool CBurer::nlc_repulse_ready()
     return Position().distance_to(enemy->Position()) <= m_nlc_repulse.trigger_dist;
 }
 
+void CBurer::nlc_repulse_check(u32 late_ms)
+{
+    if (!m_nlc_repulse_due || Device.dwTimeGlobal < m_nlc_repulse_due + late_ms)
+        return;
+    m_nlc_repulse_due = 0;
+    nlc_repulse_blast();
+}
+
 void CBurer::nlc_repulse_blast()
 {
     const Fvector pos = Position();
@@ -967,7 +1181,9 @@ void CBurer::nlc_repulse_blast()
     center.y += 1.f;
     const float radius = m_nlc_repulse.radius;
 
-    if (m_nlc_repulse.particle.size())
+    if (m_nlc_fx.on)
+        nlc_fx_repulse(pos, radius);
+    else if (m_nlc_repulse.particle.size())
     {
         CParticlesObject* ps = CParticlesObject::Create(m_nlc_repulse.particle.c_str(), TRUE);
         Fmatrix xform;
@@ -976,7 +1192,8 @@ void CBurer::nlc_repulse_blast()
         ps->UpdateParent(xform, {});
         ps->Play(false);
     }
-    if (m_nlc_repulse.sound._handle())
+    m_nlc_snd.aoe_pending = false; // the boom of nlc_snd_aoe is timed to this moment
+    if (m_nlc_repulse.sound._handle() && !m_nlc_snd.aoe._handle())
         m_nlc_repulse.sound.play_at_pos(this, center);
     g_pGamePersistent->GrassBendersAddExplosion(ID(), pos, Direction(), 1.33f, 3.0f, ps_ssfx_grass_interactive.w, radius);
 
@@ -1029,7 +1246,16 @@ void CBurer::nlc_repulse_blast()
 
             // velocity, not ApplyImpulse: CPHSimpleCharacter turns an impulse on a jumping / not-in-control character
             // straight down and the ground controller cancels the rest within a few steps (two test rounds: 20-30 cm)
-            if (m_nlc_repulse.push_speed > 0.f)
+            if (m_nlc_repulse.push_speed > 0.f && m_nlc_push_launch && entity == Actor())
+            {
+                // the hit arrives after this and stops him, the push comes after the hit
+                m_nlc_repulse_push.on = true;
+                m_nlc_repulse_push.frame = Device.dwFrame;
+                m_nlc_repulse_push.dir = dir;
+                m_nlc_repulse_push.speed = m_nlc_repulse.push_speed * k;
+                m_nlc_repulse_push.up = m_nlc_repulse.push_up * k;
+            }
+            else if (m_nlc_repulse.push_speed > 0.f)
                 nlc_push(entity, dir, m_nlc_repulse.push_speed * k, m_nlc_repulse.push_up * k, m_nlc_repulse.push_ms, "repulse");
             nlc_log("repulse hit %s dist=%.1f k=%.2f power=%.3f push=%.1f up=%.1f", entity->cName().c_str(), dist, k, m_nlc_repulse.hit * k,
                 m_nlc_repulse.push_speed * k, m_nlc_repulse.push_up * k);
@@ -1038,9 +1264,9 @@ void CBurer::nlc_repulse_blast()
             if (entity == Actor())
             {
                 actor_hit = true;
-                luabind::functor<void> func_repulse_actor;
-                if (m_nlc_repulse.cam_inert > 0.f && ai().script_engine().functor("bind_monster.burer_repulse_actor", func_repulse_actor))
-                    func_repulse_actor(m_nlc_repulse.cam_inert, k);
+                // NLC pass 6: held, then eased back (bind_monster.burer_cam_inert -> params.set_inert_floor)
+                nlc_cam_inert("burer_repulse", m_nlc_repulse.cam_inert * k, u32(m_nlc_repulse_cam_hold), u32(m_nlc_repulse_cam_recover));
+                nlc_actor_knock(true, k);
             }
             continue;
         }
@@ -1335,6 +1561,19 @@ void CBurer::nlc_rocket_throw(u32 index, const Fvector& target, LPCSTR reason)
     m_nlc_gren_tele.fire_t(rocket, target, flight);
     sound().play(eMonsterSoundTeleAttack);
     nlc_log("round throw %u reason=%s dist=%.1f flight=%.2f", rocket->ID(), reason, dist, flight);
+}
+
+void CBurer::nlc_round_lost(CExplosiveRocket* rocket)
+{
+    for (CBurer* burer : s_nlc_burers)
+    {
+        if (!burer->m_nlc_gren_tele.find_object(rocket))
+            continue;
+        burer->nlc_log("round %u set off while it had it", rocket->ID());
+        burer->StopTeleObjectParticle(rocket);
+        burer->nlc_grenade_forget(rocket);
+        burer->m_nlc_gren_tele.remove_links(rocket);
+    }
 }
 
 void CBurer::nlc_grenade_forget(CObject* O)

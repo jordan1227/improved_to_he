@@ -44,7 +44,8 @@ public:
 
     virtual void OnEvent(NET_Packet& P, u16 type);
 
-    virtual void Hit(SHit* pHDS) { inherited::Hit(pHDS); };
+    virtual void Hit(SHit* pHDS);
+    void nlc_bullet_detonate(u16 shooter); // NLC: a bullet passed within nlc_bullet_detonate_radius (Level_Bullet_Manager)
 
 public:
     virtual BOOL UsedAI_Locations() { return inherited::UsedAI_Locations(); }
@@ -68,6 +69,17 @@ public:
 
 public:
     virtual bool Useful() const;
+
+private:
+    // NLC (docs/BURER_REDESIGN.md 8.28): a launched round in the air or held by a burer goes off like a grenade (CGrenade)
+    bool m_nlc_detonate_by_bullet{true};
+    float m_nlc_detonation_explosion_hit{5.f};
+    float m_nlc_bullet_radius{0.12f}, m_nlc_bullet_radius_held{0.25f};
+    bool m_nlc_fuse_registered{};
+    bool nlc_can_detonate() const;
+    bool nlc_own_bullet(u16 shooter) const { return m_pOwner && m_pOwner->ID() == shooter; }
+    void nlc_fuse_register(bool on);
+    void nlc_detonate(CObject* who, LPCSTR by);
 
 protected:
     float m_safe_dist_to_explode;

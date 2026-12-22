@@ -125,6 +125,12 @@ public:
     // NLC (CHIMERA_SNORK_REDESIGN.md 19.2): physics steps after the next jump in which a ground contact does not give the
     // control back (a launch from a run lost its whole velocity to the ground control on the following step)
     virtual void nlc_set_jump_grace(u32 steps) {}
+    // NLC (BURER_REDESIGN.md 8.28): thrown by something. Like a jump, with the whole velocity given: for that many physics steps the
+    // ground does not give the control back, so no walk speed limit, no walking force and no friction eat the throw
+    virtual void nlc_launch(const Fvector& vel, u32 steps) {}
+    virtual void nlc_launch_stop() {}
+    virtual u32 nlc_launch_steps() const { return 0; }
+    virtual void nlc_launch_restore(u32 steps) {} // after steps run on the side (ActivateBoxDynamic)
     virtual bool JumpState() = 0;
     virtual EEnvironment CheckInvironment() = 0;
     virtual bool ContactWas() = 0;

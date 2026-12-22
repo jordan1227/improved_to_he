@@ -27,6 +27,10 @@ public:
     // effects, an effect to the child effects it starts
     virtual void SetWorldCollision(bool on) {}
 
+    // NLC: multiplies every particle's colour and alpha while it plays (default 1, 1, 1, 1; render only). A group passes it to
+    // its effects and their children. Effects with their own shader may read it as parameters (particles\nlc_shield)
+    virtual void nlc_set_color(float r, float g, float b, float a) {}
+
     virtual float GetTimeLimit() = 0;
     virtual BOOL IsLooped() { return GetTimeLimit() < 0.f; }
 

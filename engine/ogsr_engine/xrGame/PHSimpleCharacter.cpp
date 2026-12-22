@@ -355,6 +355,7 @@ void CPHSimpleCharacter::SwitchInInitContact()
 void CPHSimpleCharacter::Destroy()
 {
     m_nlc_jump_grace = 0; // NLC 19.2 (review): no grace left over for a re-created character
+    m_nlc_launch = 0;
     if (!b_exist)
         return;
     b_exist = false;
@@ -437,7 +438,7 @@ void CPHSimpleCharacter::Destroy()
 const static u64 impulse_time_constant = 30;
 void CPHSimpleCharacter::ApplyImpulse(const Fvector& dir, dReal P)
 {
-    if (!b_exist || b_external_impulse)
+    if (!b_exist || b_external_impulse || m_nlc_launch) // NLC: a throw goes on (an impulse in the air turns down and ends with a stop)
         return;
     // if(!dBodyIsEnabled(m_body)) dBodyEnable(m_body);
     m_ext_imulse.set(dir);
@@ -540,6 +541,8 @@ void CPHSimpleCharacter::PhTune(dReal step)
     // NLC 19.2: the grace counts the steps after the jump was applied (b_jump pending = not yet)
     if (m_nlc_jump_grace && !b_jump)
         --m_nlc_jump_grace;
+    if (m_nlc_launch)
+        --m_nlc_launch;
     m_last_move.set(cast_fv(dBodyGetPosition(m_body)));
     m_elevator_state.PhTune(step);
     b_air_contact_state = !is_contact;
@@ -597,7 +600,7 @@ void CPHSimpleCharacter::PhTune(dReal step)
     b_depart = was_contact && (!is_contact);
     b_stop_control = was_control && (!is_control);
     b_meet = (!was_contact) && (is_contact);
-    if (b_lose_control && (is_contact || m_elevator_state.ClimbingState()))
+    if (b_lose_control && !m_nlc_launch && (is_contact || m_elevator_state.ClimbingState())) // NLC: leaving the ground is no landing
         b_meet_control = true;
     b_on_ground = b_valide_ground_contact || (b_meet && (!b_depart));
 
@@ -615,7 +618,7 @@ void CPHSimpleCharacter::PhTune(dReal step)
 
     const dReal* velocity = dBodyGetLinearVel(m_body);
     dReal linear_vel_smag = dDOT(velocity, velocity);
-    if (b_lose_control && !m_nlc_jump_grace && // NLC 19.2
+    if (b_lose_control && !m_nlc_jump_grace && !m_nlc_launch && // NLC 19.2
         (b_on_ground && m_ground_contact_normal[1] > M_SQRT1_2 / 2.f
          //&&
          //			!b_external_impulse
@@ -674,7 +677,7 @@ void CPHSimpleCharacter::PhTune(dReal step)
         dReal vProj = dDOT(sidedir, chVel);
 
         dBodyAddForce(m_body, m_control_force[0], m_control_force[1], m_control_force[2]); //+2.f*9.8f*70.f
-        if (!b_lose_control || b_clamb_jump)
+        if ((!b_lose_control || b_clamb_jump) && !m_nlc_launch) // NLC: no sideways damping of a throw
             dBodyAddForce(m_body, -sidedir[0] * vProj * (500.f + 200.f * b_clamb_jump) * m_friction_factor,
                           -m.mass * (50.f) * (!b_lose_control && !(is_contact || (b_any_contacts))), //&&!b_climb
                           -sidedir[2] * vProj * (500.f + 200.f * b_clamb_jump) * m_friction_factor);
@@ -1077,6 +1080,23 @@ void CPHSimpleCharacter::SetVelocity(Fvector vel)
 #endif
     }
     dBodySetLinearVel(m_body, vel.x, vel.y, vel.z);
+}
+
+// NLC: see PHCharacter.h
+void CPHSimpleCharacter::nlc_launch(const Fvector& vel, u32 steps)
+{
+    if (!b_exist)
+        return;
+    if (m_elevator_state.ClimbingState())
+        m_elevator_state.Depart();
+    Enable();
+    b_jump = false; // a jump asked for in the same frame would replace the velocity
+    b_external_impulse = false; // the end of an older impulse sets the velocity to 0
+    m_ext_impuls_stop_step = u64(-1);
+    m_ext_imulse.set(0, 0, 0);
+    b_lose_control = true;
+    m_nlc_launch = steps;
+    SetVelocity(vel);
 }
 
 void CPHSimpleCharacter::SetMas(dReal mass)
@@ -1528,6 +1548,8 @@ void CPHSimpleCharacter::InitContact(dContact* c, bool& do_collide, u16 material
     {
         MulSprDmp(c->surface.soft_cfm, c->surface.soft_erp, spring_rate, soft_param);
         c->surface.mu *= (1.f + b_clamb_jump * 3.f) * m_friction_factor;
+        if (m_nlc_launch)
+            c->surface.mu = 0.f; // NLC
     }
     UpdateStaticDamage(c, tri_material, bo1);
 }
@@ -1544,7 +1566,7 @@ void CPHSimpleCharacter::FootProcess(dContact* c, bool& do_collide, bool bo)
         g = g2;
         sign = -1.f;
     }
-    if (m_elevator_state.ClimbingState() || !is_control || !b_clamb_jump || b_was_side_contact || b_side_contact || b_jumping || b_jump)
+    if (m_elevator_state.ClimbingState() || !is_control || !b_clamb_jump || b_was_side_contact || b_side_contact || b_jumping || b_jump || m_nlc_launch)
     {
         if (g == m_wheel && sign * normal[1] < 0.f)
             do_collide = false;

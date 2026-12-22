@@ -26,6 +26,7 @@
 #include "../xr_3da/LightAnimLibrary.h"
 #include "game_object_space.h"
 #include "script_game_object.h"
+#include "ai/monsters/burer/burer.h"
 
 #include "GamePersistent.h"
 #include "../xr_3da/x_ray.h"
@@ -88,7 +89,12 @@ CWeapon::~CWeapon()
     flashlight_omni.destroy();
 }
 
-void CWeapon::Hit(SHit* pHDS) { inherited::Hit(pHDS); }
+void CWeapon::Hit(SHit* pHDS)
+{
+    if (m_nlc_tele_held)
+        CBurer::nlc_puppet_gun_hit(this, pHDS); // NLC: a gun a burer holds in the air can be shot out of its hold
+    inherited::Hit(pHDS);
+}
 
 void CWeapon::UpdateXForm()
 {

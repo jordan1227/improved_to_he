@@ -296,6 +296,7 @@ void CBaseMonster::reinit()
 
     nlc_siege_reset(); // NLC
     nlc_evade_reset(); // NLC
+    m_nlc_restr_left = m_nlc_restr_stuck = 0;
     nlc_pos_reinit(); // NLC
     m_nlc_snake = SNlcSnake(); // NLC shared weave
     m_nlc_blend_fix_resolved = false; // NLC 13.1: resolve the clips again on the current visual

@@ -252,6 +252,12 @@ void CParticlesObject::UpdateParent(const Fmatrix& m, const Fvector& vel)
     UpdateSpatial();
 }
 
+void CParticlesObject::nlc_set_color(float r, float g, float b, float a)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_set_color(r, g, b, a);
+}
+
 Fvector& CParticlesObject::Position() { return renderable.visual->getVisData().sphere.P; }
 
 float CParticlesObject::shedule_Scale() { return Device.vCameraPosition.distance_to(Position()) / 200.f; }

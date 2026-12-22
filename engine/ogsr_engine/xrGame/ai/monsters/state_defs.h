@@ -179,6 +179,7 @@ enum EMonsterState
     eStateBurerAttack_Stare = eStateCustom | eStateAttack | 23, // NLC burer pass 5: the gaze's stare window
     eStateBurerAttack_NpcDisarm = eStateCustom | eStateAttack | 24, // NLC burer pass 5
     eStateBurerAttack_Pull = eStateCustom | eStateAttack | 25, // NLC burer pass 5
+    eStateBurerAttack_Strike = eStateCustom | eStateAttack | 28, // NLC burer pass 6: the exposure strike
 
     eStatePredator_MoveToCover = eStateCustom | eStateAttack | 13,
     eStatePredator_LookOpenPlace = eStateCustom | eStateAttack | 14,

@@ -54,6 +54,7 @@ void ChimeraAttackState<Object>::initialize()
     m_run_side = run_side_undefined;
     m_state = state_undefined;
     m_state_end_tick = 0;
+    m_nlc_step_until = 0;
     m_num_attack_jumps = 0;
     m_num_prepare_jumps = 0;
     m_max_attack_jumps = object->nlc_roll_jumps(true); // NLC
@@ -118,21 +119,107 @@ bool ChimeraAttackState<Object>::check_control_start_conditions(ControlCom::ECon
 
 bool is_valid_point_to_move(Fvector const& point, u32* out_vertex);
 
+// NLC: the zone kept around an anomaly is wider than the anomaly, so an enemy beside one was never leapt at: only prepare leaps
+// all round him. An attack leap tests the anomalies themselves; a restrictor of a script still counts
 template <class Object>
-bool ChimeraAttackState<Object>::check_if_jump_possible(Fvector const& target)
+bool ChimeraAttackState<Object>::nlc_leap_past_restriction(Fvector const& target)
 {
+    if (object->m_nlc_leap_edge <= 0.f || !ai().level_graph().valid_vertex_position(target) || object->movement().restrictions().accessible(target))
+        return false;
+    return object->anomaly_detector().nlc_segment_clear(object->Position(), target, true) && object->anomaly_detector().nlc_closed_by_anomalies_only(target);
+}
+
+// a zone reaches for the whole body, and an anomaly nearer than 1 m stays "lifted" (CAnomalyDetector::update_schedule)
+template <class Object>
+bool ChimeraAttackState<Object>::nlc_landing_clear(Fvector const& point) const
+{
+    return object->anomaly_detector().nlc_segment_clear(point, point, true, 1.2f);
+}
+
+template <class Object>
+bool ChimeraAttackState<Object>::nlc_edge_point(Fvector& out)
+{
+    float const max_off = object->m_nlc_leap_edge;
+    if (max_off <= 0.f)
+        return false;
+    Fvector const self_pos = object->Position();
+    Fvector const enemy_pos = object->EnemyMan.get_enemy()->Position();
+    float const dist = self_pos.distance_to_xz(enemy_pos);
+    if (dist < 2.5f)
+        return false;
+    if (object->anomaly_detector().nlc_segment_clear(self_pos, enemy_pos, true) && nlc_landing_clear(enemy_pos)) // refused for another reason
+        return false;
+    const CLevelGraph& graph = ai().level_graph();
+    for (float off = 0.5f; off <= max_off && dist - off >= 2.f; off += 0.5f)
+    {
+        Fvector point;
+        point.lerp(enemy_pos, self_pos, off / dist);
+        if (!graph.valid_vertex_position(point))
+            continue;
+        u32 const vertex = graph.vertex_id(point);
+        if (!graph.valid_vertex_id(vertex))
+            continue;
+        point.y = graph.vertex_plane_y(vertex, point.x, point.z);
+        if (!nlc_landing_clear(point) || !object->anomaly_detector().nlc_segment_clear(self_pos, point, true))
+            continue;
+        if (check_if_jump_possible(point, true))
+        {
+            out = point;
+            return true;
+        }
+    }
+    return false;
+}
+
+template <class Object>
+void ChimeraAttackState<Object>::nlc_leap_refused(LPCSTR when)
+{
+    if (!object->nlc_pos_log() || Device.dwTimeGlobal < object->m_nlc_leap_log_next)
+        return;
+    object->m_nlc_leap_log_next = Device.dwTimeGlobal + 1000;
+    CEntityAlive const* const enemy = object->EnemyMan.get_enemy();
+    Msg("~ [posjump] [%s]: attack leap refused (%s): %s; enemy %.1f m away, %.1f m up, %s", object->cName().c_str(), when, m_nlc_refuse ? m_nlc_refuse : "?",
+        object->Position().distance_to_xz(enemy->Position()), enemy->Position().y - object->Position().y,
+        !object->anomaly_detector().nlc_segment_clear(object->Position(), enemy->Position(), true) ?
+            "an anomaly in the way" :
+            (object->movement().restrictions().accessible(enemy->Position()) ? "no anomaly near him" : "he stands at a closed point"));
+}
+
+template <class Object>
+bool ChimeraAttackState<Object>::check_if_jump_possible(Fvector const& target, bool attack)
+{
+    CControlJump* const jc = object->com_man().get_jump_control();
+    // no leap lands in an anomaly it knows, also while its restriction is lifted (the leap after one that ended at its edge)
+    if (object->m_nlc_leap_edge > 0.f && !nlc_landing_clear(target))
+    {
+        m_nlc_refuse = "lands in an anomaly";
+        return false;
+    }
+    // beside an anomaly its restriction is lifted: no leap right through it
+    if (nlc_in_ring() && !object->anomaly_detector().nlc_segment_clear(object->Position(), target, true))
+    {
+        m_nlc_refuse = "through the anomaly it stands beside";
+        return false;
+    }
+    jc->nlc_refuse_reset();
+    jc->nlc_permit_closed(attack && nlc_leap_past_restriction(target));
     m_allow_jump = true;
     bool const possible = object->com_man().check_if_jump_possible(target, true);
     m_allow_jump = false;
+    jc->nlc_permit_closed(false);
+    m_nlc_refuse = jc->nlc_refuse_reason() ? jc->nlc_refuse_reason() : "busy";
     if (!possible)
         return false;
 
+    m_nlc_refuse = "off the AI map";
     if (!ai().level_graph().valid_vertex_position(target))
         return false;
 
-    if (object->com_man().get_jump_control()->jump_intersect_geometry(target, (CObject*)object->EnemyMan.get_enemy()))
+    m_nlc_refuse = "geometry";
+    if (jc->jump_intersect_geometry(target, (CObject*)object->EnemyMan.get_enemy()))
         return false;
 
+    m_nlc_refuse = nullptr;
     return true;
 }
 
@@ -154,8 +241,17 @@ bool ChimeraAttackState<Object>::jump(Fvector const& target, bool attack_jump)
         nlc_jc->nlc_set_next_ground_speed(object->nlc_prepare_land_speed());
     object->m_nlc_jump_tag = attack_jump ? "chimera attack" : "chimera prepare (crouched)"; // 30.2: the log tells them apart
     object->m_nlc_jump_tag_at = Device.dwTimeGlobal;
+    // a leap past the restriction of an anomaly: the landing stays out of the anomalies, no steering towards an enemy who stands in one
+    bool const past = attack_jump && nlc_leap_past_restriction(target);
+    bool const he_is_clear = object->m_nlc_leap_edge <= 0.f || nlc_landing_clear(object->EnemyMan.get_enemy()->Position());
+    if (nlc_jc)
+    {
+        nlc_jc->nlc_refuse_reset();
+        nlc_jc->nlc_permit_closed(past);
+        nlc_jc->nlc_set_next_clear_runout(object->m_nlc_leap_edge > 0.f);
+    }
     bool const jumped = object->com_man().jump_if_possible(target, (CEntityAlive*)object->EnemyMan.get_enemy(),
-                                                           attack_jump, // use_direction_to_target
+                                                           attack_jump && he_is_clear, // use_direction_to_target
                                                            true, // use velocity bounce
                                                            true);
 
@@ -163,7 +259,23 @@ bool ChimeraAttackState<Object>::jump(Fvector const& target, bool attack_jump)
     if (!jumped)
         object->m_nlc_jump_tag = nullptr;
     if (nlc_jc)
+    {
         nlc_jc->nlc_set_next_ground_speed(0.f);
+        nlc_jc->nlc_permit_closed(false);
+        nlc_jc->nlc_set_next_clear_runout(false);
+        if (!jumped && attack_jump)
+        {
+            m_nlc_refuse = nlc_jc->nlc_refuse_reason() ? nlc_jc->nlc_refuse_reason() : "busy";
+            nlc_leap_refused("at the launch");
+        }
+    }
+    if (jumped && past)
+    {
+        object->nlc_leap_commit();
+        if (object->nlc_pos_log())
+            Msg("~ [posjump] [%s]: attack leap beside an anomaly: lands %.1f m from the enemy%s", object->cName().c_str(),
+                target.distance_to_xz(object->EnemyMan.get_enemy()->Position()), he_is_clear ? "" : ", he stands in it or at its very edge");
+    }
     return jumped;
 }
 
@@ -174,8 +286,74 @@ float ChimeraAttackState<Object>::get_attack_radius() const
 }
 
 template <class Object>
+bool ChimeraAttackState<Object>::nlc_point_open(Fvector const& point) const
+{
+    if (!ai().level_graph().valid_vertex_position(point) || !object->movement().restrictions().accessible(point))
+        return false;
+    u32 const vertex = ai().level_graph().vertex_id(point);
+    return ai().level_graph().valid_vertex_id(vertex) && object->movement().restrictions().accessible(vertex);
+}
+
+template <class Object>
+bool ChimeraAttackState<Object>::nlc_in_ring() const
+{
+    Fvector const self_pos = object->Position();
+    return object->m_nlc_leap_edge > 0.f && ai().level_graph().valid_vertex_position(self_pos) &&
+        (!object->movement().restrictions().accessible(self_pos) || !object->anomaly_detector().nlc_segment_clear(self_pos, self_pos, true, 1.3f)); // the test is 0.5 m above the feet
+}
+
+template <class Object>
+bool ChimeraAttackState<Object>::nlc_run_point_ok(Fvector const& point, bool in_ring) const
+{
+    if (object->m_nlc_leap_edge <= 0.f)
+        return !!ai().level_graph().valid_vertex_position(point); // stock
+    return nlc_point_open(point) && (!in_ring || object->anomaly_detector().nlc_segment_clear(object->Position(), point, true));
+}
+
+// within 1 m of an anomaly that lies on the way to m_target: a clear point beside it, the one nearest to the target
+template <class Object>
+bool ChimeraAttackState<Object>::nlc_step_out(Fvector& out)
+{
+    Fvector const self_pos = object->Position();
+    CAnomalyDetector const& anomalies = object->anomaly_detector();
+    if (!nlc_in_ring() || !object->movement().restrictions().accessible(self_pos) || anomalies.nlc_segment_clear(self_pos, m_target, true))
+    {
+        m_nlc_step_until = 0;
+        return false;
+    }
+    // the point picked before is kept, or it would dither between two
+    if (Device.dwTimeGlobal < m_nlc_step_until && m_nlc_step.distance_to_xz(self_pos) > 0.7f && nlc_point_open(m_nlc_step))
+    {
+        out = m_nlc_step;
+        return true;
+    }
+    float best = flt_max;
+    for (float radius : {2.5f, 4.f})
+    {
+        for (int i = 0; i < 8; ++i)
+        {
+            float const angle = float(i) * PI_DIV_4;
+            Fvector const point = Fvector().set(self_pos.x + _cos(angle) * radius, self_pos.y, self_pos.z + _sin(angle) * radius);
+            float const dist = point.distance_to_xz(m_target);
+            if (dist >= best || !nlc_point_open(point) || !nlc_landing_clear(point) || !anomalies.nlc_segment_clear(self_pos, point, true))
+                continue;
+            best = dist;
+            out = point;
+        }
+        if (best < flt_max)
+        {
+            m_nlc_step = out;
+            m_nlc_step_until = Device.dwTimeGlobal + 1500;
+            return true;
+        }
+    }
+    return false;
+}
+
+template <class Object>
 bool ChimeraAttackState<Object>::select_target_for_move()
 {
+    bool const in_ring = nlc_in_ring();
     CEntityAlive const* const enemy = object->EnemyMan.get_enemy();
     Fvector const enemy_pos = enemy->Position();
     Fvector const self_pos = object->Position();
@@ -189,7 +367,7 @@ bool ChimeraAttackState<Object>::select_target_for_move()
 
     float const dist2attack_pos = magnitude(behind_point - self_pos);
 
-    if (dist2attack_pos < 5.f)
+    if (dist2attack_pos < 5.f && (object->m_nlc_leap_edge <= 0.f || nlc_run_point_ok(behind_point, in_ring))) // NLC: not a point an anomaly closes
     {
         m_target = behind_point;
         return true;
@@ -222,14 +400,14 @@ bool ChimeraAttackState<Object>::select_target_for_move()
 
             Fvector const scan_point = enemy_pos + rotate_point(enemy2self, angle);
 
-            if (ai().level_graph().valid_vertex_position(scan_point))
+            if (nlc_run_point_ok(scan_point, in_ring)) // NLC: was valid_vertex_position only
             {
                 m_target = scan_point;
                 break;
             }
         }
 
-        return index < num_scan_points;
+        return index < move_scan_points; // NLC: was num_scan_points (10 of 8): never false, the last target stayed
     }
 }
 
@@ -250,20 +428,34 @@ bool ChimeraAttackState<Object>::select_target_for_attack_jump()
     Fvector const enemy_pos = enemy->Position();
 
     Fvector const& corrected_enemy_pos = correct_jump_pos(enemy_pos);
-    if (check_if_jump_possible(corrected_enemy_pos))
+    if (check_if_jump_possible(corrected_enemy_pos, true))
     {
         m_target = corrected_enemy_pos;
         m_attack_jump = true;
         return true;
     }
 
-    if (check_if_jump_possible(enemy_pos))
+    if (check_if_jump_possible(enemy_pos, true))
     {
         m_target = enemy_pos;
         m_attack_jump = true;
         return true;
     }
 
+    LPCSTR const why = m_nlc_refuse;
+    if (Device.dwTimeGlobal >= object->m_nlc_edge_next)
+    {
+        if (Fvector edge; nlc_edge_point(edge))
+        {
+            m_target = edge;
+            m_attack_jump = true;
+            return true;
+        }
+        object->m_nlc_edge_next = Device.dwTimeGlobal + 250;
+    }
+
+    m_nlc_refuse = why;
+    nlc_leap_refused("pick");
     return false;
 }
 
@@ -495,13 +687,18 @@ void ChimeraAttackState<Object>::execute()
             object->control().release(m_capturer, ControlCom::eControlPath);
             object->control().release(m_capturer, ControlCom::eControlMovement);
 
-            bool valid_target = check_if_jump_possible(m_target);
+            bool valid_target = check_if_jump_possible(m_target, m_attack_jump);
 
             if (!valid_target && m_attack_jump)
             {
-                m_target = m_jump_target;
+                // NLC: he may have moved during the turn: the edge of his anomaly anew, then the first pick
+                Fvector edge;
+                bool const found = nlc_edge_point(edge);
+                m_target = found ? edge : m_jump_target;
                 m_target_vertex = ai().level_graph().vertex_id(m_target);
-                valid_target = check_if_jump_possible(m_target);
+                valid_target = found || check_if_jump_possible(m_target, true);
+                if (!valid_target)
+                    nlc_leap_refused("after the turn");
             }
 
             if (valid_target)
@@ -663,5 +860,30 @@ void ChimeraAttackState<Object>::execute()
     object->anim().accel_set_braking(false);
     object->path().set_rebuild_time(250);
     object->path().extrapolate_path(true);
+    // NLC: for a closed point (the enemy beside an anomaly) the path builder takes a random one within 30 m, and the chimera ran off
+    // from him; the open point nearest to it instead
+    // (only a point some restrictor closes: accessible_nearest needs one)
+    // Standing in the closed zone itself it would path straight through the anomaly (no borders from there): out of the zone first
+    Fvector wanted = m_target;
+    if (m_state == state_undefined && nlc_in_ring() && !object->movement().restrictions().accessible(self_pos) &&
+        !object->anomaly_detector().nlc_segment_clear(self_pos, m_target, true))
+        wanted = self_pos;
+    // so near that the restriction is lifted: every point counts as open and the way leads through the anomaly. A step out first
+    if (Fvector out; m_state == state_undefined && nlc_step_out(out))
+    {
+        object->path().set_target_point(out, ai().level_graph().vertex_id(out));
+        return;
+    }
+    if (object->m_nlc_leap_edge > 0.f && m_state != state_rotate && ai().level_graph().valid_vertex_position(wanted) &&
+        !object->movement().restrictions().accessible(wanted))
+    {
+        Fvector open = wanted;
+        u32 const vertex = object->movement().restrictions().accessible_nearest(wanted, open);
+        if (ai().level_graph().valid_vertex_id(vertex))
+        {
+            object->path().set_target_point(open, vertex);
+            return;
+        }
+    }
     object->path().set_target_point(m_target, m_target_vertex);
 }

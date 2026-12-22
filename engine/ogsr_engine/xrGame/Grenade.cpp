@@ -34,6 +34,7 @@ void CGrenade::Load(LPCSTR section)
     m_nlc_detonate_by_bullet = READ_IF_EXISTS(pSettings, r_bool, section, "nlc_detonate_by_bullet", true);
     m_nlc_detonation_explosion_hit = READ_IF_EXISTS(pSettings, r_float, section, "nlc_detonation_explosion_hit", 5.f);
     m_nlc_bullet_radius = READ_IF_EXISTS(pSettings, r_float, section, "nlc_bullet_detonate_radius", 0.12f);
+    m_nlc_bullet_radius_held = READ_IF_EXISTS(pSettings, r_float, section, "nlc_bullet_detonate_radius_held", _max(m_nlc_bullet_radius, 0.25f));
 }
 
 // NLC (docs/ANOMALY_DESIGN.md 20): an armed thrown grenade is listed for the bullets with a sphere bigger than its mesh
@@ -43,7 +44,7 @@ void CGrenade::nlc_fuse_register(bool on)
     {
         Fvector C;
         Center(C);
-        CBulletManager::nlc_fuse_set(ID(), C, m_nlc_bullet_radius);
+        CBulletManager::nlc_fuse_set(ID(), C, m_nlc_tele_held ? m_nlc_bullet_radius_held : m_nlc_bullet_radius);
         m_nlc_fuse_registered = true;
     }
     else if (m_nlc_fuse_registered)
@@ -63,7 +64,7 @@ void CGrenade::nlc_bullet_detonate(u16 shooter)
     CObject* who = Level().Objects.net_Find(shooter);
     if (who)
         CExplosive::SetCurrentParentID(CExplosive::nlc_blame(who));
-    Msg("~ [grenade] %s [%d]%s detonated by a bullet passing within %.2f m, from [%s]", cNameSect().c_str(), ID(), held ? " (burer-held)" : "", m_nlc_bullet_radius,
+    Msg("~ [grenade] %s [%d]%s detonated by a bullet passing within %.2f m, from [%s]", cNameSect().c_str(), ID(), held ? " (burer-held)" : "", held ? m_nlc_bullet_radius_held : m_nlc_bullet_radius,
         who ? who->cName().c_str() : "?");
     Destroy();
 }

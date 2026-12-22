@@ -8,6 +8,7 @@
 #include "../../level_location_selector.h"
 #include "../../level_path_manager.h"
 #include "../../ai_object_location.h"
+#include "anomaly_detector.h"
 
 const float pmt_find_point_dist = 30.f;
 const u32 pmt_find_random_pos_attempts = 5;
@@ -81,6 +82,8 @@ void CControlPathBuilderBase::find_target_point_set()
             Fvector new_position = m_target_found.position();
             m_target_found.set_node(m_man->path_builder().restrictions().accessible_nearest(m_target_found.position(), new_position));
             m_target_found.set_position(new_position);
+            if (nlc_closed_target(new_position, m_target_found.node()))
+                return;
             Fvector pos_random;
             Fvector dir;
             dir.random_dir();
@@ -143,6 +146,59 @@ void CControlPathBuilderBase::find_target_point_set()
     // II. Выбрана позиция, ищем ноду
 
     find_node();
+}
+
+// NLC: true = m_target_found is set. The stock code found the nearest open point and then overwrote it with a random one within 30 m
+// of the monster: it ran off from an enemy standing beside an anomaly. Only for targets closed by anomalies and nothing else (a leash
+// or a restrictor of a script keeps the stock behaviour). Once there it paces near the point instead of standing still.
+bool CControlPathBuilderBase::nlc_closed_target(const Fvector& nearest, u32 node)
+{
+    if (!m_object->nlc_closed_nearest() || !ai().level_graph().valid_vertex_id(node) || !m_object->anomaly_detector().nlc_closed_by_anomalies_only(m_target_set.position()))
+        return false;
+    const u32 now = Device.dwTimeGlobal;
+    const Fvector& self = m_object->Position();
+    const bool there = nearest.distance_to(self) < 2.f; // a run overshoots it
+    if (CBaseMonster::nlc_restr_debug() && now >= m_nlc_closed_log)
+    {
+        m_nlc_closed_log = now + 5000;
+        Msg("~ [restr] t=%u [%s] its target is closed by an anomaly: %s the open point nearest to it, %.1f m from the target", now, m_object->cName().c_str(),
+            there ? "paces near" : "goes to", nearest.distance_to(m_target_set.position()));
+    }
+    // on its way to a point beside it
+    if (now < m_nlc_pace_until && m_nlc_pace.distance_to(self) > 0.8f && m_nlc_pace.distance_to(nearest) < 9.f && m_man->path_builder().accessible(m_nlc_pace) &&
+        m_man->path_builder().accessible(m_nlc_pace_node))
+    {
+        m_target_found.set(m_nlc_pace, m_nlc_pace_node);
+        return true;
+    }
+    m_nlc_pace_until = 0;
+    if (!there)
+        return true; // the caller has set the nearest point
+    for (u32 i = 0; i < pmt_find_random_pos_attempts; ++i)
+    {
+        const float yaw = ::Random.randF(0.f, PI_MUL_2), dist = ::Random.randF(3.5f, 6.5f);
+        const Fvector p = Fvector().set(nearest.x + _cos(yaw) * dist, nearest.y, nearest.z + _sin(yaw) * dist);
+        if (!ai().level_graph().valid_vertex_position(p) || !m_man->path_builder().accessible(p))
+            continue;
+        const u32 v = ai().level_graph().vertex_id(p);
+        if (!ai().level_graph().valid_vertex_id(v) || !m_man->path_builder().accessible(v))
+            continue;
+        const Fvector at = ai().level_graph().vertex_position(v);
+        if (_abs(at.y - nearest.y) > 2.f) // another floor
+            continue;
+        // straight there, not round a wall
+        m_man->path_builder().restrictions().add_border(self, at);
+        const u32 line = ai().level_graph().check_position_in_direction(m_object->ai_location().level_vertex_id(), self, at);
+        m_man->path_builder().restrictions().remove_border();
+        if (!ai().level_graph().valid_vertex_id(line))
+            continue;
+        m_nlc_pace = at;
+        m_nlc_pace_node = v;
+        m_nlc_pace_until = now + 2500;
+        m_target_found.set(at, v);
+        return true;
+    }
+    return false; // nowhere to go here: the stock random point
 }
 
 //////////////////////////////////////////////////////////////////////////

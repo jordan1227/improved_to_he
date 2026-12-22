@@ -16,6 +16,7 @@
 #include "script_vars_storage.h"
 #include "ui/UIInventoryLayout.h" // NLC
 #include "LevelDebugScript.h"
+#include "ai/monsters/burer/burer_fx.h" // NLC
 
 constexpr int max_objects_size = 2 * 1024;
 constexpr int max_objects_size_in_save = 6 * 1024;
@@ -91,6 +92,7 @@ void CLevel::remove_objects()
         Objects.Update(true);
     }
 
+    nlc_burer_fx::clear(); // NLC: before the particles it points to are deleted (a quick load keeps this CLevel)
     g_pGamePersistent->destroy_particles(false);
     ::Sound->stop_emitters();
 

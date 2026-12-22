@@ -544,6 +544,7 @@ extern player_hud* g_player_hud;
 enum : u8 { NLC_SPEED_NONE, NLC_SPEED_RELOAD, NLC_SPEED_DRAW, NLC_SPEED_ADS, NLC_SPEED_FIELD, NLC_SPEED_KINDS }; // ADS: the aim transition (HudItem.cpp), not a clip; FIELD: every motion of the actor's item
 extern float g_nlc_hud_speed_k[NLC_SPEED_KINDS];
 extern float g_nlc_actor_field_speed_k; // NLC flytrap: actor movement factor (Actor_Movement.cpp), Lua level.nlc_set_actor_field_speed
+void nlc_look_knock(float k, u32 hold_ms, u32 recover_ms); // NLC burer: the mouse slows down, then eases back (ActorInput.cpp); k = 1 ends it
 extern float g_nlc_actor_look_k; // NLC flytrap: mouse look factor (ActorInput.cpp), Lua level.nlc_set_look_factor
 inline float nlc_hud_speed_k(u8 kind) { return kind < NLC_SPEED_KINDS ? g_nlc_hud_speed_k[kind] : 1.f; }
 void nlc_set_hud_speed_factor(u8 kind, LPCSTR name, float k);

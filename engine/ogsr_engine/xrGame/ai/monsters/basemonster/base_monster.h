@@ -68,6 +68,8 @@ public:
     // times k, so repeated calls never compound. false = the species has no such ability.
     // Scripts: nlc_ability_k / nlc_ability_get (script_game_object_use2.cpp).
     virtual bool nlc_ability(LPCSTR name, float k, float* cur) { return false; }
+    // NLC burer pass 6: the anti-aim ability asks the species whether it sees the actor (burer: its exposure probe too)
+    virtual bool nlc_anti_aim_sees_actor();
 
 protected:
     std::map<std::string, float> m_nlc_abil_base;
@@ -1132,6 +1134,22 @@ public:
     float nlc_watch_cone() const { return m_nlc_evade_p.watch_cone; }
     u32 nlc_last_watched() const { return m_nlc_evade.last_watched; }
     static bool nlc_evade_debug() { return s_nlc_evade_debug; }
+    static bool nlc_restr_debug() { return s_nlc_restr_debug; }
+    bool nlc_closed_nearest() const { return m_nlc_evade_p.enabled && m_nlc_evade_p.closed_nearest; }
+
+    // NLC: who changes the restrictions right now (CAnomalyDetector), for the "~ [restr]" log; null = someone else
+    static LPCSTR s_nlc_restr_why;
+    static u16 s_nlc_restr_zone;
+    void nlc_restr_log(LPCSTR what) const; // key restr_debug_log
+    // a restriction change by the anomaly detector in a fight: the behaviour goes on. Watched for a moment after it: a monster whose
+    // point is closed now would stand still (CControlPathBuilder::update_schedule), it gets the old restart
+    bool nlc_restr_goes_on();
+    void nlc_restr_watch(); // arms nlc_restr_check
+    void nlc_restr_restart();
+    void nlc_restr_check(); // every Think, before the state manager
+    bool nlc_restr_fighting();
+    u32 m_nlc_restr_left{}; // ms left of the watch, 0 = off
+    u32 m_nlc_restr_last{}, m_nlc_restr_stuck{};
 
     // bloodsucker: a cloaked monster keeps its sneak gait for an edge approach (TranslateActionToPathParams)
     virtual bool nlc_cloak_keeps_gait() { return false; }
@@ -1203,6 +1221,8 @@ private:
         float zz_pause_chance{}; // a short straight run before the next leg
         Fvector2 zz_pause_ms{300.f, 500.f};
         bool zz_aim_switch{}; // the crosshair on it mid-leg: switch side early (once per leg)
+        bool closed_nearest{}; // a target beside an anomaly: the nearest open point, not a random one (CControlPathBuilderBase::nlc_closed_target)
+        bool restr_keep{}; // an anomaly noticed or forgotten in a fight changes the path only (nlc_restr_goes_on)
         bool anomaly_combat{}; // the anomaly detector also runs while it has an enemy (stock: only at rest)
         float impact_damage{}; // health lost within impact_window: a short slow (0 = off)
         u32 impact_window{500};
@@ -1276,6 +1296,7 @@ private:
     SNlcEvadeParams m_nlc_evade_p;
     SNlcEvade m_nlc_evade;
     static bool s_nlc_evade_debug;
+    static bool s_nlc_restr_debug;
     static float s_nlc_wound_floor; // [monster_evasion] monster_wound_floor: least wound-hit share one monster takes from another (0 = off)
 
     //////////////////////////////////////////////////////////////////////////

@@ -26,7 +26,19 @@ private:
     bool select_target_for_jump(enum_action action);
     bool select_target_for_attack_jump();
 
-    bool check_if_jump_possible(Fvector const& target);
+    bool check_if_jump_possible(Fvector const& target, bool attack = false);
+    // NLC (CHIMERA_SNORK_REDESIGN.md, "Anomalies")
+    bool nlc_leap_past_restriction(Fvector const& target); // closed by the zone kept around an anomaly only, the way itself is clear
+    bool nlc_edge_point(Fvector& out); // the enemy stands in an anomaly: the point before it
+    bool nlc_landing_clear(Fvector const& point) const; // 1.2 m from every known anomaly
+    bool nlc_point_open(Fvector const& point) const;
+    bool nlc_run_point_ok(Fvector const& point, bool in_ring) const;
+    bool nlc_step_out(Fvector& out); // right beside an anomaly on its way: a clear point next to it first
+    Fvector m_nlc_step{};
+    u32 m_nlc_step_until{};
+    bool nlc_in_ring() const; // it stands in the closed zone around an anomaly: its paths ignore that anomaly
+    void nlc_leap_refused(LPCSTR when);
+    LPCSTR m_nlc_refuse{}; // why the last check_if_jump_possible said no
     bool jump(Fvector const& target, bool attack_jump);
 
     void set_turn_animation();

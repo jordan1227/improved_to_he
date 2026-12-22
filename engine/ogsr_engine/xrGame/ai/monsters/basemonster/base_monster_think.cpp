@@ -41,6 +41,7 @@ void CBaseMonster::Think()
 
 void CBaseMonster::update_fsm()
 {
+    nlc_restr_check();
     StateMan->update();
 
     // завершить обработку установленных в FSM параметров

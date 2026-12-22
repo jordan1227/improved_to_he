@@ -39,6 +39,8 @@ void CControlJump::reinit()
     m_nlc_last_pos = false;
     m_nlc_glide_start = 0.f;
     m_nlc_ground_override.invalidate();
+    m_nlc_closed_ok = m_nlc_next_clear_runout = m_nlc_clear_runout = false;
+    m_nlc_refuse = nullptr;
 }
 
 void CControlJump::load(LPCSTR section)
@@ -195,6 +197,8 @@ void CControlJump::start_jump(const Fvector& point)
     // NLC 27.4: the landing speed of this jump (a species may ask for its own once, e.g. the chimera's prepare leap)
     m_nlc_cur_ground_speed = m_nlc_next_ground_speed > 0.f ? m_nlc_next_ground_speed : m_nlc_ground_speed;
     m_nlc_next_ground_speed = 0.f;
+    m_nlc_clear_runout = m_nlc_next_clear_runout;
+    m_nlc_next_clear_runout = false;
     // initialize internals
     m_last_time_added_impulse = 0;
     m_velocity_bounced = false;
@@ -671,11 +675,12 @@ void CControlJump::grounding()
             m_man->path_stop(this); // review: a retry must not read the failed attempt's path as built
         Fvector target_position;
         target_position.mad(m_object->Position(), m_object->Direction(), d);
-        built = m_man->build_path_line(this, target_position, u32(-1), m_data.state_ground.velocity_mask | MonsterMovement::eVelocityParameterStand);
+        const bool into_anomaly = m_nlc_clear_runout && !m_object->anomaly_detector().nlc_segment_clear(m_object->Position(), target_position, true);
+        built = !into_anomaly && m_man->build_path_line(this, target_position, u32(-1), m_data.state_ground.velocity_mask | MonsterMovement::eVelocityParameterStand);
         if (!built && m_object->nlc_jump_log())
         {
             string64 one;
-            xr_sprintf(one, "%s%.1f m: %s", fails[0] ? "; " : "", d, m_man->path_builder().nlc_special_fail_text());
+            xr_sprintf(one, "%s%.1f m: %s", fails[0] ? "; " : "", d, into_anomaly ? "into an anomaly" : m_man->path_builder().nlc_special_fail_text());
             xr_strcat(fails, one);
         }
         else if (built && i > 0 && m_object->nlc_jump_log())
@@ -1050,6 +1055,7 @@ bool CControlJump::jump_intersect_geometry(Fvector const& target, CObject* const
 
 bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
 {
+    m_nlc_refuse = "cooldown";
     if (m_time_next_allowed != 0)
     {
         // in aggressive mode we can jump after 1/3 of m_delay_after_jump
@@ -1059,7 +1065,8 @@ bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
         }
     }
 
-    if (!m_object->movement().restrictions().accessible(target))
+    m_nlc_refuse = "closed";
+    if (!m_nlc_closed_ok && !m_object->movement().restrictions().accessible(target))
         return false;
 
     Fvector source_position = m_object->Position();
@@ -1069,6 +1076,7 @@ bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
     float dist = source_position.distance_to(target_position);
 
     // in aggressive mode we can jump from distance >= 1
+    m_nlc_refuse = "distance";
     const float test_min_distance = aggressive_jump ? std::min(1.f, m_min_distance) : m_min_distance;
     if ((dist < test_min_distance) || (dist > m_max_distance))
         return false;
@@ -1081,14 +1089,17 @@ bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
     float yaw_current, yaw_target;
     m_object->control().direction().get_heading(yaw_current, yaw_target);
 
+    m_nlc_refuse = "heading";
     if (angle_difference(yaw_current, dir_yaw) > m_max_angle)
         return false;
 
+    m_nlc_refuse = "height";
     // check if target on the same floor etc
     if (_abs(target_position.y - source_position.y) > m_max_height)
         return false;
 
     // проверка prepare
+    m_nlc_refuse = "run-up";
     if (!is_flag(SControlJumpData::ePrepareSkip) && !is_flag(SControlJumpData::eGlideOnPrepareFailed))
     {
         if (!is_flag(SControlJumpData::ePrepareInMove))
@@ -1133,6 +1144,7 @@ bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
         }
     }
 
+    m_nlc_refuse = nullptr;
     return true;
 }
 

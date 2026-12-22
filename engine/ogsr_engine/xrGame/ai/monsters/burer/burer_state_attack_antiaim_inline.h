@@ -41,7 +41,7 @@ void CStateBurerAntiAim<Object>::critical_finalize()
 template <class Object>
 bool CStateBurerAntiAim<Object>::check_start_conditions()
 {
-    return object->get_anti_aim() && object->get_anti_aim()->check_start_condition();
+    return object->get_anti_aim() && object->get_anti_aim()->check_start_condition() && !object->nlc_anti_aim_pointless(); // NLC pass 15
 }
 
 template <class Object>

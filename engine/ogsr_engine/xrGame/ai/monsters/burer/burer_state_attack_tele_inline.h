@@ -2,6 +2,7 @@
 
 #include "../../../level.h"
 #include "../telekinesis_hit_callback.h"
+#include "../../../Artifact.h"
 
 #define GOOD_DISTANCE_FOR_TELE 15.f
 #define MAX_TIME_CHECK_FAILURE 6000
@@ -112,10 +113,12 @@ void CStateBurerAttackTele<Object>::deactivate()
     }
 
     // NLC: the end throws what is held at the enemy only if it is in sight; otherwise the objects are let go
-    if (object->EnemyMan.get_enemy() && object->EnemyMan.see_enemy_now())
+    // pass 12: a partly covered enemy counts as seen; broken off for a pull, all is let go
+    if (!object->m_nlc_tele_drop && object->EnemyMan.get_enemy() && object->nlc_sees_enemy())
         FireAllToEnemy();
     else if (object->CTelekinesis::get_objects_count())
-        object->nlc_log("tele end: %u objects let go (enemy out of sight)", object->CTelekinesis::get_objects_count());
+        object->nlc_log("tele end: %u objects let go (%s)", object->CTelekinesis::get_objects_count(), object->m_nlc_tele_drop ? "for a pull" : "enemy out of sight");
+    object->m_nlc_tele_drop = false;
     object->CTelekinesis::deactivate();
     object->set_script_capture(true);
 }
@@ -188,9 +191,10 @@ void CStateBurerAttackTele<Object>::FindFreeObjects(xr_vector<CObject*>& tpObjec
         CGrenade* grenade = smart_cast<CGrenade*>(tpObjects[i]);
 
         if (grenade || // grenades are handled by CBurer::nlc_grenade_update
+            smart_cast<CArtefact*>(tpObjects[i]) || // NLC pass 12: artefacts stay where they are
             !obj || !obj->PPhysicsShell() || !obj->PPhysicsShell()->isActive() || custom_monster || (obj->spawn_ini() && obj->spawn_ini()->section_exist("ph_heavy")) ||
             (obj->m_pPhysicsShell->getMass() < object->m_tele_object_min_mass) || (obj->m_pPhysicsShell->getMass() > object->m_tele_object_max_mass) || (obj == object) ||
-            CBurer::nlc_held_by_any(obj) || object->nlc_puppet_reserved(obj) || object->nlc_tele_skip(obj) ||
+            CBurer::nlc_held_by_any(obj) || object->nlc_puppet_reserved(obj) || object->nlc_torn_guard(obj) || object->nlc_tele_skip(obj) || object->nlc_knocked_out(obj) ||
             (smart_cast<CInventoryItem*>(obj) && smart_cast<CInventoryItem*>(obj)->m_nlc_tele_held) ||
             (pSettings->line_exist(obj->cNameSect().c_str(), "ph_heavy") && pSettings->r_bool(obj->cNameSect().c_str(), "ph_heavy")) ||
             (pSettings->line_exist(obj->cNameSect().c_str(), "quest_item") && pSettings->r_bool(obj->cNameSect().c_str(), "quest_item")) || obj->hasFixedBones() ||
@@ -222,6 +226,8 @@ void CStateBurerAttackTele<Object>::FindObjects()
     pos.mad(object->Position(), dir, dist / 2.f);
     FindFreeObjects(m_nearest, pos);
 
+    // NLC pass 15: unsorted, std::unique left doubles: the three searches overlap
+    std::sort(tele_objects.begin(), tele_objects.end());
     tele_objects.erase(std::unique(tele_objects.begin(), tele_objects.end()), tele_objects.end());
 }
 
@@ -238,27 +244,20 @@ void CStateBurerAttackTele<Object>::FireAllToEnemy()
         return;
     }
 
-    for (u32 i = 0; i < object->CTelekinesis::get_objects_count(); ++i)
+    // NLC pass 15: everything held, once each. The old loop ran over a count that a throw itself lowers: some were thrown twice, others
+    // fell down
+    xr_vector<CPhysicsShellHolder*> held;
+    for (u32 i = 0; i < object->CTelekinesis::get_objects_total_count(); ++i)
     {
-        u32 const prev_num_objects = object->CTelekinesis::get_objects_count();
-
-        CPhysicsShellHolder* const cur_object = object->CTelekinesis::get_object_by_index(i).object;
-        if (!cur_object)
-        {
-            continue;
-        }
-
-        FireObject(cur_object);
-
-        u32 const new_num_objects = object->CTelekinesis::get_objects_count();
-        if (new_num_objects < prev_num_objects)
-        {
-            VERIFY(new_num_objects == prev_num_objects - 1);
-            --i;
-        }
+        CTelekineticObject tele = object->CTelekinesis::get_object_by_index(i);
+        if (tele.get_object() && (tele.get_state() == TS_Raise || tele.get_state() == TS_Keep))
+            held.push_back(tele.get_object());
     }
-
-    // object->CTelekinesis::fire_all(enemy_pos);
+    if (held.empty())
+        return;
+    for (CPhysicsShellHolder* obj : held)
+        if (object->CTelekinesis::is_active_object(obj))
+            FireObject(obj);
 
     object->sound().play(CBurer::eMonsterSoundTeleAttack);
 }
@@ -266,17 +265,30 @@ void CStateBurerAttackTele<Object>::FireAllToEnemy()
 template <typename Object>
 void CStateBurerAttackTele<Object>::ExecuteTeleContinue()
 {
+    if (!IsActiveObjects()) // NLC pass 10: all shot out of its hold; before the sight test, or it stood there empty-handed
+    {
+        m_action = ACTION_COMPLETED;
+        return;
+    }
     if (time_started + object->m_tele_time_to_hold > Device.dwTimeGlobal)
         return;
 
-    if (!object->EnemyMan.see_enemy_now())
+    if (!object->nlc_sees_enemy()) // NLC pass 12: a partly covered enemy counts, IsPathClear tests the throw
+    {
+        // NLC pass 15: he hides: let go and do something else (it channelled at a wall for up to 10 s)
+        if (object->m_nlc_tele_unseen_ms && Device.dwTimeGlobal > _max(object->m_nlc_seen_time, time_started) + object->m_nlc_tele_unseen_ms)
+        {
+            object->nlc_log("tele given up: out of sight for %u ms", Device.dwTimeGlobal - _max(object->m_nlc_seen_time, time_started));
+            m_action = ACTION_COMPLETED;
+        }
         return;
+    }
 
     bool object_found = false;
     CTelekineticObject tele_object;
 
     u32 i = 0;
-    while (i < object->CTelekinesis::get_objects_count())
+    while (i < object->CTelekinesis::get_objects_total_count()) // NLC pass 15: was the count without the thrown ones, still in the list
     {
         tele_object = object->CTelekinesis::get_object_by_index(i);
 
@@ -310,6 +322,8 @@ void CStateBurerAttackTele<Object>::ExecuteTeleContinue()
 template <typename Object>
 void CStateBurerAttackTele<Object>::ExecuteTeleFire()
 {
+    if (!object->CTelekinesis::is_active_object(selected_object)) // NLC pass 10: shot out of the hold since it was picked
+        return;
     FireObject(selected_object);
 
     object->StopTeleObjectParticle(selected_object);
@@ -385,9 +399,14 @@ bool CStateBurerAttackTele<Object>::CheckTeleStart()
         return false;
 
     float dist = object->Position().distance_to(enemy->Position());
-    if (dist < object->m_tele_min_distance)
+    // NLC pass 15: a little inside the limits it ends at, or it was over as soon as it began
+    if (dist < object->m_tele_min_distance + object->m_nlc_tele_start_near)
         return false;
-    if (dist > object->m_tele_max_distance)
+    if (dist > object->m_tele_max_distance - object->m_nlc_tele_start_far)
+        return false;
+
+    // NLC pass 12: not at an enemy out of sight: it stood there and let everything go
+    if (object->m_nlc_tele_seen_ms && (!object->m_nlc_seen_time || Device.dwTimeGlobal > object->m_nlc_seen_time + object->m_nlc_tele_seen_ms))
         return false;
 
     if (Device.dwTimeGlobal < m_nlc_find_next)
@@ -452,9 +471,11 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 {
     std::sort(tele_objects.begin(), tele_objects.end(), best_object_predicate2(object->Position(), object->EnemyMan.get_enemy()->Position()));
 
-    for (u32 i = 0; i < tele_objects.size(); ++i)
+    // NLC pass 15: in order, the nearest to the enemy first (the swap with the last one skipped every second)
+    u32 taken = 0;
+    while (taken < tele_objects.size())
     {
-        CPhysicsShellHolder* obj = tele_objects[i];
+        CPhysicsShellHolder* obj = tele_objects[taken++];
 
         float height = object->m_tele_object_height;
 
@@ -467,16 +488,16 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 
         CTelekineticObject* tele_obj = object->CTelekinesis::activate(obj, object->m_tele_raise_speed, height, 10000, rotate);
 
+        if (!tele_obj)
+            continue;
         tele_obj->set_sound(object->sound_tele_hold, object->sound_tele_throw);
 
         object->StartTeleObjectParticle(obj);
-
-        tele_objects[i] = tele_objects[tele_objects.size() - 1];
-        tele_objects.pop_back();
 
         if (object->CTelekinesis::get_objects_count() + (object->m_nlc_bar_obj ? 1u : 0u) >= object->m_tele_max_handled_objects)
         {
             break;
         }
     }
+    tele_objects.erase(tele_objects.begin(), tele_objects.begin() + taken);
 }

@@ -10,6 +10,8 @@
 #include "level.h"
 #include "ai_object_location.h"
 #include "actor.h"
+#include "Level_Bullet_Manager.h"
+#include "ai/monsters/burer/burer.h"
 
 CExplosiveRocket::CExplosiveRocket() {}
 
@@ -28,6 +30,65 @@ void CExplosiveRocket::Load(LPCSTR section)
     CInventoryItem::Load(section);
     CExplosive::Load(section);
     m_safe_dist_to_explode = READ_IF_EXISTS(pSettings, r_float, section, "safe_dist_to_explode", 0);
+    m_nlc_detonate_by_bullet = READ_IF_EXISTS(pSettings, r_bool, section, "nlc_detonate_by_bullet", true);
+    m_nlc_detonation_explosion_hit = READ_IF_EXISTS(pSettings, r_float, section, "nlc_detonation_explosion_hit", 5.f);
+    m_nlc_bullet_radius = READ_IF_EXISTS(pSettings, r_float, section, "nlc_bullet_detonate_radius", 0.12f);
+    m_nlc_bullet_radius_held = READ_IF_EXISTS(pSettings, r_float, section, "nlc_bullet_detonate_radius_held", _max(m_nlc_bullet_radius, 0.25f));
+}
+
+// NLC: launched, out of the launcher, not exploding yet
+bool CExplosiveRocket::nlc_can_detonate() const
+{
+    // not in the face of the one who fires it; a round a burer caught or fired from a held gun has an owner id
+    if (m_nlc_owner_id == u16(-1) && m_LaunchXForm.c.distance_to_sqr(Position()) < 5.f * 5.f)
+        return false;
+    return nlc_in_flight() && m_bLaunched && !m_contact.contact && !H_Parent() && !getDestroy() && CExplosive::Useful();
+}
+
+void CExplosiveRocket::nlc_fuse_register(bool on)
+{
+    if (on)
+    {
+        Fvector C;
+        Center(C);
+        CBulletManager::nlc_fuse_set(ID(), C, m_nlc_tele_held ? m_nlc_bullet_radius_held : m_nlc_bullet_radius);
+        m_nlc_fuse_registered = true;
+    }
+    else if (m_nlc_fuse_registered)
+    {
+        CBulletManager::nlc_fuse_remove(ID());
+        m_nlc_fuse_registered = false;
+    }
+}
+
+void CExplosiveRocket::nlc_detonate(CObject* who, LPCSTR by)
+{
+    nlc_fuse_register(false);
+    const bool held = m_nlc_tele_held;
+    m_nlc_tele_held = false;
+    CBurer::nlc_round_lost(this);
+    if (who)
+        CExplosive::SetCurrentParentID(CExplosive::nlc_blame(who));
+    Msg("~ [round] %s [%d]%s detonated by %s from [%s]", cNameSect().c_str(), ID(), held ? " (burer-held)" : "", by, who ? who->cName().c_str() : "?");
+    // as a contact does, without the safe distance to the owner
+    const Fvector pos = Position(), up = Fvector().set(0.f, 1.f, 0.f);
+    CExplosive::GenExplodeEvent(pos, up);
+    inherited::Contact(pos, up);
+}
+
+void CExplosiveRocket::nlc_bullet_detonate(u16 shooter)
+{
+    if (m_nlc_detonate_by_bullet && !nlc_own_bullet(shooter) && nlc_can_detonate())
+        nlc_detonate(Level().Objects.net_Find(shooter), "a bullet passing by");
+}
+
+void CExplosiveRocket::Hit(SHit* pHDS)
+{
+    const bool by_bullet = m_nlc_detonate_by_bullet && ALife::eHitTypeFireWound == pHDS->hit_type && !(pHDS->who && nlc_own_bullet(pHDS->who->ID()));
+    const bool by_blast = ALife::eHitTypeExplosion == pHDS->hit_type && pHDS->damage() >= m_nlc_detonation_explosion_hit;
+    if ((by_bullet || by_blast) && nlc_can_detonate())
+        nlc_detonate(pHDS->who, by_bullet ? "a bullet" : "an explosion");
+    inherited::Hit(pHDS);
 }
 
 BOOL CExplosiveRocket::net_Spawn(CSE_Abstract* DC)
@@ -83,6 +144,7 @@ void CExplosiveRocket::Contact(const Fvector& pos, const Fvector& normal)
 
 void CExplosiveRocket::net_Destroy()
 {
+    nlc_fuse_register(false); // NLC
     CInventoryItem::net_Destroy();
     CExplosive::net_Destroy();
     inherited::net_Destroy();
@@ -105,6 +167,7 @@ void CExplosiveRocket::UpdateCL()
     }
     else
         inherited::UpdateCL();
+    nlc_fuse_register(m_nlc_detonate_by_bullet && nlc_can_detonate()); // NLC
 }
 
 void CExplosiveRocket::OnEvent(NET_Packet& P, u16 type)

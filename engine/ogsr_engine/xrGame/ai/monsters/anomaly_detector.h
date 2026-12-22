@@ -63,7 +63,10 @@ public:
     void nlc_resume() { m_nlc_suspended = false; }
     bool nlc_suspended() const { return m_nlc_suspended; }
     u32 nlc_avoided() const;
-    bool nlc_segment_clear(const Fvector& from, const Fvector& to) const; // no avoided anomaly volume on the segment
+    // no avoided anomaly volume within radius of the segment; lifted_too: nor one whose restriction is lifted (a committed leap, or it
+    // still stands within 1 m of that anomaly)
+    bool nlc_segment_clear(const Fvector& from, const Fvector& to, bool lifted_too = false, float radius = 0.4f) const;
+    bool nlc_closed_by_anomalies_only(const Fvector& position) const; // a closed position no other restrictor closes
     void nlc_learn(CCustomZone* zone); // NLC flytrap: the zone becomes known and avoided, whatever the detection roll said
 
 private:

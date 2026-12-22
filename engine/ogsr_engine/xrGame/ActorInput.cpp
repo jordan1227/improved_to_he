@@ -32,6 +32,37 @@
 #include "../xr_3da/xr_input.h"
 
 float g_nlc_actor_look_k = 1.f; // NLC flytrap (docs/ANOMALY_DESIGN.md 22)
+
+// NLC burer pass 9 (docs/BURER_REDESIGN.md 8.25): a blow slows the mouse, on top of what a script sets above
+static struct
+{
+    float k{1.f};
+    u32 start{}, hold{}, recover{};
+} s_nlc_look_knock;
+
+static float nlc_look_knock_k()
+{
+    const auto& s = s_nlc_look_knock;
+    if (s.k >= 1.f)
+        return 1.f;
+    const u32 age = Device.dwTimeGlobal - s.start; // a new level restarts the clock: the age wraps and it is over
+    if (age <= s.hold)
+        return s.k;
+    if (age - s.hold >= s.recover)
+        return 1.f;
+    const float q = float(age - s.hold) / float(s.recover);
+    return s.k + (1.f - s.k) * q * q * (3.f - 2.f * q);
+}
+
+void nlc_look_knock(float k, u32 hold_ms, u32 recover_ms)
+{
+    if (k < 1.f && nlc_look_knock_k() < k)
+        return; // a stronger one still holds
+    s_nlc_look_knock.k = clampr(k, 0.1f, 1.f);
+    s_nlc_look_knock.start = Device.dwTimeGlobal;
+    s_nlc_look_knock.hold = hold_ms;
+    s_nlc_look_knock.recover = _max(recover_ms, 1u);
+}
 #include "CustomDetector.h"
 #include "WeaponKnife.h"
 #include "Missile.h"
@@ -415,7 +446,7 @@ void CActor::IR_OnMouseMove(int dx, int dy)
 
     CCameraBase* C = cameras[cam_active];
     float scale = (C->f_fov / g_fov) * psMouseSens * psMouseSensScale / 50.f / LookFactor;
-    scale *= g_nlc_actor_look_k; // NLC flytrap: level.nlc_set_look_factor (docs/ANOMALY_DESIGN.md 22)
+    scale *= _max(g_nlc_actor_look_k * nlc_look_knock_k(), 0.1f); // NLC flytrap: level.nlc_set_look_factor (docs/ANOMALY_DESIGN.md 22); burer
 
     // NLC: in the 3D scope lens mode the camera FOV covers only part of the magnification; slow the mouse by the
     // lens part too, so aiming through the lens feels like the full-screen zoom (g_3dss_lens_sens 0..1).

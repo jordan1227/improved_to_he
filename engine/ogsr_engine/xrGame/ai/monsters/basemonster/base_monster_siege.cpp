@@ -247,6 +247,9 @@ bool CBaseMonster::nlc_los_to(const Fvector& feet, const CEntityAlive* enemy, fl
     return !Level().ObjectSpace.RayPick(from, dir, range, collide::rqtStatic, R, const_cast<CBaseMonster*>(this));
 }
 
+// NLC burer pass 6: the stock anti-aim rule (anti_aim_ability::calculate_angle); species may widen it
+bool CBaseMonster::nlc_anti_aim_sees_actor() { return Actor() && EnemyMan.see_enemy_now(Actor()); }
+
 //////////////////////////////////////////////////////////////////////////
 // config and lifecycle
 //////////////////////////////////////////////////////////////////////////

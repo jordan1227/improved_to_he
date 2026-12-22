@@ -1,0 +1,22 @@
+// NLC: rings of bent air from a hit, light pass ( nlc_ripple.h )
+#define NLC_SHIELD_PS
+#include "nlc_ripple.h"
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+p_particle_out main(v2p_nlc_shield I)
+{
+    SNlcShield s = nlc_ripple_eval(I);
+    float3 glow = s.glow * (I.fog * I.fog);
+    float lum = dot(glow, 0.333f);
+    clip(lum - 0.0005f);
+
+    p_particle_out O;
+    O.main = float4(glow, saturate(lum));
+    O.additional = lum > 0.2f ? float4(0.0f, lum, 0.0f, 1.0f) : 0.0f; // as particle.ps
+    return O;
+}

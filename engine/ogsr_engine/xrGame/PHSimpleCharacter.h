@@ -114,9 +114,18 @@ protected:
     bool b_jump;
     bool b_jumping;
     u32 m_nlc_jump_grace{}; // NLC 19.2: steps left in which b_lose_control stays set after a jump
+    u32 m_nlc_launch{}; // NLC: steps left of a throw (nlc_launch)
 
 public:
     virtual void nlc_set_jump_grace(u32 steps) { m_nlc_jump_grace = steps; }
+    virtual void nlc_launch(const Fvector& vel, u32 steps);
+    virtual void nlc_launch_stop() { m_nlc_launch = 0; }
+    virtual u32 nlc_launch_steps() const { return m_nlc_launch; }
+    virtual void nlc_launch_restore(u32 steps)
+    {
+        m_nlc_launch = steps;
+        b_lose_control = b_lose_control || steps;
+    }
 
 protected:
     bool b_clamb_jump;

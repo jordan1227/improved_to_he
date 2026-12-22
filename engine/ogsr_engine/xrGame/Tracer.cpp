@@ -104,6 +104,14 @@ IC void FillSprite_Line(const Fvector& pos, const Fvector& dir, const float widt
     UIRender->PushPoint(b.x + pos.x, b.y + pos.y, b.z + pos.z, color, t_tracer.max.x, t_tracer.min.y);
 }
 
+void CTracer::nlc_render(const Fvector& pos, const Fvector& center, const Fvector& dir, float length, float width, float halo, u32 color)
+{
+    if (!::Render->ViewBase.testSphere_dirty((Fvector&)center, length * .5f + halo))
+        return;
+    FillSprite_Circle(pos, halo * .5f, halo * .5f, color);
+    FillSprite_Line(center, dir, width * .5f, length * .5f, color);
+}
+
 void CTracer::Render(const Fvector& pos, const Fvector& center, const Fvector& dir, float length, float width, u8 colorID)
 {
     if (::Render->ViewBase.testSphere_dirty((Fvector&)center, length * .5f))

@@ -148,6 +148,11 @@ BOOL CBulletManager::test_callback(const collide::ray_defs& rd, CObject* object,
 BOOL CBulletManager::firetrace_callback(collide::rq_result& result, LPVOID params)
 {
     bullet_test_callback_data* pData = (bullet_test_callback_data*)params;
+    if (nlc_part_hit_before(pData->pBullet, result))
+    {
+        pData->bStopTracing = false; // it flies on, as through a material that lets everything pass
+        return TRUE;
+    }
     pData->bStopTracing = true;
     SBullet* bullet = pData->pBullet;
 
@@ -194,6 +199,34 @@ BOOL CBulletManager::firetrace_callback(collide::rq_result& result, LPVOID param
         return FALSE;
     else
         return TRUE;
+}
+
+// NLC: true = this bullet has hit this part already and leaves it alone; else the part is noted. Any other body or a wall in between
+// starts the list anew: a bullet that comes back from a wall may hit again
+bool CBulletManager::nlc_part_hit_before(SBullet* bullet, const collide::rq_result& result)
+{
+    if (!m_nlc_one_hit)
+        return false;
+    if (!result.O)
+    {
+        const CDB::TRI* T = Level().ObjectSpace.GetStaticTris() + result.element;
+        if (!fsimilar(GMLib.GetMaterialByIdx(T->material)->fShootFactor, 1.0f, EPS))
+            bullet->nlc_hit_id = u16(-1);
+        return false;
+    }
+    const u16 id = result.O->ID();
+    if (id != bullet->nlc_hit_id)
+    {
+        bullet->nlc_hit_id = id;
+        bullet->nlc_hit_parts = 0;
+    }
+    if (result.element < 0 || result.element >= 64 || (m_nlc_one_hit < 2 && result.O != static_cast<CObject*>(g_actor)))
+        return false;
+    const u64 part = u64(1) << result.element;
+    if (bullet->nlc_hit_parts & part)
+        return true;
+    bullet->nlc_hit_parts |= part;
+    return false;
 }
 
 void CBulletManager::FireShotmark(SBullet* bullet, const Fvector& vDir, const Fvector& vEnd, collide::rq_result& R, u16 target_material, const Fvector& vNormal, bool ShowMark)

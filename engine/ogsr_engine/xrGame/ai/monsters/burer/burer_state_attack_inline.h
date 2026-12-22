@@ -34,6 +34,7 @@ inline LPCSTR nlc_state_name(u32 state)
     case eStateBurerAttack_Stare: return "stare";
     case eStateBurerAttack_NpcDisarm: return "npc_disarm";
     case eStateBurerAttack_Pull: return "pull";
+    case eStateBurerAttack_Strike: return "strike";
     default: return "none";
     }
 }
@@ -55,6 +56,7 @@ CStateBurerAttack<Object>::CStateBurerAttack(Object* obj) : inherited(obj)
     add_state(eStateBurerAttack_Stare, xr_new<CStateBurerCast<Object>>(obj, u32(CBurer::eNlcCastStare)));
     add_state(eStateBurerAttack_NpcDisarm, xr_new<CStateBurerCast<Object>>(obj, u32(CBurer::eNlcCastNpcDisarm)));
     add_state(eStateBurerAttack_Pull, xr_new<CStateBurerCast<Object>>(obj, u32(CBurer::eNlcCastPull)));
+    add_state(eStateBurerAttack_Strike, xr_new<CStateBurerCast<Object>>(obj, u32(CBurer::eNlcCastStrike)));
     add_state(eStateAttack_Run, xr_new<CStateMonsterAttackRun<Object>>(obj));
     add_state(eStateCustomMoveToRestrictor, xr_new<CStateMonsterMoveToRestrictor<Object>>(obj));
 
@@ -94,11 +96,13 @@ void CStateBurerAttack<Object>::execute()
     // NLC: casting / channelling / shielding: no passive deflection then (CBurer::nlc_try_deflect)
     object->m_nlc_busy = current_substate == eStateBurerAttack_Tele || current_substate == eStateBurerAttack_Gravi ||
         current_substate == eStateBurerAttack_Repulse || current_substate == eStateBurerAttack_AntiAim || current_substate == eStateBurerAttack_Shield ||
-        current_substate == eStateBurerAttack_Stare || current_substate == eStateBurerAttack_NpcDisarm || current_substate == eStateBurerAttack_Pull;
+        current_substate == eStateBurerAttack_Stare || current_substate == eStateBurerAttack_NpcDisarm || current_substate == eStateBurerAttack_Pull ||
+        current_substate == eStateBurerAttack_Strike;
 
     if (current_substate != m_nlc_logged_substate)
     {
         m_nlc_logged_substate = current_substate;
+        object->m_nlc_state_name = burer::nlc_state_name(current_substate);
         object->nlc_log("state %s dist=%.1f hp=%.2f see=%d", burer::nlc_state_name(current_substate), enemy ? enemy->Position().distance_to(object->Position()) : -1.f,
             object->conditions().GetHealth(), object->EnemyMan.see_enemy_now() ? 1 : 0);
     }
@@ -130,6 +134,16 @@ void CStateBurerAttack<Object>::execute()
         {
             m_wait_state_end = false;
         }
+        else if (object->m_nlc_pull_breaks_tele && current_substate == eStateBurerAttack_Tele && get_state(eStateBurerAttack_Pull)->check_start_conditions())
+        {
+            // NLC pass 12: the channel takes up to 10 s, a pull does not wait for its end
+            object->m_nlc_tele_drop = true;
+            select_state(eStateBurerAttack_Pull);
+            object->m_nlc_tele_drop = false;
+            get_state_current()->execute();
+            prev_substate = current_substate;
+            return;
+        }
         else
         {
             get_state_current()->execute();
@@ -145,10 +159,12 @@ void CStateBurerAttack<Object>::execute()
     bool const repulse_ready = get_state(eStateBurerAttack_Repulse)->check_start_conditions();
     bool const pull_ready = get_state(eStateBurerAttack_Pull)->check_start_conditions();
     bool const gravi_ready = get_state(eStateBurerAttack_Gravi)->check_start_conditions();
+    bool const gravi_turn = gravi_ready || object->nlc_gravi_has_turn(); // NLC pass 9: waits for the held gun, nothing slips in between
+    bool const strike_ready = !gravi_turn && get_state(eStateBurerAttack_Strike)->check_start_conditions();
     bool const shield_ready = get_state(eStateBurerAttack_Shield)->check_start_conditions();
     bool const npc_disarm_ready = get_state(eStateBurerAttack_NpcDisarm)->check_start_conditions();
-    bool const stare_ready = get_state(eStateBurerAttack_Stare)->check_start_conditions();
-    bool const tele_ready = get_state(eStateBurerAttack_Tele)->check_start_conditions();
+    bool const stare_ready = !gravi_turn && get_state(eStateBurerAttack_Stare)->check_start_conditions();
+    bool const tele_ready = !gravi_turn && get_state(eStateBurerAttack_Tele)->check_start_conditions();
 
     bool selected_state = true;
 
@@ -163,6 +179,10 @@ void CStateBurerAttack<Object>::execute()
     else if (gravi_ready)
     {
         select_state(eStateBurerAttack_Gravi);
+    }
+    else if (strike_ready)
+    {
+        select_state(eStateBurerAttack_Strike);
     }
     else if (m_lost_delta_health && shield_ready)
     {
@@ -238,12 +258,19 @@ void CStateBurerAttack<Object>::execute()
     if (object->m_nlc_brain && !in_runaway_range)
     {
         const u32 now = Device.dwTimeGlobal;
+        object->nlc_peek_check(); // pass 6: a peek without a cast asks for a new angle
+        const bool relocate = object->m_nlc_peek_loop && object->m_nlc_relocate;
         const bool hurt = m_lost_delta_health || object->m_nlc_force_cover;
         const bool hit_recently = object->HitMemory.is_hit() && object->HitMemory.get_last_hit_time() + 2500 > now;
-        const bool ready = gravi_ready || tele_ready || object->nlc_puppet_active() || object->nlc_grudge_hunt();
+        const bool sees = object->nlc_sees_enemy();
+        // pass 6: hidden, the blast counts as ready when its cooldown is nearly over (its own gate needs a line of sight)
+        const bool ready = gravi_turn || tele_ready || object->nlc_puppet_active() || object->nlc_grudge_hunt() ||
+            (object->m_nlc_peek_loop && object->nlc_blast_ready_soon(object->m_nlc_peek_lead_ms));
         const bool holding = now < object->m_nlc_hold_until;
-        const bool want_cover = hurt || (object->nlc_phase() >= 1 && hit_recently) || (object->nlc_phase() >= 1 && !ready && !holding && object->EnemyMan.see_enemy_now());
-        if ((now >= object->m_nlc_move_next || hurt) && (!holding || hurt) && now >= object->m_nlc_pick_retry)
+        // pass 6: seen while the blast recharges: no standing in the open (unless shielded or puppeting)
+        const bool exposed_cooling = object->m_nlc_peek_loop && sees && !object->nlc_blast_ready_soon(1500) && !object->m_shield_active && !object->nlc_puppet_active();
+        const bool want_cover = hurt || relocate || exposed_cooling || (object->nlc_phase() >= 1 && hit_recently) || (object->nlc_phase() >= 1 && !ready && !holding && sees);
+        if ((now >= object->m_nlc_move_next || hurt || relocate) && (!holding || hurt || relocate) && (hurt || !object->nlc_turning()) && now >= object->m_nlc_pick_retry)
         {
             if (object->nlc_brain_pick_move(want_cover, hurt, ready))
             {
@@ -257,6 +284,7 @@ void CStateBurerAttack<Object>::execute()
             }
             // nothing found (cover, overwatch, peek searches cost rays): not every frame
             object->m_nlc_pick_retry = now + 750;
+            object->m_nlc_force_cover = false; // pass 15: one try, or the peeks never get their turn
         }
     }
 
@@ -282,7 +310,7 @@ void CStateBurerAttack<Object>::execute()
         m_lost_delta_health = false;
         select_state(eStateBurerAttack_RunAround);
     }
-    else if (!in_normal_range && !(object->m_nlc_brain && Device.dwTimeGlobal < object->m_nlc_hold_until) && !object->m_nlc_elev)
+    else if (!in_normal_range && !(object->m_nlc_brain && Device.dwTimeGlobal < object->m_nlc_hold_until) && !object->m_nlc_elev && !object->nlc_floor_stay())
     {
         select_state(eStateAttack_Run);
     }

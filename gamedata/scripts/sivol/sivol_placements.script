@@ -7,6 +7,7 @@
 --   op = remove release target once.
 --   retire = true (spawn entries) the entry is never spawned again, and a copy still lying where it was placed is
 --                 released once. Deleting a section only stops future spawns; copies already in saves stay.
+-- logic = scripts\hos\x.ltx (physic_object with visual only) gives the object that logic: ph_idle tips / on_use.
 -- fixed = true keeps the object frozen (no gravity) at its pose whenever it is online, until someone picks it up;
 -- fixed = false leaves its physics as it was (a new item is live and settles).
 -- Poses are applied while the object is online (game_object:nlc_set_pose); the server object gets the same
@@ -58,7 +59,8 @@ local function parse_entry(ini, name)
 		target = s("target"), pos = vec(s("pos")), angle = vec(s("angle")) or vector():set(0, 0, 0),
 		lv = tonumber(s("lv")), gv = tonumber(s("gv")), fixed = s("fixed") == "true",
 		rev = tonumber(s("rev")) or 1, mass = tonumber(s("mass")), condition = tonumber(s("condition")),
-		retire = s("retire") == "true", npc_take = s("npc_take") == "true"
+		retire = s("retire") == "true", npc_take = s("npc_take") == "true",
+		logic = s("logic") -- sivol: physic_object logic cfg written into its custom data (docs/JUNKMAN_DESIGN.md 6)
 	}
 	if e.op == "spawn" then
 		if not (e.section and sys_ini:section_exist(e.section) and e.pos and e.lv and e.gv) then
@@ -218,6 +220,7 @@ local function create(e)
 		d.visual_name = e.visual
 		d.physic_type = 3
 		d.mass = e.mass or 10
+		if e.logic then d.custom_data = "[logic]\ncfg = " .. e.logic end
 		pk:set(d)
 	end
 	se.angle = vector():set(e.angle.x, e.angle.y, e.angle.z)

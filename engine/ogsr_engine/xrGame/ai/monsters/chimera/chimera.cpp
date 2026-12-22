@@ -144,6 +144,7 @@ void CChimera::Load(LPCSTR section)
     m_nlc_prepare_crouch = !!READ_IF_EXISTS(pSettings, r_bool, section, "nlc_chimera_prepare_crouch", true);
     m_nlc_run_leap_heading = deg2rad(std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_chimera_run_leap_heading", 45.f), 20.f, 90.f));
     m_nlc_attack_max_dist = std::max(READ_IF_EXISTS(pSettings, r_float, section, "nlc_chimera_attack_max_dist", 0.f), 0.f); // 28.4
+    m_nlc_leap_edge = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_chimera_leap_edge", 0.f), 0.f, 8.f);
     m_nlc_aimed_delay_ms = std::min(u32(READ_IF_EXISTS(pSettings, r_u32, section, "nlc_chimera_aimed_delay_ms", 0)), 3000u); // 28.4
     m_nlc_turn_clip_speed = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_chimera_turn_clip_speed", 1.f), 0.5f, 3.f);
     m_nlc_flank_max_off = deg2rad(std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_flank_max_off", 180.f), 30.f, 180.f));
@@ -179,6 +180,8 @@ EAction CChimera::CustomVelocityIndex2Action(u32 velocity_index)
 void CChimera::reinit()
 {
     inherited::reinit();
+    m_nlc_leap_lift = 0; // the anomaly detector has been reset too
+    m_nlc_leap_log_next = m_nlc_edge_next = 0;
 
     move().load_velocity(*cNameSect(), "Velocity_JumpGround", MonsterMovement::eChimeraVelocityParameterJumpGround);
 
@@ -218,7 +221,29 @@ void CChimera::jump(Fvector const& position, float const factor)
     sound().play(MonsterSound::eMonsterSoundAggressive);
 }
 
-void CChimera::UpdateCL() { inherited::UpdateCL(); }
+void CChimera::UpdateCL()
+{
+    inherited::UpdateCL();
+
+    if (!m_nlc_leap_lift)
+        return;
+    const u32 now = Device.dwTimeGlobal;
+    const bool leaping = com_man().is_jumping();
+    if (m_nlc_leap_lift == 1)
+    {
+        m_nlc_leap_lift = 0;
+        if (leaping && !anomaly_detector().nlc_suspended())
+        {
+            anomaly_detector().nlc_suspend();
+            m_nlc_leap_lift = _max(now, u32(2));
+        }
+    }
+    else if (!leaping)
+    {
+        m_nlc_leap_lift = 0;
+        anomaly_detector().nlc_resume(); // each one is avoided again once it is out of it
+    }
+}
 
 u32 CChimera::nlc_roll_jumps(bool attack) const
 {

@@ -54,6 +54,7 @@ CParticleEffect::CParticleEffect()
     m_MemDT = 0;
     m_InitialPosition.set(0, 0, 0);
     m_XFORM.identity();
+    m_nlc_color.set(1.f, 1.f, 1.f, 1.f);
 }
 
 CParticleEffect::~CParticleEffect()
@@ -261,6 +262,7 @@ void CParticleEffect::Depart()
     m_MemDT = 0;
     m_InitialPosition.set(0, 0, 0);
     m_XFORM.identity();
+    m_nlc_color.set(1.f, 1.f, 1.f, 1.f); // NLC
     vis.clear();
 }
 
@@ -451,7 +453,8 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
                     fade_a = f;
             }
         }
-        const u32 clr = color_rgba_f(m.colorR * fade_rgb, m.colorG * fade_rgb, m.colorB * fade_rgb, m.colorA * fade_a);
+        const Fcolor& k = pPE.m_nlc_color; // NLC: runtime colour scale
+        const u32 clr = color_rgba_f(m.colorR * fade_rgb * k.r, m.colorG * fade_rgb * k.g, m.colorB * fade_rgb * k.b, m.colorA * fade_a * k.a);
 
         Fvector2 lt, rb;
         lt.set(0.f, 0.f);

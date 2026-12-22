@@ -75,6 +75,7 @@ public:
         shared_str zone_profile; // NLC: actor_hit_profile section of an anomaly hit ("" otherwise)
     };
     const SNlcLastHit& nlc_last_hit() const { return m_nlc_last_hit; }
+    float nlc_power_v() const { return m_fV_Power - m_fStandPower + m_fV_SatietyPower; } // NLC: stamina regeneration standing still, per game second (stand_power < 0 restores)
     // NLC: share of a bullet (power, ap) the worn outfit absorbs on a bone, -1 without the bullet model
     // (inventory hover, DESIGN_recovery_and_body_status.md 35); no wear, the last-hit record is kept
     float nlc_bullet_absorb(u16 bone, float power, float ap);
