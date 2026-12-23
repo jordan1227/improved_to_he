@@ -1,8 +1,140 @@
 
 local exo_step_snd = "exo\\exo_step"
 
+local gear_ini = ini_file("misc\\gear_sounds.ltx")
+local gear_volume = gear_ini:r_float("gear_sounds", "volume")
+local straps = gear_ini:r_bool("gear_sounds", "straps")
+local leather = gear_ini:r_bool("gear_sounds", "leather")
+local sizes = { cloth = 8, jacket = 8, armor = 8, strap = 7, leather = 8, metal = 8, pouch = 7, rubber = 6, plate = 5 }
+local previous = {}
+local state = {}
+local refresh_at, last_step, soft_wait = 0, nil, 0
+local plate_wait = 0
+local last_accent
+
+local seed
+local function roll(n)
+	seed = ((seed or (time_global() % 2147483646 + 1)) * 16807) % 2147483647
+	local value = seed / 2147483647
+	if n then return math.floor(value * n) + 1 end
+	return value
+end
+
+local function play_gear(actor, kind, gain, delay)
+	local n = sizes[kind]
+	local i = roll(n - (previous[kind] and 1 or 0))
+	if previous[kind] and i >= previous[kind] then i = i + 1 end
+	previous[kind] = i
+	local snd = xr_sound.get_safe_sound_object("actor\\gear_steps\\" .. kind .. i)
+	snd:play_no_feedback(actor, sound_object.s2d, delay, vector(), gain * (0.90 + roll() * 0.15))
+end
+
+local function filled(list)
+	for _, rec in list:ipairs() do
+		if rec.sect and rec.sect ~= "?" and (rec.count or 0) > 0 then return true end
+	end
+	return false
+end
+
+local function refresh(actor, now)
+	local rig = razgruzka.worn_section()
+	state.rig = rig == "razgruzka" and 2 or (rig and 1 or 0)
+	state.loaded = rig and filled(razgruzka.load_mtv_content())
+	state.pouch = actor:object("podsumok") ~= nil
+	state.full = state.pouch and filled(razgruzka.load_pouch_content())
+	local belt = sivol_belt.best_belt()
+	state.belt = belt ~= nil
+	state.steel = belt and sivol_belt.is_reinforced(belt:section())
+	state.arts = 0
+	if belt then
+		for i = 0, actor:belt_count() - 1 do
+			local item = actor:item_on_belt(i)
+			if item and item:get_artefact() then state.arts = state.arts + 1 end
+		end
+	end
+	refresh_at = now + 900
+end
+
+local function outfit_sound(s)
+	if not s or s == "without_outfit" or s:find("exo") then return nil end
+	if s:find("scientific") or s:find("ecolog") or s == "protection_outfit" then return "rubber", 0.55 end
+	if s:find("novice") or s == "bandit_outfit" or s == "outfit_bandit_m1" or s == "bandit_gaz_outfit_m1" then return "jacket", 0.45 end
+	if s:find("heavy") or s:find("military") or s:find("specops") or s:find("specnaz") or s:find("bandit_master") or s == "stalker_outfit_m3" then return "armor", 0.52 end
+	return "cloth", 0.58
+end
+
+local function gear_step(actor, section)
+	if gear_volume <= 0 or not actor:alive() then return end
+	local now = time_global()
+	if not last_step or now < last_step or now - last_step > 1500 then
+		refresh_at, last_accent, soft_wait = 0, nil, 0
+	end
+	last_step = now
+	if now >= refresh_at then refresh(actor, now) end
+	local body = get_actor_obj()
+	local gain, chance = 0.83, 0.84
+	if body then
+		if body:is_actor_crouching() or body:is_actor_creeping() then
+			gain, chance = 0.39, 0.53
+		elseif body:is_actor_sprinting() then
+			gain, chance = 1.14, 1.18
+		elseif body:is_actor_running() then
+			gain, chance = 1, 1
+		end
+	end
+	local base, level = outfit_sound(section)
+	local volume = gear_volume * gain
+	if base then play_gear(actor, base, volume * level, 0.012 + roll() * 0.04) end
+	local total, kind, amount = 0, nil, nil
+	local function add(k, weight, strength)
+		if k == "cloth" and base == "cloth" then return end
+		if k == "strap" or k == "leather" then
+			if soft_wait > 0 or (k == "strap" and not straps) or (k == "leather" and not leather) then return end
+			weight, strength = weight * 0.38, strength * 0.61
+		end
+		if last_accent == k then weight = weight * 0.34 end
+		total = total + weight
+		if roll() * total < weight then kind, amount = k, strength end
+	end
+	if base == "cloth" or base == "armor" then add("strap", 0.22, 0.42) end
+	if base == "armor" then add("pouch", 0.32, 0.37) end
+	local rig = state.rig
+	if rig > 0 then
+		add("strap", rig * 0.46, 0.5 + rig * 0.1)
+		add("metal", 0.1 * rig, 0.17)
+		if state.loaded then add("pouch", 0.52 * rig, 0.53) end
+	end
+	if state.pouch then
+		add("cloth", 0.43, 0.41)
+		add("leather", 0.24, 0.39)
+		if state.full then add("pouch", 0.63, 0.43) end
+	end
+	if state.belt then
+		add("leather", 0.55, 0.45)
+		if state.arts > 0 or state.steel then add("metal", 0.16 * state.arts + (state.steel and 0.37 or 0), 0.18 + 0.02 * state.arts) end
+	end
+	if soft_wait > 0 then soft_wait = soft_wait - 1 end
+	last_accent = nil
+	if section and section:find("exo") and plate_wait == 0 and roll() < 0.19 * chance then
+		play_gear(actor, "plate", volume * 0.36, 0.055 + roll() * 0.06)
+		plate_wait = 4
+		return
+	end
+	if plate_wait > 0 then plate_wait = plate_wait - 1 end
+	if kind and roll() < math.min(0.94, total / (total + 0.8) * chance) then
+		play_gear(actor, kind, volume * amount * (gain >= 1 and 0.82 or 1), 0.046 + roll() * 0.085)
+		if kind == "strap" or kind == "leather" then soft_wait = 3 end
+		last_accent = kind
+	end
+end
+
+local function gear_changed()
+	refresh_at = 0
+end
+
 local function on_footstep(obj, power)
 	local outfit = db.actor:get_current_outfit()
+	gear_step(db.actor, outfit and outfit:section())
 	if not outfit then return end
 
 	local is_exo = string.find(outfit:section(), "exo")
@@ -16,5 +148,7 @@ end
 
 
 function attach(sm)
+	gear_changed()
+	sm:subscribe({ signal = "on_inventory_hide", fun = gear_changed })
 	sm:subscribe({ signal = "on_footstep", fun = on_footstep })
 end
