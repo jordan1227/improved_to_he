@@ -14,6 +14,31 @@ end
 function opt_sound:__finalize()
 end
 
+function opt_sound:SetGearVolume(value)
+	self.gear_percent = math.max(0, math.min(100, value))
+	self.gear_label:SetText(tostring(self.gear_percent) .. "%")
+	local track, thumb = self.gear_track, self.gear_thumb
+	thumb:SetWndPos(track:GetPosLeft() + (track:GetWidth() - thumb:GetWidth()) * self.gear_percent / 100, track:GetPosTop())
+end
+
+function opt_sound:UpdateGearSlider(handler)
+	local state = key_state(DIK_keys.MOUSE_1)
+	if state ~= true and (type(state) ~= "number" or state == 0) then
+		self.gear_drag = nil
+		return
+	end
+	local track = self.gear_track
+	local x = handler:GetMousePosX() - handler.dialog:GetPosLeft() - self:GetPosLeft() - track:GetPosLeft()
+	local y = handler:GetMousePosY() - handler.dialog:GetPosTop() - self:GetPosTop() - track:GetPosTop()
+	if self.gear_drag == nil then
+		self.gear_drag = x >= 0 and x <= track:GetWidth() and y >= -2 and y < track:GetHeight() + 2
+	end
+	if not self.gear_drag then return end
+	local width = self.gear_thumb:GetWidth()
+	local fraction = (x - width / 2) / (track:GetWidth() - width)
+	self:SetGearVolume(5 * math.floor(fraction * 20 + 0.5))
+end
+
 function opt_sound:InitControls(x, y, xml, handler)
 	self:Init(x, y, 738, 416)
 	self:SetAutoDelete(true)
@@ -28,6 +53,13 @@ function opt_sound:InitControls(x, y, xml, handler)
 	local cap_music = xml:InitStatic("tab_sound:cap_musicvolume", self)
 	local cap_exo = xml:InitStatic("tab_sound:cap_exo_vol", self)
 	local cap_steps = xml:InitStatic("tab_sound:cap_steps_vol", self)
+	local gear = xml:InitStatic("tab_sound:cap_gear_volume", self)
+	register_hint(handler, gear, "sound_cap_gear", "ui_mm_gear_volume", "ui_mm_gear_volume_desc")
+	self.gear_label = xml:InitStatic("tab_sound:gear_percent", self)
+	self.gear_track = xml:InitFrameLine("tab_sound:track_gear_volume", self)
+	self.gear_thumb = xml:Init3tButton("tab_sound:gear_thumb", self)
+	self.gear_thumb:SetWidth(self.gear_thumb:GetWidth() * math.min(1, 4 * device().height / (3 * device().width)))
+	self:SetGearVolume(game_options.gear_volume_percent())
 	local cap_device = xml:InitStatic("tab_sound:cap_snd_device", self)
 	local cap_eax = xml:InitCheck("tab_sound:check_eax", self)
 
