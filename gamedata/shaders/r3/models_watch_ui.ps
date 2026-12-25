@@ -2,10 +2,9 @@
 #define HE_WATCH_FACE_U float3(1.5754, 0.0017, -0.2887)
 #define HE_WATCH_FACE_V float3(-0.0031, 2.8875, -0.2151)
 #include "common.h"
-#include "he_watch_common.h"
 #include "watch_ui_common.h"
 #include "electronics_problems.h"
-#include "screenspace_hud_raindrops.h" // NLC: rain drops ( as models_pda_screen.ps )
+#include "he_watch_common.h"
 
 uniform float4 m_he_watch_psy; // x = psy health 0..1; y/z/w reserved
 
@@ -74,20 +73,21 @@ struct 	v2p
 float4 main(v2p I) : SV_Target
 {
 	if (m_he_watch_debug.x > 0.5) return he_watch_debug_map(I.tc0, float3(0.6, 0.6, 0.6)); // NLC mesh map (he_watch_common.h)
-	// NLC: rain drops on the watch face ( ssfx_hud_drops_1.y: rain intensity with cover, none under a roof )
-	float drop_col = 0;
-	if (ssfx_hud_drops_1.y > 0)
+	// NLC: the bezel pieces reuse one patch of the uv ( below ): no face there, so no drops
+	bool on_bezel = I.tc0.x > 0.378 && I.tc0.x < 0.461 && I.tc0.y > 0.470 && I.tc0.y < 0.553;
+	// the face itself crosses that patch above and below the health bar ( a stray line on the body page ). The bezel's uv is
+	// stretched ten times wider, so its uv changes ten times less per pixel; the smaller axis, as a tilt only shrinks the other one
+	const float2 he_dx = ddx(I.tc0), he_dy = ddy(I.tc0);
+	const float he_rate = abs(he_dx.x * he_dy.y - he_dx.y * he_dy.x) / max(max(length(he_dx), length(he_dy)), 1e-7) * screen_res.y;
+	on_bezel = on_bezel && he_rate < 1.2;
+	// NLC: the redesigned face covers the disc; the bezel and what lies outside the disc keep the artwork
+	[branch] if (nlc_wf_on() && !on_bezel)
 	{
-		float4 Layer0 = s_hud_rain.Sample(smp_base, (I.tc0 + float2(0, -ssfx_hud_drops_1.x * 0.01f)) * 1.0f);
-		float4 Layer1 = s_hud_rain.Sample(smp_base, I.tc0 * 2.5f);
-		float3 drops = ssfx_process_drops(Layer0, 0.1f, 0.4f) + ssfx_process_drops(Layer1, 0.2f, 1.0f);
-		drops.xy = clamp(drops.xy, -1.0f, 1.0f);
-		drops *= ssfx_hud_drops_1.y;
-		I.tc0 -= drops.xy * 0.02f;
-		drop_col = saturate(Layer0.x + Layer1.x) * drops.z * 0.15f;
+		const float2 he_at = (float2(dot(HE_WATCH_FACE_U, float3(I.tc0, 1.0)), dot(HE_WATCH_FACE_V, float3(I.tc0, 1.0))) - float2(0.5, 1.2275)) * float2(183.3, 100.0);
+		if (dot(he_at, he_at) < 143.5 * 143.5) return float4(nlc_wf_piece(I.tc0), 1.0);
 	}
-
-	float2 coords = he_watch_distort_uv(I.tc0);
+	float2 coords = on_bezel ? I.tc0 : he_watch_distort_uv(I.tc0);
+	if (coords.x > 0.376 && coords.x < 0.463 && coords.y > 0.468 && coords.y < 0.555) coords = I.tc0; // nor may the face show a piece of the bezel
 
 	float4	t_base 	= s_base.Sample( smp_base, coords );
 
@@ -128,6 +128,6 @@ float4 main(v2p I) : SV_Target
 	t_base.rgb = lerp(watchBgColor(), t_base.rgb, brightness);
 
 	//Output
-	// NLC (docs/WATCH_DISPLAY_DESIGN.md 3.2 A6): rain drops sit on the glass, outside the display signal (seen on a dead face)
-	return float4(he_watch_apply_signal(t_base.rgb, I.tc0) + drop_col, 1.f);
+	// NLC (docs/WATCH_DISPLAY_DESIGN.md 3.2 A6): rain drops sit on the glass, outside the display signal: ssfx_hud_glass.ps
+	return float4(he_watch_apply_signal(t_base.rgb, I.tc0), 1.f);
 }

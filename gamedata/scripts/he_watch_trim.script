@@ -6,22 +6,19 @@
 -- 1.0 power, rot 10 deg per 1.0 power). Layers run only while the left-hand watch view
 -- is alive (allcore_hide.is_left_view_live).
 --
--- TRIM_POS / TRIM_ROT are the shipped values (all zero = no layers, no cost).
--- Tuner (TUNER_ENABLED): hold Right Ctrl with the watch up.
---   Numpad 4 / 6   x - / +           Numpad 8 / 2   y + / -           Numpad 7 / 1   z + / -
---   + Right Shift  rotates instead:  4 / 6 yaw,      8 / 2 pitch,     7 / 1 roll
---   Numpad + / -   step x2 / x0.5    Numpad 5  reset to 0             Numpad Enter  print
--- Current values also go to the log when the watch is lowered. Copy them into
--- TRIM_POS / TRIM_ROT below. Set TUNER_ENABLED = false (or drop this module from the
--- addons list) for a release build.
+-- Values: config/misc/he_watch_hud.ltx [he_watch_trim]; exoskeleton watches have their own (exo_pos, exo_rot).
+-- Console:
+--   fl he_watch_trim.tuner(true)             keys below, values on screen; tuner(false) = off
+--   fl he_watch_trim.set(x, y, z, p, y, r)   metres, degrees; edits the kind of watch worn now
+--   fl he_watch_trim.revert()                back to the ltx
+--   fl he_watch_trim.dump()                  print the ltx lines to the log
+-- Tuner keys: hold Right Ctrl or Right Alt with the watch raised over a weapon
+--   [ / ]   x -/+        ; / '   y -/+        - / =   z -/+
+--   + Right Shift: [ / ]   yaw       ; / '   pitch      - / =   roll
+--   PgDn / PgUp  step x0.5 / x2      Delete  back to the ltx      Enter   dump
 
--- Off in normal play. Set to true to re-tune; the module starts from TRIM_POS / TRIM_ROT.
-local TUNER_ENABLED = false
-
--- Shipped trim, applied every left-hand raise. pos: metres {x, y, z}; rot: degrees {pitch, yaw, roll}.
--- Measured in game (roll 345 in the tuner is the same pose as -15).
-local TRIM_POS = { -0.070, -0.05, 0.02 }
-local TRIM_ROT = { -2.5, 0, -15 }
+local SECT = "he_watch_trim"
+local tuning = false
 
 local POS_UNIT = 0.1
 local ROT_UNIT = 10.0
@@ -31,8 +28,38 @@ local POWER_EPS = 1e-4
 local POS_ANMS = { [[he_watch\left_hand_x.anm]], [[he_watch\left_hand_y.anm]], [[he_watch\left_hand_z.anm]] }
 local ROT_ANMS = { [[he_watch\left_hand_pitch.anm]], [[he_watch\left_hand_yaw.anm]], [[he_watch\left_hand_roll.anm]] }
 
-local pos = { TRIM_POS[1], TRIM_POS[2], TRIM_POS[3] }
-local rot = { TRIM_ROT[1], TRIM_ROT[2], TRIM_ROT[3] }
+-- kind = "" (normal watch) or "exo_"; sets[kind] = { pos, rot }, pos / rot = the set in use
+local sets = nil
+local kind_now = ""
+local pos, rot = { 0, 0, 0 }, { 0, 0, 0 }
+
+local function read_triple(key)
+	local out = {}
+	local ini = system_ini()
+	if ini:section_exist(SECT) and ini:line_exist(SECT, key) then
+		for n in string.gmatch(ini:r_string(SECT, key), "[^,%s]+") do out[#out + 1] = tonumber(n) end
+	end
+	if #out ~= 3 then
+		log2("! [he_watch_trim] [%s] %s: three numbers expected", SECT, key)
+		return { 0, 0, 0 }
+	end
+	return out
+end
+
+local function use_set(kind)
+	if not sets then
+		sets = {}
+		for _, k in ipairs({ "", "exo_" }) do sets[k] = { pos = read_triple(k .. "pos"), rot = read_triple(k .. "rot") } end
+	end
+	kind_now = kind
+	pos, rot = sets[kind].pos, sets[kind].rot
+end
+
+local function worn_kind()
+	if not (watch_gate and watch_gate.has_watch()) then return "" end
+	local visual = watch_gate.watch_meshes()
+	return visual and string.find(visual, "exo", 1, true) and "exo_" or ""
+end
 local step_pos = 0.002
 local step_rot = 0.5
 local STEP_MIN, STEP_MAX = 0.0002, 0.05
@@ -76,11 +103,11 @@ local function stop_all()
 	active_layers = {}
 end
 
-local function format_values()
-	return string.format(
-		"TRIM_POS = { %.4f, %.4f, %.4f }   TRIM_ROT = { %.2f, %.2f, %.2f }",
-		pos[1], pos[2], pos[3], rot[1], rot[2], rot[3]
-	)
+function dump()
+	if not sets then use_set(worn_kind()) end
+	log2("[he_watch_trim] misc\\he_watch_hud.ltx [%s], %s:", SECT, kind_now == "" and "normal watch" or "exoskeleton watch")
+	log2("%spos = %.4f,%.4f,%.4f", kind_now, pos[1], pos[2], pos[3])
+	log2("%srot = %.2f,%.2f,%.2f", kind_now, rot[1], rot[2], rot[3])
 end
 
 local function remove_overlay()
@@ -117,8 +144,8 @@ end
 
 local function overlay_line()
 	return string.format(
-		"pos x%.3f y%.3f z%.3f  rot p%.1f y%.1f r%.1f  step %.4f m / %.2f deg",
-		pos[1], pos[2], pos[3], rot[1], rot[2], rot[3], step_pos, step_rot
+		"%s  pos x%.3f y%.3f z%.3f  rot p%.1f y%.1f r%.1f  step %.4f m / %.2f deg",
+		kind_now == "" and "watch" or "EXO watch", pos[1], pos[2], pos[3], rot[1], rot[2], rot[3], step_pos, step_rot
 	)
 end
 
@@ -126,6 +153,22 @@ local function clamp(v, lo, hi)
 	if v < lo then return lo end
 	if v > hi then return hi end
 	return v
+end
+
+-- back to the values of the ltx (the kind of watch worn now)
+function revert()
+	sets = nil
+	use_set(worn_kind())
+end
+
+function set(x, y, z, p, yw, r)
+	use_set(worn_kind())
+	local v = { x, y, z, p, yw, r }
+	for i = 1, 3 do
+		pos[i] = tonumber(v[i]) or pos[i]
+		rot[i] = tonumber(v[i + 3]) or rot[i]
+	end
+	dump()
 end
 
 -- One key action; returns true when it changed a value.
@@ -138,10 +181,9 @@ local function apply_action(kind, axis, sign)
 		step_pos = clamp(step_pos * (sign > 0 and 2 or 0.5), STEP_MIN, STEP_MAX)
 		step_rot = clamp(step_rot * (sign > 0 and 2 or 0.5), ROT_STEP_MIN, ROT_STEP_MAX)
 	elseif kind == "reset" then
-		pos = { 0, 0, 0 }
-		rot = { 0, 0, 0 }
+		revert()
 	elseif kind == "print" then
-		log2("[he_watch_trim] %s", format_values())
+		dump()
 		return false
 	end
 	return true
@@ -150,25 +192,25 @@ end
 local function build_bindings(with_rot)
 	local d = DIK_keys
 	local b = {
-		{ d.DIK_ADD, "step", 0, 1 },
-		{ d.DIK_SUBTRACT, "step", 0, -1 },
-		{ d.DIK_NUMPAD5, "reset", 0, 0, true },
-		{ d.DIK_NUMPADENTER, "print", 0, 0, true },
+		{ d.DIK_PRIOR, "step", 0, 1, true },
+		{ d.DIK_NEXT, "step", 0, -1, true },
+		{ d.DIK_DELETE, "reset", 0, 0, true },
+		{ d.DIK_RETURN, "print", 0, 0, true },
 	}
 	local kind = with_rot and "rot" or "pos"
 	-- Rotation axes: 1 pitch, 2 yaw, 3 roll. Position axes: 1 x, 2 y, 3 z.
 	local ax = with_rot and { x = 2, y = 1, z = 3 } or { x = 1, y = 2, z = 3 }
-	b[#b + 1] = { d.DIK_NUMPAD4, kind, ax.x, -1 }
-	b[#b + 1] = { d.DIK_NUMPAD6, kind, ax.x, 1 }
-	b[#b + 1] = { d.DIK_NUMPAD8, kind, ax.y, 1 }
-	b[#b + 1] = { d.DIK_NUMPAD2, kind, ax.y, -1 }
-	b[#b + 1] = { d.DIK_NUMPAD7, kind, ax.z, 1 }
-	b[#b + 1] = { d.DIK_NUMPAD1, kind, ax.z, -1 }
+	b[#b + 1] = { d.DIK_LBRACKET, kind, ax.x, -1 }
+	b[#b + 1] = { d.DIK_RBRACKET, kind, ax.x, 1 }
+	b[#b + 1] = { d.DIK_SEMICOLON, kind, ax.y, -1 }
+	b[#b + 1] = { d.DIK_APOSTROPHE, kind, ax.y, 1 }
+	b[#b + 1] = { d.DIK_MINUS, kind, ax.z, -1 }
+	b[#b + 1] = { d.DIK_EQUALS, kind, ax.z, 1 }
 	return b
 end
 
 local function poll_tuner(now)
-	if not key_down(DIK_keys.DIK_RCONTROL) then
+	if not (key_down(DIK_keys.DIK_RCONTROL) or key_down(DIK_keys.DIK_RMENU)) then
 		held = {}
 		return
 	end
@@ -207,9 +249,7 @@ local function on_update()
 		and allcore_hide ~= nil and allcore_hide.is_left_view_live ~= nil and allcore_hide.is_left_view_live()
 	if not live then
 		if was_live then
-			if TUNER_ENABLED and (dirty or has_trim()) then
-				log2("[he_watch_trim] %s", format_values())
-			end
+			if dirty then dump() end
 			stop_all()
 			remove_overlay()
 			held = {}
@@ -218,8 +258,9 @@ local function on_update()
 		end
 		return
 	end
+	if not was_live then use_set(worn_kind()) end
 	was_live = true
-	if TUNER_ENABLED then
+	if tuning then
 		poll_tuner(time_global())
 		show_overlay(overlay_line())
 	end
@@ -234,6 +275,13 @@ local function reset()
 	held = {}
 	dirty = false
 	was_live = false
+end
+
+function tuner(on)
+	tuning = on ~= false
+	if tuning and sivol_watch_fit then sivol_watch_fit.tuner(false) end -- the same keys
+	if not tuning then remove_overlay() end
+	log2("[he_watch_trim] tuner %s", tuning and "on: raise the watch over a weapon, hold Right Ctrl" or "off")
 end
 
 function attach(sm)

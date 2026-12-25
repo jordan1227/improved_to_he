@@ -12,15 +12,15 @@ function l_special  (shader, t_base, t_second, t_detail)
 end
 
 function normal   (shader, t_base, t_second, t_detail)
-  shader:begin    ("model_env_lq","ssfx_hud_glass") -- NLC: rain drops on the watch glass
+  shader:begin    ("nlc_watch_glass","ssfx_hud_glass") -- NLC: rain and frost on the watch glass
       : fog       (true)
       : zb        (true,false)
-      : blend     (true,blend.srcalpha,blend.invsrcalpha)
+      : blend     (true,blend.one,blend.invsrcalpha)
       : aref      (true,0)
       : sorting   (3,true)
 	shader: dx10texture ("s_base", t_base)
 	shader:	dx10texture ("s_env", "sky\\sky_5_cube")
-	shader: dx10texture ("s_hud_rain", "fx\\hud_rain") -- NLC
+	shader: dx10texture ("s_ice_glass", "fx\\nlc_ice_glass") -- NLC
 
 	shader: dx10sampler ("smp_base")
 	shader: dx10sampler ("smp_rtlinear")

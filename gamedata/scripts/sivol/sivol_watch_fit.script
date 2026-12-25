@@ -9,6 +9,7 @@
 --   fl sivol_watch_fit.set(r, t, s, sl, li, si)
 --   fl sivol_watch_fit.model_only(true)         edit only the hand model worn now (default: all models)
 --   fl sivol_watch_fit.link(true)               the status pods move with the watch (ltx: link = 1)
+--   fl sivol_watch_fit.exo_pods(20)             extra turn of the pods for exoskeleton watches (ltx: exo_pods_roll)
 --   fl sivol_watch_fit.reset()                  zero the edited values
 --   fl sivol_watch_fit.revert()                 drop session values, back to watch_fit.ltx
 --   fl sivol_watch_fit.dump()                   print the ltx lines to the log
@@ -36,6 +37,7 @@ local only_model = false
 local next_apply = 0
 local link_ses = nil       -- session switch for the pods following the watch; nil = watch_fit.ltx
 local link_cfg = false
+local exo_pods_roll = 0    -- extra roll of the pods beside an exoskeleton watch, which sits further round the arm
 local bone = nil           -- bind pose of the pods' anchor bone, false when the ltx has none
 local followed = nil       -- signature of the anchor offset in force, nil = the anchor's own placement
 local tuning = false
@@ -75,6 +77,7 @@ local function load_global()
 	local zero = { 0, 0, 0, 0, 0, 0 }
 	global_cfg = ini:section_exist(MAIN) and read_values(MAIN, zero) or zero
 	link_cfg = ini:line_exist(MAIN, "link") and tonumber(ini:r_string(MAIN, "link")) == 1 or false
+	exo_pods_roll = ini:line_exist(MAIN, "exo_pods_roll") and tonumber(ini:r_string(MAIN, "exo_pods_roll")) or 0
 	bone = false
 	local sect = MAIN .. "_anchor"
 	if ini:section_exist(sect) and ini:line_exist(sect, "anchor") then
@@ -200,6 +203,10 @@ local function follow(visual, rec, v)
 	if not (bone and level.nlc_hud_anchor_offset and sivol_hand_status and sivol_hand_status.anchor_pose) then return end
 	local pos, rot = sivol_hand_status.anchor_pose(bone.anchor)
 	if not pos then return end
+	if string.find(visual, "exo", 1, true) then
+		v = copy(v)
+		v[ROLL] = v[ROLL] + exo_pods_roll
+	end
 	local want = linked() and watch_gate.has_watch() and not is_zero(v)
 	if not (want or followed) then return end
 	local epoch = level.nlc_hud_anchor_epoch and level.nlc_hud_anchor_epoch() or 0
@@ -312,6 +319,13 @@ function link(on)
 	link_ses = (on and on ~= 0) and true or false
 	apply()
 	log2("[sivol_watch_fit] status pods %s the watch", link_ses and "move with" or "do not follow")
+end
+
+function exo_pods(deg)
+	load_global()
+	exo_pods_roll = tonumber(deg) or exo_pods_roll
+	apply()
+	log2("[sivol_watch_fit] exo_pods_roll = %s (session; config/misc/watch_fit.ltx)", tostring(exo_pods_roll))
 end
 
 function revert()

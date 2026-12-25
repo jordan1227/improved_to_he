@@ -71,7 +71,8 @@ end
 -- Read by sivol_hand_status (numbers only while the display works, glitch, battery pod).
 local DS_ON, DS_LOW, DS_DEAD, DS_OUTAGE, DS_BOOT = 0, 1, 2, 3, 4
 local LOW_CHARGE = 0.15
-local BOOT_MS = 600
+local BOOT_MS = 1000 -- the redesigned face shows all segments for the first 0.8 s (nlc_watch_face.h)
+local boot_due = false -- power came back while nobody looked: the boot plays at the next raise
 local disp_state, disp_since, disp_init = DS_ON, 0, false
 local disp_charge = 1
 
@@ -79,6 +80,13 @@ local function display_target(now)
     if not (watch_gate.has_watch() and powered and disp_charge > 0) then return DS_DEAD end
     if now < outage_until then return DS_OUTAGE end
     return disp_charge < LOW_CHARGE and DS_LOW or DS_ON
+end
+
+-- the watch is up in front of the eyes (or nearly)
+local function in_view()
+    if not (allcore_hide and allcore_hide.watch_view_info) then return false end
+    local phase, k, _, closing = allcore_hide.watch_view_info()
+    return phase ~= nil and not closing and (phase == "active" or (phase == "raising" and k >= 0.4))
 end
 
 local function update_display()
@@ -89,9 +97,15 @@ local function update_display()
         disp_init = true
         disp_state, disp_since = t, now - 10000 -- after a load or a new game: no fade or boot replay
     elseif t == DS_DEAD or t == DS_OUTAGE then
+        boot_due = false
         if disp_state ~= t then disp_state, disp_since = t, now end
     elseif disp_state == DS_DEAD or disp_state == DS_OUTAGE then
-        disp_state, disp_since = DS_BOOT, now -- power back (new battery) or the outage is over
+        -- power back (new battery) or the outage is over
+        boot_due = not in_view()
+        disp_state, disp_since = boot_due and t or DS_BOOT, now
+    elseif boot_due and in_view() then
+        boot_due = false
+        disp_state, disp_since = DS_BOOT, now
     elseif disp_state == DS_BOOT then
         if now - disp_since >= BOOT_MS then disp_state, disp_since = t, now end
     elseif disp_state ~= t then
@@ -113,6 +127,7 @@ end
 
 local function reset()
     outage_until, surge_until, surge_strength = 0, 0, 0
+    boot_due = false
     disp_state, disp_since, disp_init, disp_charge = DS_ON, 0, false, 1
     powered, operational, had_actor = true, true, false
     if vergas_watch and vergas_watch.g_watch then
@@ -124,6 +139,12 @@ end
 --   fl he_watch_status.debug_charge(0.04)     set the worn watch's charge (condition) 0..1
 --   fl he_watch_status.debug_outage(6000)     EMP outage of N ms (the watch's critical malfunction)
 --   fl he_watch_status.debug_surge(0.6, 5000) pre-critical interference of this strength for N ms
+--   fl he_watch_status.debug_boot()           the power-on moment at the next raise of the watch
+function debug_boot()
+    boot_due = true
+    log2("[he_watch_status] boot at the next raise")
+end
+
 function debug_charge(v)
     local watch = db.actor and db.actor:object("device_watch")
     if not watch then log2("[he_watch_status] no device_watch") return end

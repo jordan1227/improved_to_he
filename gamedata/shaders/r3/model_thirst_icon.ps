@@ -28,8 +28,10 @@ float get_noise(float2 co)
 float4 main(v2p I) : SV_Target
 {
 	if (m_he_watch_debug.x > 0.5) return he_watch_debug_map(I.tc0, float3(0.1, 1.0, 1.0)); // NLC mesh map (he_watch_common.h)
+	[branch] if (nlc_wf_on()) return float4(nlc_wf_piece(I.tc0), 1.0); // NLC: the redesigned face (nlc_watch_face.h)
     float2 he_face_uv = I.tc0;
     I.tc0 = he_watch_distort_uv(I.tc0);
+    float2 he_seen_uv = he_watch_loose_uv; // NLC: what spans several tiles is bent by a drop or a tear as in the others
     //Color and other settings
     float4 background_col = float4(16.0, 18.0, 20.0, 255.0) / 255.0; //Background color
 	float f_min = 0.15; //Lowest value of X
@@ -53,7 +55,7 @@ float4 main(v2p I) : SV_Target
 
 	// NLC: page 2 with the body figure: its share of the radiation number (he_watch_common.h, tile in clock UV)
 	// NLC (docs/WATCH_DISPLAY_DESIGN.md 7.7): thirst moved to the hand pods; page 1 shows its share of the radiation row
-	float2 he_cuv = float2(0.2937 * he_face_uv.x + 0.3530, 0.5384 * he_face_uv.y + 1.9168);
+	float2 he_cuv = float2(0.2937 * he_seen_uv.x + 0.3530, 0.5384 * he_seen_uv.y + 1.9168);
 	t_base.xyz = he_watch_rad_row(t_base.xyz, he_cuv, false);
 	t_base.xyz = he_watch_page2(t_base.xyz, he_cuv, false);
 	return float4(he_watch_apply_signal(t_base.xyz, he_face_uv), 1.0);

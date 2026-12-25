@@ -367,4 +367,7 @@ float3 he_watch_page2_blank(float3 base)
 {
     return lerp(base, he_watch_page2_bg, he_watch_body_hide());
 }
+#ifndef HE_WATCH_NO_LINES // the pieces of the display; not the backlight
+#include "nlc_watch_face.h" // the redesigned face (docs/WATCH_DISPLAY_DESIGN.md 8)
+#endif
 #endif

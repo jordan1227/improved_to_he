@@ -1,0 +1,100 @@
+-- NLC: the redesigned watch face, "field LCD" (docs/WATCH_DISPLAY_DESIGN.md 8; shaders/r3/nlc_watch_face.h).
+-- Feeds the values the old face did not have; everything else comes from ogsr_shaders_control.script.
+--   fl sivol_watch_face.on(false)   the old face (session; config/misc/hand_status.ltx [watch_face] enabled)
+--   fl sivol_watch_face.on(true)
+
+local TICK_MS = 200
+local DATE_MS, DATE_FADE_MS = 1000, 250 -- the date in the pulse strip after each raise of the hand
+local RAISED_K = 0.6                    -- share of the raise after which the watch can be read (as hand_status raise_k)
+local PARTS = { { "head" }, { "body" }, { "left_arm", "arm" }, { "right_arm", "arm" }, { "left_leg", "leg" }, { "right_leg", "leg" } }
+
+local face_on = true
+local next_tick = 0
+local stamina, exo = 1, 0
+local weekday, day, month = 0, 1, 5
+local bleeds, broken, splints = 0, 0, 0
+local raised, raised_at = false, -100000
+
+function enabled() return face_on end
+
+local function read_limbs()
+	bleeds, broken, splints = 0, 0, 0
+	if not (body_health and body_health.enabled and body_health.enabled()) then return end
+	for i, part in ipairs(PARTS) do
+		local bit, name, zone = 2 ^ (i - 1), part[1], part[2]
+		if body_health.bleeding(name) > 0.001 then bleeds = bleeds + bit end
+		if zone and sivol_actor_crit and body_health.fracture(name) > 0.001 then
+			local st = sivol_actor_crit.injury_state(zone)
+			if st == "splinted" then
+				splints = splints + bit
+			elseif st == "severe" then
+				broken = broken + bit
+			end
+		end
+	end
+end
+
+-- the day of the month is the one the traders' schedules go by (level.get_time_days)
+local function read_date()
+	local y, m = game.get_game_time():get()
+	day, month = level.get_time_days(), m
+	local yy, mm = y, m
+	if mm < 3 then yy, mm = yy - 1, mm + 12 end
+	local h = (day + math.floor(13 * (mm + 1) / 5) + yy + math.floor(yy / 4) - math.floor(yy / 100) + math.floor(yy / 400)) % 7
+	weekday = (h + 5) % 7 -- 0 = Monday
+end
+
+local function hand_raised()
+	if not (allcore_hide and allcore_hide.watch_view_info) then return false end
+	local phase, k, _, closing = allcore_hide.watch_view_info()
+	if not phase or closing then return false end
+	return phase == "active" or (phase == "raising" and k >= RAISED_K)
+end
+
+local function on_update()
+	local actor = db.actor
+	if not (actor and actor:alive()) then return end
+	local now = time_global()
+	if now >= next_tick or now + TICK_MS < next_tick then
+		next_tick = now + TICK_MS
+		stamina = math.max(0, math.min(1, actor.power or 1))
+		local visual = watch_gate and watch_gate.watch_meshes() or nil
+		exo = visual and string.find(visual, "exo", 1, true) and 1 or 0
+		read_date()
+		read_limbs()
+	end
+	if not face_on then
+		shader_set_custom_param("m_nlc_face", 0, 0, 0, 0)
+		return
+	end
+
+	local up = hand_raised()
+	-- the date comes after the power-on moment (he_watch_status state 4 = boot)
+	local booting = he_watch_status ~= nil and he_watch_status.display_state ~= nil and he_watch_status.display_state() == 4
+	if up and (booting or not raised) then raised_at = now end
+	raised = up
+	local date_k = up and math.max(0, math.min(1, 1 - (now - raised_at - DATE_MS) / DATE_FADE_MS)) or 0
+
+	local phase, rate
+	if sivol_hand_status and sivol_hand_status.heart_clock then phase, rate = sivol_hand_status.heart_clock() end
+	if not phase then
+		rate = 70 / 60
+		phase = (now * 0.001 * rate) % 1
+	end
+	shader_set_custom_param("m_nlc_face", 1, stamina, exo, date_k)
+	shader_set_custom_param("m_nlc_face_2", weekday, day, month, phase)
+	shader_set_custom_param("m_nlc_face_3", rate, bleeds, broken, splints)
+end
+
+function on(v)
+	face_on = v ~= false
+	log2("[sivol_watch_face] %s (session; config/misc/hand_status.ltx [watch_face] enabled)", face_on and "the redesigned face" or "the old face")
+end
+
+function attach(sm)
+	local ini = system_ini()
+	if ini:section_exist("watch_face") and ini:line_exist("watch_face", "enabled") then
+		face_on = ini:r_bool("watch_face", "enabled")
+	end
+	sm:subscribe({ signal = "on_update", fun = on_update })
+end

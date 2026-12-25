@@ -4,13 +4,26 @@
 // (static colour, set by sivol_hand_status.script) carries tint and per-pod alpha.
 uniform float4 m_hand_status;   // x = global alpha, y = brightness (0 = not set: 1), z = look 0 perception .. 1 watch,
                                 // w = seconds since the look last changed (boot sweep)
-uniform float4 m_hand_status_2; // x/y = facing fade (vertex shader), z = perception breathing depth, w reserved
+uniform float4 m_hand_status_2; // x/y = facing fade (vertex shader), z = perception breathing depth, w = 1 print / ink look
+// docs/WATCH_DISPLAY_DESIGN.md 8: the print / ink look: marks on the cloth instead of a hologram
+uniform float4 m_hand_cloth;   // x = the weave shows through 0..1, y = wear of the ink (bare hand), z = darker on the slopes, w = unlit part of a gauge
+uniform float4 m_hand_gauge_1; // values 0..1 by slot (atlas blue channel): satiety, thirst, power, bleeding
+uniform float4 m_hand_gauge_2; // battery, sleep, health, radiation
+
+float hs_noise(float2 p)
+{
+    float2 i = floor(p), f = frac(p);
+    f = f * f * (3.f - 2.f * f);
+    #define HS_H(o) frac(sin(dot(i + o, float2(12.9898f, 78.233f))) * 43758.5453f)
+    return lerp(lerp(HS_H(float2(0, 0)), HS_H(float2(1, 0)), f.x), lerp(HS_H(float2(0, 1)), HS_H(float2(1, 1)), f.x), f.y);
+}
 
 struct hs_vert_out
 {
     float2 tc0 : TEXCOORD0;
     float4 c : COLOR0;
     float2 info : TEXCOORD1;
+    float3 local : TEXCOORD2; // xy = place on the sleeve, mm; z = how much it faces the eye
     float4 P : SV_Position;
 };
 
@@ -20,6 +33,34 @@ float4 main(hs_vert_out I) : SV_Target
 
     float look = saturate(m_hand_status.z);
     float bright = m_hand_status.y > 0.f ? m_hand_status.y : 1.f;
+
+    // gauges: red 0, green = place along the gauge, blue = slot. Lit up to the pod's value
+    float lit = 1.f;
+    if (t.r < 0.5f)
+    {
+        float vals[8] = {m_hand_gauge_1.x, m_hand_gauge_1.y, m_hand_gauge_1.z, m_hand_gauge_1.w, m_hand_gauge_2.x, m_hand_gauge_2.y, m_hand_gauge_2.z, m_hand_gauge_2.w};
+        float val = vals[clamp(int(t.b * 255.f / 16.f + 0.5f), 0, 7)];
+        lit = lerp(m_hand_cloth.w, 1.f, step(t.g, val) * step(0.004f, val));
+        t.rgb = 1.f;
+    }
+
+    [branch] if (m_hand_status_2.w > 0.5f)
+    {
+        float2 p = I.local.xy;
+        float px = max(length(fwidth(p)), 1e-3f); // mm per pixel
+        // twill: the threads break the paint; gone where a thread is smaller than a pixel
+        float thread = 0.5f + 0.5f * sin(dot(p, float2(3.1f, 6.2f)));
+        float weave = saturate(m_hand_cloth.x) * thread * saturate(1.6f - px * 2.f);
+        float worn = 1.f - saturate(m_hand_cloth.y) * (1.f - look) * smoothstep(0.42f, 0.72f, 0.6f * hs_noise(p * 0.55f) + 0.4f * hs_noise(p * float2(1.3f, 2.9f) + 7.f));
+        float edge = smoothstep(0.12f, 0.62f, t.a);
+        bool soft_disc = I.tc0.x > 0.75f && I.tc0.y > 0.0625f && I.tc0.y < 0.125f; // the halo behind a pod
+        bool hint = I.tc0.y > 0.25f && I.tc0.y < 0.5f; // the control hints
+        if (soft_disc) { edge = t.a; }
+        if (soft_disc || hint) { weave = 0.f; worn = 1.f; }
+        float shade = lerp(1.f, saturate(0.35f + 0.65f * I.local.z), saturate(m_hand_cloth.z));
+        float alpha2 = edge * lit * (1.f - weave) * worn * I.c.a * saturate(m_hand_status.x) * I.info.x;
+        return float4(I.c.rgb * bright * shade, saturate(alpha2));
+    }
 
     // perception: soft strokes that breathe slowly; watch: crisper edges with a faint scanline shimmer and flicker
     float soft_a = t.a;

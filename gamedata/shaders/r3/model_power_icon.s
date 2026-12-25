@@ -11,5 +11,6 @@ function normal   (shader, t_base, t_second, t_detail)
       : scope_pass  (true)
 	shader:dx10texture	("s_base",	t_base)
 	shader:dx10texture	("s_he_heart",	"act\\watch\\icon_health") -- NLC: heart on page 2 (body figure layout)
+	shader:dx10texture	("s_nlc_face",	"act\\watch\\nlc_face") -- NLC: the redesigned face (nlc_watch_face.h)
 	shader:dx10sampler	("smp_base")	
 end
