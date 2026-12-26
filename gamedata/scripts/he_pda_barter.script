@@ -119,12 +119,32 @@ end
 -------------------------------------------------------------------------------
 -- Visits
 -------------------------------------------------------------------------------
+-- Minute of a { day, h, m } stamp on the continuous clock. Old saves hold a monthly gm, so it is not used.
+local function stamp_minutes(s)
+    return ((s.day or 1) - 1) * 1440 + (s.h or 0) * 60 + (s.m or 0)
+end
+
+-- Restock time on the continuous clock, or nil. Old saves hold rec.restock on the same clock as
+-- rec.seen.gm, so their difference is the wait counted from that visit.
+local function restock_time(rec)
+    if rec.restock and rec.seen then
+        return stamp_minutes(rec.seen) + rec.restock - (rec.seen.gm or 0)
+    end
+    return rec.restock_at
+end
+
+-- Before rec.seen is replaced: move an old save's restock time off it.
+local function convert_restock(rec)
+    rec.restock_at = restock_time(rec)
+    rec.restock = nil
+end
+
 local function visit_stamp()
     return {
         day = timers.Get_Game_Days() or 0,
         h = level.get_time_hours(),
         m = level.get_time_minutes(),
-        gm = misc.game_time_minutes(),
+        gm = timers.Get_Game_Minutes(),
         level = level.name(),
     }
 end
@@ -163,15 +183,16 @@ end
 local function record_visit(id, npc, credit_key)
     local st = state()
     local rec = st[id] or {}
+    convert_restock(rec)
     rec.seen = visit_stamp()
     rec.credit_key = credit_key or rec.credit_key
     if npc then
         rec.stock = snapshot_stock(npc)
         -- trade_manager restocks the trader at tt.resuply_time; remember when
         local tt = trade_manager[npc:id()]
-        rec.restock = nil
+        rec.restock_at = nil
         if tt and tt.resuply_time then
-            rec.restock = misc.game_time_minutes() + tt.resuply_time:diffSec(game.get_game_time()) / 60
+            rec.restock_at = timers.Get_Game_Minutes() + tt.resuply_time:diffSec(game.get_game_time()) / 60
         end
     end
     st[id] = rec
@@ -243,6 +264,7 @@ function on_ui_barter(name)
     if not id then return end
     local st = state()
     st[id] = st[id] or {}
+    convert_restock(st[id])
     st[id].seen = visit_stamp()
     save(st)
     sync()
@@ -491,10 +513,12 @@ local function header(rec)
     local t = ""
     if rec and rec.seen then
         local s = rec.seen
-        local ago = math.floor((misc.game_time_minutes() - (s.gm or 0)) / 1440)
+        local now = timers.Get_Game_Minutes()
+        local ago = math.floor((now - stamp_minutes(s)) / 1440)
         t = t .. GRAY .. string.format(tr("pda_barter_seen_fmt"), s.day or 0, s.h or 0, s.m or 0)
         if ago >= 1 then t = t .. " " .. string.format(tr("pda_barter_days_ago"), ago) end
-        if rec.restock and misc.game_time_minutes() >= rec.restock then
+        local restock = restock_time(rec)
+        if restock and now >= restock then
             t = t .. " " .. tr("pda_barter_restocked")
         end
         t = t .. "\\n"

@@ -55,13 +55,21 @@ local function stamp()
         day = timers.Get_Game_Days() or 0,
         h = level.get_time_hours(),
         m = level.get_time_minutes(),
-        gm = misc.game_time_minutes(),
+        gm = timers.Get_Game_Minutes(),
     }
 end
 
 local function stamp_text(s)
     if not s then return "" end
     return string.format(tr("pda_notes_stamp"), s.day or 0, s.h or 0, s.m or 0)
+end
+
+-- Last edit on the continuous clock. Old saves hold monthly values: not before the note was made
+-- (day and time are right there), not after now.
+local function edit_time(n)
+    local c = n.created
+    local made = c and ((c.day or 1) - 1) * 1440 + (c.h or 0) * 60 + (c.m or 0) or 0
+    return math.max(made, math.min(n.edited or 0, timers.Get_Game_Minutes()))
 end
 
 -- Pinned first, then by last edit (newest first) or by level name, as chosen in d.sort.
@@ -75,7 +83,7 @@ local function sorted(d)
             local la, lb = tr(a.lvl or ""), tr(b.lvl or "")
             if la ~= lb then return la < lb end
         end
-        return (a.edited or 0) > (b.edited or 0)
+        return edit_time(a) > edit_time(b)
     end)
     return list
 end
@@ -91,7 +99,7 @@ local function new_note(d, title)
     local lvl, pos, lvid = actor_place()
     local n = {
         id = d.next_id, title = title or "", body = "", icon = 1, pin = false,
-        created = stamp(), edited = misc.game_time_minutes(),
+        created = stamp(), edited = timers.Get_Game_Minutes(),
         lvl = lvl, pos = pos, lvid = lvid,
     }
     d.next_id = d.next_id + 1
@@ -509,7 +517,7 @@ function PDANotes:UpdateDetails(n)
 end
 
 function PDANotes:Touch(n, d)
-    n.edited = misc.game_time_minutes()
+    n.edited = timers.Get_Game_Minutes()
     save(d)
     local it = self.items and self.items[n.id]
     if it then it:Refresh(n) end

@@ -20,7 +20,7 @@ end
 
 local function now_stamp()
 	return {
-		gm = misc.game_time_minutes(),
+		gm = timers.Get_Game_Minutes(),
 		day = timers.Get_Game_Days() or 0,
 		h = level.get_time_hours(),
 		m = level.get_time_minutes(),
@@ -94,6 +94,12 @@ local function found_tag(f)
 	return f.gm and string.format(tr("he_stash_log_found"), f.day or 0) or tr("he_stash_log_found_unknown")
 end
 
+-- Sort key from day and time, which old saves also hold right (their gm is monthly). Undated last.
+local function issued_at(rec)
+	if not rec.gm then return -1 end
+	return ((rec.day or 1) - 1) * 1440 + (rec.h or 0) * 60 + (rec.m or 0)
+end
+
 -- Body of the pinned Stashes entry: unfound stashes first, then found ones, each newest first.
 function notes_text()
 	local tm = treasure_manager.get_treasure_manager()
@@ -108,7 +114,7 @@ function notes_text()
 	if #list == 0 then return tr("he_stash_log_empty") end
 	table.sort(list, function(a, b)
 		if a.found ~= b.found then return not a.found end
-		return (a.rec.gm or -1) > (b.rec.gm or -1)
+		return issued_at(a.rec) > issued_at(b.rec)
 	end)
 	local out = ""
 	for _, e in ipairs(list) do

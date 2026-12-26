@@ -805,19 +805,33 @@ local function anom_field_key(pos)
 	return level.name().."_"..math.floor(pos.x/FATIGUE_GRID).."_"..math.floor(pos.z/FATIGUE_GRID)
 end
 
+-- sivol: deadlines run on timers.Get_Game_Minutes (misc.game_time_minutes starts again every month).
+-- Old saves hold monthly values: one further ahead than a whole rest is cut to a whole rest.
+local function anom_drop_stale(t, now)
+	local changed = false
+	for k, v in pairs(t) do
+		if v <= now then
+			t[k] = nil
+			changed = true
+		elseif v - now > FATIGUE_MINUTES then
+			t[k] = now + FATIGUE_MINUTES
+			changed = true
+		end
+	end
+	return changed
+end
+
 local function anom_is_tired(pos)
-	local t      = get_value("anom_tired", {})
-	local until_ = t[anom_field_key(pos)]
-	return until_ ~= nil and misc.game_time_minutes() < until_
+	local t = get_value("anom_tired", {})
+	if anom_drop_stale(t, timers.Get_Game_Minutes()) then set_value("anom_tired", t) end
+	return t[anom_field_key(pos)] ~= nil
 end
 
 local function anom_set_tired(pos)
 	local t   = get_value("anom_tired", {})
-	local now = misc.game_time_minutes()
+	local now = timers.Get_Game_Minutes()
+	anom_drop_stale(t, now)
 	t[anom_field_key(pos)] = now + FATIGUE_MINUTES
-	for k, v in pairs(t) do
-		if v <= now then t[k] = nil end
-	end
 	set_value("anom_tired", t)
 end
 

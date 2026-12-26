@@ -267,7 +267,9 @@ function repair_start( repairer, time_need, sect, obj, todo)
     sak.relocate_item("out", sect, 1)
     
     t_repair[ repairer ].time_need = time_need
-    t_repair[ repairer ].time_end = misc.game_time_minutes() + time_need
+    t_repair[ repairer ].time_end = timers.Get_Game_Minutes() + time_need
+	-- sivol: the start time of this job. Shurup's info portion has no start action, the others set the same minute
+	start_time( repairer .. "_time_repair" )
     t_repair[ repairer ].section = sect
     
     local obj = client_obj( obj )
@@ -378,7 +380,7 @@ end
 function _is_ready_repair(repairer)
 	local cfg = repair_config[repairer]
 	local rep = t_repair[repairer]
-	if (nil == cfg) or (nil == rep) then return false end       
+	if (nil == cfg) or (nil == rep) or (nil == rep.section) then return false end -- sivol: {} after a pickup
 	if not db.actor:has_info(cfg.info_start) then
 		return false
 	end                     
@@ -397,7 +399,7 @@ end
 function get_ready_repair(repairer)
 	local cfg = repair_config[repairer]
 	local rep = t_repair[repairer]
-	if (nil == cfg) or (nil == rep) then return false end       
+	if (nil == cfg) or (nil == rep) or (nil == rep.section) then return false end
 	if not db.actor:has_info(cfg.info_start) then
 		return false
 	end                     
@@ -413,7 +415,7 @@ end
 function _not_ready_repair(repairer)
 	local cfg = repair_config[repairer]
 	local rep = t_repair[repairer]
-	if (nil == cfg) or (nil == rep) then return true end     
+	if (nil == cfg) or (nil == rep) or (nil == rep.section) then return true end
 	if not db.actor:has_info(cfg.info_start) then
 		return true
 	end                                      
@@ -604,6 +606,12 @@ function sak_repair_dialog.init_module()
  
 	dt.time_repair = nil -- obsolete
 	set_value("dialog_timers", dt)
+
+	-- sivol: saves made before shurup_repair_end disabled the start info hold it with no job left
+	local shurup = repair_config.shurup.info_start
+	if db.actor and db.actor:has_info( shurup ) and not ( t_repair.shurup and t_repair.shurup.section ) then
+		db.actor:disable_info_portion( shurup )
+	end
    
 	-- wprintf(" t_repair dump:")  
 	-- misc.dump_table(t_repair(true))

@@ -20,12 +20,18 @@ function hours_text(minutes)
     return string.format(game.translate_string("he_pda_cook_hours"), math.floor(minutes / 60 + 0.5))
 end
 
+-- Minutes until a cook is ready. rec.till is on the continuous clock. Old saves hold rec.ready on the
+-- monthly clock: the key is its start, so ready - key is the whole run and nothing more can be left.
+local function minutes_left(key, rec)
+    if rec.till then return rec.till - timers.Get_Game_Minutes() end
+    return math.min(rec.ready - misc.game_time_minutes(), rec.ready - tonumber(key))
+end
+
 -- amk_mod.af_start_transform_timer: gtime is the key of "p_<gtime>_af".
 function on_start(gtime, pos, delay_minutes)
     if not active() then return end
     local cooks = get_value(KEY, {})
-    local now = misc.game_time_minutes()
-    local rec = { lvl = level.name(), ready = now + delay_minutes }
+    local rec = { lvl = level.name(), till = timers.Get_Game_Minutes() + delay_minutes }
     local lvid = game_graph():vertex(db.actor:game_vertex_id()):level_id()
     local p = vector():set(pos.x, pos.y, pos.z)
     rec.spot = level.map_add_user_spot(lvid, p, SPOT,
@@ -57,13 +63,13 @@ end
 function reminder_lines()
     local out = {}
     if not active() then return out end
-    local now = misc.game_time_minutes()
-    for _, rec in pairs(get_value(KEY, {})) do
-        table.insert(out, { ready = rec.ready, text = string.format(
+    for key, rec in pairs(get_value(KEY, {})) do
+        local left = minutes_left(key, rec)
+        table.insert(out, { left = left, text = string.format(
             game.translate_string("he_pda_cook_reminder_line"),
-            game.translate_string(rec.lvl), hours_text(rec.ready - now)) })
+            game.translate_string(rec.lvl), hours_text(left)) })
     end
-    table.sort(out, function(a, b) return a.ready < b.ready end)
+    table.sort(out, function(a, b) return a.left < b.left end)
     for i, r in ipairs(out) do out[i] = r.text end
     return out
 end
