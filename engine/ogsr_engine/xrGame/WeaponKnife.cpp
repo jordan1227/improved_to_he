@@ -3,6 +3,7 @@
 #include "Entity.h"
 #include "Actor.h"
 #include "torch.h"
+#include "NlcGreedy.h" // NLC
 #include "inventory.h"
 #include "level.h"
 #include "xr_level_controller.h"
@@ -192,6 +193,15 @@ void CWeaponKnife::KnifeStrike(u32 state, const Fvector& pos, const Fvector& dir
         strike.range = fireDistance;
         if (ParentIsActor())
         {
+            // the strands of a Greedy are no objects: a stroke has the power to cut so much of them. From standing it reaches down to the shins
+            xr_vector<Fvector> way;
+            NlcStrikeWay(state, dir, way);
+            if (Device.dwTimeGlobal - m_nlc_strand_cut > 250 && nlc_greedy_strike(pos, dir, way, std::max(fireDistance, 1.9f), state == eFire2 ? 2.f : 1.f))
+            {
+                m_nlc_strand_cut = Device.dwTimeGlobal;
+                if (m_nlc_has_snd_hit)
+                    PlaySound(m_nlc_snd_hit, Fvector().mad(pos, dir, 1.f));
+            }
             NlcResolveStrike(state, pos, dir, strike);
             cur_fHit *= strike.k;
             cur_fHitImpulse *= strike.k;
@@ -504,6 +514,26 @@ bool CWeaponKnife::NlcStrikeProfileFor(u32 state, NlcStrikeProfile& p) const
     p.offset = n > 3 ? (float)atof(_GetItem(value, 3, buf)) : 0.f;
     p.point = p.travel < 0.f;
     return p.along > 0.f || p.across > 0.f;
+}
+
+void CWeaponKnife::NlcStrikeWay(u32 state, const Fvector& dir, xr_vector<Fvector>& way) const
+{
+    NlcStrikeProfile p;
+    if (!m_nlc_volume || !NlcStrikeProfileFor(state, p) || p.point) // a stab goes where it is aimed
+        return;
+    Fvector right, top;
+    right.crossproduct(Fvector().set(0.f, 1.f, 0.f), dir);
+    if (right.square_magnitude() < EPS)
+        right.set(Device.vCameraRight);
+    right.normalize();
+    top.crossproduct(dir, right);
+    top.normalize();
+    const float th = deg2rad(p.travel), tx = _cos(th), ty = _sin(th);
+    for (int i = -4; i <= 4; ++i)
+    {
+        const float u = 0.25f * float(i) * p.along;
+        way.push_back(Fvector().set(dir).mad(right, tanf(deg2rad(u * tx - p.offset * ty))).mad(top, tanf(deg2rad(u * ty + p.offset * tx))).normalize());
+    }
 }
 
 void CWeaponKnife::NlcResolveStrike(u32 state, const Fvector& pos, const Fvector& dir, NlcStrikeResult& res)

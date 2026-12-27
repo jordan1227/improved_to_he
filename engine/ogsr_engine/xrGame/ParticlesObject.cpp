@@ -258,6 +258,60 @@ void CParticlesObject::nlc_set_color(float r, float g, float b, float a)
         V->nlc_set_color(r, g, b, a);
 }
 
+void CParticlesObject::nlc_set_time_k(float k)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_set_time_k(k);
+}
+
+void CParticlesObject::nlc_set_tilt(bool on)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_set_tilt(on);
+}
+
+void CParticlesObject::nlc_set_shade(float k)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_set_shade(k);
+}
+
+void CParticlesObject::nlc_set_size(float k)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_set_size(k);
+}
+
+void CParticlesObject::nlc_set_tall(float k)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_set_tall(k);
+}
+
+void CParticlesObject::nlc_set_reach(const float* out)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_set_reach(out);
+}
+
+void CParticlesObject::nlc_set_touch(const Fvector& at, float size)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_set_touch(at, size);
+}
+
+void CParticlesObject::nlc_swarm(const IParticleCustom::SNlcSwarmState& state)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_swarm(state);
+}
+
+void CParticlesObject::nlc_kick(float height, float radius, float spread, bool all)
+{
+    if (IParticleCustom* V = smart_cast<IParticleCustom*>(renderable.visual))
+        V->nlc_kick(height, radius, spread, all);
+}
+
 Fvector& CParticlesObject::Position() { return renderable.visual->getVisData().sphere.P; }
 
 float CParticlesObject::shedule_Scale() { return Device.vCameraPosition.distance_to(Position()) / 200.f; }

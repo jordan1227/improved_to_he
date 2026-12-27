@@ -33,6 +33,19 @@
 
 float g_nlc_actor_look_k = 1.f; // NLC flytrap (docs/ANOMALY_DESIGN.md 22)
 
+// The Flytrap and the cold of Snezhnaya may slow the mouse at the same time: the lowest value counts
+void nlc_set_look_factor(LPCSTR name, float k)
+{
+    static xr_map<shared_str, float> by;
+    if (!_valid(k) || k > 0.999f)
+        by.erase(name);
+    else
+        by[name] = k;
+    g_nlc_actor_look_k = 1.f;
+    for (const auto& [n, f] : by)
+        g_nlc_actor_look_k = std::min(g_nlc_actor_look_k, std::max(f, 0.1f));
+}
+
 // NLC burer pass 9 (docs/BURER_REDESIGN.md 8.25): a blow slows the mouse, on top of what a script sets above
 static struct
 {
@@ -441,11 +454,13 @@ void CActor::IR_OnMouseMove(int dx, int dy)
 
     if (m_input_external_handler)
         m_input_external_handler->on_mouse_move(dx, dy); // NLC
+    m_nlc_mouse += u32(_abs(dx) + _abs(dy)); // NLC
 
     float LookFactor = GetLookFactor();
 
     CCameraBase* C = cameras[cam_active];
     float scale = (C->f_fov / g_fov) * psMouseSens * psMouseSensScale / 50.f / LookFactor;
+    scale /= nlc_air_look(); // NLC: in the air in a Whirligig
     scale *= _max(g_nlc_actor_look_k * nlc_look_knock_k(), 0.1f); // NLC flytrap: level.nlc_set_look_factor (docs/ANOMALY_DESIGN.md 22); burer
 
     // NLC: in the 3D scope lens mode the camera FOV covers only part of the magnification; slow the mouse by the
@@ -456,6 +471,8 @@ void CActor::IR_OnMouseMove(int dx, int dy)
         const float lens = 1.f + (_max(lens_wpn->LensMag(), 1.f) - 1.f) * lens_wpn->GetZRotatingFactor();
         scale /= powf(lens, g_3dss_lens_sens);
     }
+    m_nlc_mouse_turn += double(rad2deg((_abs(float(dx)) + 0.75f * _abs(float(dy))) * scale)); // NLC
+
     // NLC: animation view lock (docs/ANIM_VIEW_LOCK_DESIGN.md): the step goes to the soft-limited offset around the anchor,
     // and the HUD inertia sees only the share of the look the hands follow (none while they stay on the anchor)
     if (nlc_view_lock::active())
@@ -565,6 +582,18 @@ void CActor::ActorUse()
     {
         character_physics_support()->movement()->PHReleaseObject();
         return;
+    }
+
+    // NLC: with Shift a body is dragged at once. Its own use comes first otherwise, and for a mutant that is the cutting of parts, which switches this off
+    if (pInput->iGetAsyncKeyState(DIK_LSHIFT))
+    {
+        const collide::rq_result& RQ = HUD().GetUseRayQuery();
+        CEntityAlive* body = smart_cast<CEntityAlive*>(RQ.O);
+        if (body && !body->g_Alive() && body->getVisible() && RQ.range < inventory().GetTakeDist() && body->ActorCanCapture())
+        {
+            character_physics_support()->movement()->PHCaptureObject(body, (u16)RQ.element);
+            return;
+        }
     }
 
     if (m_pUsableObject)

@@ -450,7 +450,7 @@ void CController::shedule_Update(u32 dt)
             nlc_update_thrall_tasks(); // NLC
             nlc_decoy_update(); // NLC
             nlc_update_thrall_eyes(); // NLC
-            if (can_tube_fire())
+            if (!nlc_cold_stiff() && can_tube_fire()) // NLC
                 tube_fire();
         }
     }

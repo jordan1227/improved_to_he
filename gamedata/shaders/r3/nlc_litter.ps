@@ -1,0 +1,19 @@
+// NLC: leaves, stones, splinters and low dust of the anomalies ( docs/ANOMALY_VISUALS_DESIGN.md 5.4b ): the lit blend particle
+// ( nlc_particle_ps.h ) with a much shorter soft fade: the normal one dims everything within 0.4 m of the surface behind it,
+// so things lying on the ground would be gone. 7 cm are enough to hide where a sprite cuts into the ground
+#define NLC_PTCL_MODE 1
+#include "common.h"
+#include "soft_particles.h"
+
+float nlc_litter_fade(float4 tctexgen, float4 hpos)
+{
+    if (ui3d_mode.x > 0.5f)
+        return soft_particles_fade(tctexgen, hpos);
+    float room = gbuffer_load_depth(tctexgen.xy / tctexgen.w) - tctexgen.w;
+    if (room < -0.2f)
+        room = 1.0f; // sky: not in the depth buffer
+    return saturate(room * 14.0f + 0.15f) * saturate((tctexgen.w - 0.25f) * 2.5f); // nor across the camera
+}
+
+#define soft_particles_fade(t, h) nlc_litter_fade(t, h)
+#include "nlc_particle_ps.h"

@@ -2,6 +2,7 @@
 
 #include "physicsshellholder.h"
 #include "PHSkeleton.h"
+#include "nlc_crumble.h"
 
 class CSE_ALifePHSkeletonObject;
 class CPhysicsSkeletonObject : public CPhysicsShellHolder, public CPHSkeleton
@@ -26,8 +27,15 @@ public:
     virtual ICollisionHitCallback* get_collision_hit_callback() { return m_collision_hit_callback; }
     virtual void set_collision_hit_callback(ICollisionHitCallback* cc);
 
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.21 ): Kisel or the fruit punch dissolves these bones; they do it by themselves and go away. Not saved
+    void nlc_crumble(const SNlcCrumble& c);
+    bool nlc_crumbling() const { return m_nlc_crumble.on(); }
+    void nlc_eaten(float& share, float& ground) override;
+    void nlc_piece_off(CPHSkeleton* piece) override;
+
 private:
     ICollisionHitCallback* m_collision_hit_callback{};
+    SNlcCrumble m_nlc_crumble;
 
 protected:
     virtual CPhysicsShellHolder* PPhysicsShellHolder() { return PhysicsShellHolder(); }

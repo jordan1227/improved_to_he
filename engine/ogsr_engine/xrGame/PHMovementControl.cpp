@@ -13,6 +13,7 @@
 #include "Level.h"
 #include "ElevatorState.h"
 #include "CalculateTriangle.h"
+#include "CharacterPhysicsSupport.h" // NLC
 #include "../Include/xrRender/Kinematics.h"
 #include "../xr_3da/IGame_Persistent.h"
 
@@ -89,6 +90,17 @@ void CPHMovementControl::AddControlVel(const Fvector& vel)
     vExternalImpulse.add(vel);
     bExernalImpulse = true;
 }
+void CPHMovementControl::nlc_pull(const Fvector& v, float air)
+{
+    if (m_nlc_pull_frame != Device.dwFrame)
+    {
+        m_nlc_pull.set(0.f, 0.f, 0.f);
+        m_nlc_pull_air = 0.f;
+    }
+    m_nlc_pull_air = std::max(m_nlc_pull_air, air);
+    m_nlc_pull_frame = Device.dwFrame;
+    m_nlc_pull.add(v);
+}
 void CPHMovementControl::ApplyImpulse(const Fvector& dir, const dReal P)
 {
     if (fis_zero(P))
@@ -142,6 +154,12 @@ void CPHMovementControl::Calculate(Fvector& vAccel, const Fvector& camDir, float
         vExternalImpulse.set(0.f, 0.f, 0.f);
 
         bExernalImpulse = false;
+    }
+    if (nlc_pulled())
+    {
+        vAccel.mad(m_nlc_pull, 10.f);
+        if (m_nlc_pull_air > 0.f && eEnvironment == peInAir) // the force acts for one physics step, hence the length of the frame
+            m_character->ApplyForce(Fvector{}.mul(m_nlc_pull, m_nlc_pull_air * GetMass() * std::min(Device.fTimeDelta, 0.1f) / fixed_step));
     }
 
     float mAccel = vAccel.magnitude();
@@ -333,6 +351,14 @@ void CPHMovementControl::Calculate(const xr_vector<DetailPathManager::STravelPat
         speed /= 10.f;
         vExternalImpulse.set(0.f, 0.f, 0.f);
         bExernalImpulse = false;
+    }
+    if (nlc_pulled())
+    {
+        Fvector V;
+        V.mul(dir, speed).add(m_nlc_pull);
+        speed = V.magnitude();
+        if (!fis_zero(speed))
+            dir.div(V, speed);
     }
     /////////////////////////
     // if(!PhyssicsOnlyMode()){
@@ -849,7 +875,7 @@ bool CPHMovementControl::TryPosition(Fvector& pos)
 #endif
     if (m_character->b_exist)
     {
-        bool ret = m_character->TryPosition(pos, b_exect_position) && !bExernalImpulse;
+        bool ret = !nlc_pulled() && m_character->TryPosition(pos, b_exect_position) && !bExernalImpulse; // NLC: pulled = the physics move it, not both
         m_character->GetPosition(vPosition);
         return (ret);
     }
@@ -892,12 +918,20 @@ void CPHMovementControl::AllocateCharacterObject(CharacterType type)
 #endif
 }
 
+// NLC: a frozen body that is dragged comes off the ground
+static void nlc_loosen_statue(CPhysicsShellHolder* object)
+{
+    if (CCharacterPhysicsSupport* support = object->character_physics_support())
+        support->nlc_statue_loosen();
+}
+
 void CPHMovementControl::PHCaptureObject(CPhysicsShellHolder* object, LPCSTR capture_bone, bool hard_mode)
 {
     if (m_capture)
         return;
     if (!object || !object->PPhysicsShell() || !object->m_pPhysicsShell->isActive())
         return;
+    nlc_loosen_statue(object);
     m_capture = xr_new<CPHCapture>(m_character, object, capture_bone, hard_mode);
 }
 
@@ -907,6 +941,7 @@ void CPHMovementControl::PHCaptureObject(CPhysicsShellHolder* object, u16 elemen
         return;
     if (!object || !object->PPhysicsShell() || !object->PPhysicsShell()->isActive())
         return;
+    nlc_loosen_statue(object);
     m_capture = xr_new<CPHCapture>(m_character, object, element, capture_bone, hard_mode);
 }
 

@@ -60,6 +60,13 @@ void CPHCollideValidator::SetCharacterClass(CPHObject& obj) { obj.collide_class_
 
 void CPHCollideValidator::SetCharacterClassNotCollide(CPHObject& obj) { obj.collide_class_bits().set(cbNCClassCharacter, TRUE); }
 
+bool CPHCollideValidator::nlc_pass_characters(CPHObject& obj, bool on)
+{
+    const bool was = !!obj.collide_class_bits().test(cbNCClassCharacter);
+    obj.collide_class_bits().set(cbNCClassCharacter, on);
+    return was;
+}
+
 void CPHCollideValidator::SetRagDollClass(CPHObject& obj) { obj.collide_class_bits().set(cbClassRagDoll, TRUE); }
 
 void CPHCollideValidator::SetRagDollClassNotCollide(CPHObject& obj) { obj.collide_class_bits().set(cbNCClassRagDoll, TRUE); }

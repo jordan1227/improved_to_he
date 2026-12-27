@@ -27,6 +27,7 @@ private:
 
 public:
     bool nlc_ability(LPCSTR name, float k, float* cur) override; // NLC: per-object ability factors
+    void nlc_on_stiffen() override; // NLC: Snezhnaya freezes it to death: a blast that is being cast does not come
 
     static bool can_scan;
 

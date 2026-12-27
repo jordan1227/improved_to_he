@@ -40,7 +40,8 @@ float nlc_ptcl_open(float3 Pw)
 // weather light of a lit particle at this corner: floor .. 1
 float nlc_ptcl_env_light(float3 Pw)
 {
-    float env = saturate(nlc_ptcl_env.x + nlc_ptcl_env.y * nlc_ptcl_open(Pw));
+    float sky = 1.0f - saturate(nlc_ptcl_class.y) * nlc_ptcl_env3.y; // an anomaly in a room ( docs/PARTICLE_LIGHTING_DESIGN.md 16 )
+    float env = saturate(nlc_ptcl_env.x * sky + nlc_ptcl_env.y * nlc_ptcl_open(Pw));
     return max(pow(env, max(nlc_ptcl_env3.x, 0.1f)), nlc_ptcl_env.z);
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "control_combase.h"
+#include "nlc_run_out.h"
 #include "../../../Include\xrRender\Kinematics.h"
 #include "../../../Include\xrRender\animation_motion.h"
 
@@ -78,6 +79,7 @@ class CControlJump : public CControl_ComCustom<SControlJumpData>
     Fvector m_nlc_touch_pos{}; // NLC: first touch-down of the current jump (grounding)
     u32 m_nlc_touch_ms{}; // NLC: Device.dwTimeGlobal of that touch-down, 0 = none yet
     float m_nlc_planned_time{}; // NLC flytrap: the jump time before the slowed-time stretch (log)
+    float nlc_chilled_k() const; // NLC: how slow the cold of Snezhnaya makes it, 1 = not at all
     void nlc_launch(); // NLC flytrap: Jump(), or in a Flytrap a slow-motion jump (docs/ANOMALY_DESIGN.md 22)
     void nlc_jump_done(LPCSTR why);
 
@@ -119,6 +121,17 @@ class CControlJump : public CControl_ComCustom<SControlJumpData>
     u32 m_nlc_phys_grace{}; // NLC 19.2: nlc_jump_phys_grace_steps (physics steps, 20 ms each) armed with every launch
     bool m_nlc_pass_bushes{};
     xr_vector<float> m_nlc_land_steps; // 25.1: nlc_jump_land_line_steps, shorter run-out lines tried after the first fails
+    // docs/ANOMALY_VISUALS_DESIGN.md 5.18: a landing clip without a way of its own ( the snork's roll )
+    float m_nlc_land_aside{}; // key nlc_jump_land_aside: deg, the shorter lines are also tried this much to both sides
+    bool m_nlc_land_fit{}; // key nlc_jump_land_fit: a line shorter than jump_build_line_distance is run out at the speed that takes as long as the clip
+    LPCSTR m_nlc_land_place_anim{}; // key nlc_jump_land_place_anim: played instead when no line is free, as long as the landing clip would take
+    float m_nlc_place_speed{}; // its speed factor for this jump, 0 = not used
+    SNlcRunOut m_nlc_run;
+
+public:
+    bool nlc_rolling() { return is_active() && m_nlc_run.running(); }
+
+private:
     bool m_nlc_land_in_place{}; // 25.1: nlc_jump_land_in_place, an attack jump with no run-out plays its landing clip in place // NLC 19.3: nlc_jump_pass_bushes, the trajectory test ignores passable materials // 17.1: the positioning landing clip's speed factor (armed per jump)
     float m_nlc_relaunch_min_t{}; // NLC 15.7: nlc_jump_relaunch_min_flight, s: no stuck relaunch for shorter planned flights
     float m_nlc_plan_len{}; // NLC 14.1: the planned ground distance of the current jump (log)
@@ -155,6 +168,9 @@ public:
     LPCSTR nlc_refuse_reason() const { return m_nlc_refuse; }
     void nlc_refuse_reset() { m_nlc_refuse = nullptr; }
     bool m_nlc_closed_ok{};
+    void nlc_forget_risk() { m_nlc_risk = false; } // allowed, but it did not start
+    bool m_nlc_risk{}; // the leap allowed last goes past a Springboard ( CAnomalyDetector::nlc_spring_risk )
+    bool m_nlc_risk_on{}; // the running one does: the Springboards are not avoided until it ends, its roll included
     bool m_nlc_next_clear_runout{};
     bool m_nlc_clear_runout{};
     LPCSTR m_nlc_refuse{};

@@ -103,3 +103,9 @@ void FHierrarhyVisual::MarkAsHot(bool is_hot)
     for (const auto& i : children)
         i->MarkAsHot(is_hot);
 }
+
+void FHierrarhyVisual::nlc_set_eaten(u32 kind)
+{
+    for (const auto& i : children)
+        i->nlc_set_eaten(kind);
+}

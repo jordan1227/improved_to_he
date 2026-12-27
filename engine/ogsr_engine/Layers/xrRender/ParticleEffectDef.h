@@ -88,8 +88,72 @@ public:
     float m_fCollideOneMinusFriction{};
     float m_fCollideResilience{};
     float m_fCollideSqrCutoff{};
+    bool m_nlc_collide_rest{}; // NLC: key nlc_rest of [collision] in a text .pe: what has come to rest on the ground stays there and is not tested any more
 
     bool m_copFormat{};
+
+    // NLC ([frame] nlc_block of a text .pe): the sheet holds several animations of this many frames, a random start
+    // frame ( dfRandomFrame ) is the first frame of one of them. Not in SFrame: that struct is read and written as raw bytes
+    int m_nlc_frame_block{1};
+
+    // NLC ([nlc_litter] of a text .pe, docs/ANOMALY_VISUALS_DESIGN.md 5.3d): pieces that lie on the ground until nlc_kick throws them, come
+    // down again and are never used up. CParticleEffect::nlc_litter_step moves them; the action list holds the source only
+    struct SNlcLitter
+    {
+        bool on{};
+        float gravity{9.8f}, damping{0.25f}; // m/s2; share of the speed lost per second
+        float height{1.f}; // share of the kick's height
+        float flutter{}; // m/s aside while it sinks ( leaves )
+        float bounce{}; // share of the speed left after a hard landing
+        float rest{0.03f}; // m of its middle above the ground
+        int rest_frame{-1}; // frame within its animation while it lies, -1 = the frame stays as it is
+    } m_nlc_litter;
+
+    // NLC ([nlc_swarm] of a text .pe, docs/ANOMALY_VISUALS_DESIGN.md 5.5f): pieces that tumble about two wandering middles above the ground until the
+    // zone draws them into a knot and bursts it ( nlc_swarm ). CParticleEffect::nlc_swarm_step moves them; the action list holds the source only
+    struct SNlcSwarm
+    {
+        bool on{};
+        int count{16}; // pieces in the swarm; max_particles leaves room for those that rise, fall and lie
+        float radius{1.f}; // m from the centre to the two middles
+        float force{2.f}, noise{.3f}, speed{2.f}; // pull of the middles; restlessness; m/s at most
+        float turn{.3f}; // rad/s of the two middles round the centre
+        float tear{1.5f}, tear_radius{.8f}; // m/s and size of a bunch that is torn loose
+        float fall{}; // s between two pieces that drop out at rest, 0 = none
+        int lie{}; // pieces that always lie on the ground below at rest; the swarm takes its new ones from them
+        float rise{}, rise_radius{3.6f}; // pieces per second that leave the ground while the zone draws in; m
+        float burst_min{3.f}, burst_max{8.f}; // m/s
+        float gravity{9.8f}, damping{.25f}, flutter{}; // on the way down
+        float rest{.03f}; // m of its middle above the ground when it lies
+        int rest_frame{-1}; // frame within its animation when it lies, -1 = the frame stays as it is
+    } m_nlc_swarm;
+
+    // NLC ([nlc_bubbles] of a text .pe, docs/ANOMALY_VISUALS_DESIGN.md 5.11): domes that swell out of a film on the ground, stay a moment and
+    // sink back or burst. Drawn by nlc_bubble.ps, the particle's alpha tells it how far one has grown. CParticleEffect::nlc_bubble_step runs
+    // them; the action list holds the source only
+    struct SNlcBubbles
+    {
+        bool on{};
+        float up{1.7f}, hold{.95f}, down{1.1f}; // s, each bubble +- 40 %
+        float burst{}; // share of them that bursts
+        float heap{}; // share of them born next to the last one
+        float snap{.7f}; // m above and below the zone's plane where the ground is looked for, 0 = on the plane
+    } m_nlc_bubbles;
+
+    // NLC ([nlc_needles] of a text .pe, docs/ANOMALY_VISUALS_DESIGN.md 5.12b): upright cards that shoot out of the ground, stand and drop back
+    struct SNlcNeedles
+    {
+        bool on{};
+        float up{.09f}, hold{.6f}, down{.16f}; // s; hold +- 35 % from card to card
+        float snap{.7f}; // as above
+    } m_nlc_needles;
+
+    // NLC ([nlc_fade_out] time of a text .pe): s in which all of it fades once it is stopped, for particles that never die of themselves. 0 = off
+    float m_nlc_fade_out{};
+
+    // NLC ([nlc_fumes] of a text .pe, docs/ANOMALY_VISUALS_DESIGN.md 5.11c): fumes over a pool. They lean with the wind, m in a full wind: lean per m of height above
+    // the ground, carry per s of age; none in a closed room ( nlc_set_shade ). pool: strength of the light from below ( nlc_gas.ps ), pool_radius: m
+    float m_nlc_wind_lean{}, m_nlc_wind_carry{}, m_nlc_pool{}, m_nlc_pool_radius{2.2f};
 
     // NLC .52: emissive class for the particle lighting ( nlc_ptcl_class, docs/PARTICLE_LIGHTING_DESIGN.md A3 ), resolved
     // at the first draw and again after ssfx_ptcl_reload ( generation 0 = not resolved yet )

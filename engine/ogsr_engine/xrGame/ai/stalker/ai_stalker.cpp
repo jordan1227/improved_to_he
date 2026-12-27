@@ -284,7 +284,8 @@ void CAI_Stalker::reload(LPCSTR section)
 void CAI_Stalker::Die(CObject* who)
 {
     nlc_stealth::stop_eye_glow(this); // NLC
-    notify_on_wounded_or_killed(who);
+    if (!nlc_phantom()) // NLC: nobody died
+        notify_on_wounded_or_killed(who);
 
     SelectAnimation(XFORM().k, movement().detail().direction(), movement().speed());
 
@@ -292,7 +293,9 @@ void CAI_Stalker::Die(CObject* who)
 
     //sound().set_sound_mask((u32)eStalkerSoundMaskDie);
 
-    if (is_special_killer(who))
+    if (m_pPhysics_support && (m_pPhysics_support->nlc_statue_wanted() || m_pPhysics_support->nlc_statue()))
+        ; // NLC: frozen through, not a sound
+    else if (is_special_killer(who))
         sound().play(eStalkerSoundDieInAnomaly);
     else if (!m_headshot && !(m_nlc_last_hit_head && Device.dwTimeGlobal - m_nlc_last_hit_time < 1000)) // NLC: silent after a headshot
         sound().play(eStalkerSoundDie);
@@ -442,6 +445,7 @@ BOOL CAI_Stalker::net_Spawn(CSE_Abstract* DC)
 void CAI_Stalker::net_Destroy()
 {
     nlc_stealth::stop_eye_glow(this); // NLC
+    nlc_eat_stop(); // NLC: before the model goes back to the pool
     m_pPhysics_support->SyncNetState();
     inherited::net_Destroy();
     CInventoryOwner::net_Destroy();
@@ -508,9 +512,11 @@ void CAI_Stalker::net_Export(CSE_Abstract* E)
     stalker->m_start_dialog = m_sStartDialog;
 }
 
+void CAI_Stalker::nlc_on_stiffen() { inventory().Action(kWPN_FIRE, CMD_STOP); }
+
 void CAI_Stalker::update_object_handler()
 {
-    if (!g_Alive())
+    if (!g_Alive() || nlc_cold_stiff())
         return;
 
     /*try
@@ -637,7 +643,7 @@ void CAI_Stalker::UpdateCL()
             }
         }
 
-        Exec_Look(client_update_fdelta());
+        Exec_Look(client_update_fdelta() * nlc_cold_time_k());
         STOP_PROFILE
 
         START_PROFILE("stalker/client_update/step_manager")
@@ -664,6 +670,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
     START_PROFILE("stalker")
     START_PROFILE("stalker/schedule_update")
     nlc_dead_schedule(); // NLC: CCustomMonster::shedule_Update is skipped below (CEntityAlive is called directly)
+    nlc_cold_update(); // NLC: the same; a corpse that lies still has to thaw
     VERIFY2(getEnabled() || PPhysicsShell(), *cName());
 
     if (!CObjectHandler::planner().initialized())
@@ -739,7 +746,8 @@ void CAI_Stalker::shedule_Update(u32 DT)
 #ifdef DEBUG
             if (Device.dwFrame > (spawn_time() + g_AI_inactive_time))
 #endif
-            Think();
+            if (!nlc_cold_stiff()) // NLC: he freezes to death, no more decisions
+                Think();
         m_dwLastUpdateTime = Device.dwTimeGlobal;
         Device.Statistic->AI_Think.End();
         VERIFY(_valid(Position()));

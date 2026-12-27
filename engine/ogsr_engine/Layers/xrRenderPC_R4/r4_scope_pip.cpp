@@ -296,6 +296,8 @@ void CRenderTarget::phase_pip_combine(CBackend& cmd_list, R_dsgraph_structure& s
     if (ps_ssfx_haze_order == 0)
         phase_ssfx_haze(cmd_list);
 
+    phase_nlc_tendrils(cmd_list); // NLC: the Greedy
+
     // B2.3: rain streaks, splashes, impact splashes and thunderbolts, drawn only ( the main pass steps them ); on the
     // immediate context ( dynamic vertex stream ), before the forward list is submitted, as in render_forward
     {
@@ -808,6 +810,8 @@ void CRender::pip_render_gbuffer(const bool bSUN)
         imm.set_xform_view(Device.mView);
         imm.set_xform_project(Device.mProject);
     }
+
+    Target->phase_nlc_tendrils_ground(imm); // NLC: the Greedy
 
     // wet surfaces ( the rain map of this frame )
     rmNormal(imm);

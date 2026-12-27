@@ -193,6 +193,7 @@ public:
     virtual void DisableCollision();
     virtual void EnableCollision();
     virtual void DisableCharacterCollision();
+    virtual bool nlc_pass_characters(bool on);
     virtual void SetRemoveCharacterCollLADisable() { m_flags.set(flRemoveCharacterCollisionAfterDisable, TRUE); }
     virtual bool isEnabled() { return CPHObject::is_active(); }
     virtual bool isActive() { return !!m_flags.test(flActive); }
@@ -236,6 +237,10 @@ public:
     virtual void SetAllGeomTraced();
     virtual void SetPrefereExactIntegration();
     virtual void CutVelocity(float l_limit, float a_limit);
+    // NLC: a frozen body ( docs/ANOMALY_VISUALS_DESIGN.md 5.12d E ): one element made of all bones' shapes in this pose ( model space ), which every bone keeps
+    // from then on. Unbuilt and without its model afterwards, like preBuild_FromKinematics; false = nothing was made
+    virtual bool nlc_build_statue(IKinematics* K, const xr_vector<Fmatrix>& pose);
+    virtual void nlc_statue_callbacks(); // instead of SetCallbacks
     ///////////	//////////////////////////////////////////////////////////////////////////////////////////
     void CreateSpace();
     void PassEndElements(u16 from, u16 to, CPHShell* dest);
@@ -270,4 +275,6 @@ private:
     void ReanableObject();
     void ExplosionHit(const Fvector& pos, const Fvector& dir, float val, const u16 id);
     void ClearBreakInfo();
+    static void nlc_StatueCallback(CBoneInstance* B);
+    xr_vector<Fmatrix> m_nlc_pose;
 };

@@ -302,6 +302,7 @@ public:
     shared_str m_sect_name;
     shared_str m_visual_name;
     IKinematics* m_model{};
+    IRenderVisual* m_nlc_rimed{}; // as player_hud::m_nlc_rimed
     u16 m_attach_place_idx{};
     hud_item_measures m_measures{};
     bool m_has_separated_hands{};
@@ -471,6 +472,8 @@ public:
 
     // NLC: HUD anchors (docs/HAND_STATUS_DESIGN.md 3.4), UI roots locked to arm bones
     CNlcHudAnchors* m_nlc_anchors{};
+    IRenderVisual* m_nlc_rimed[2]{}; // the hands that have the shaders with rime now, only to compare
+    void nlc_rime_update();
     CNlcHudAnchors* nlc_anchors() const { return m_nlc_anchors; }
 
 public:
@@ -483,7 +486,7 @@ public:
 
     // NLC flytrap (docs/ANOMALY_DESIGN.md 25): the field factor the hands' running blends play at; rescaled once per frame
     // here (not per CHudItem: a weapon and a detector both running a motion scaled the hands twice)
-    float m_nlc_hands_field_k{1.f};
+    float m_nlc_hands_field_k{1.f}, m_nlc_hands_time_k{1.f}; // time: without the chill of Snezhnaya, for shots
     u32 m_nlc_hands_field_frame{};
     void nlc_follow_field_factor();
     // NLC pass 3 (docs/GAIT_CLOCK_DESIGN.md 12.2 B, C): the moving / sprint loop of the hands (item or scripted motion with
@@ -545,7 +548,11 @@ enum : u8 { NLC_SPEED_NONE, NLC_SPEED_RELOAD, NLC_SPEED_DRAW, NLC_SPEED_ADS, NLC
 extern float g_nlc_hud_speed_k[NLC_SPEED_KINDS];
 extern float g_nlc_actor_field_speed_k; // NLC flytrap: actor movement factor (Actor_Movement.cpp), Lua level.nlc_set_actor_field_speed
 void nlc_look_knock(float k, u32 hold_ms, u32 recover_ms); // NLC burer: the mouse slows down, then eases back (ActorInput.cpp); k = 1 ends it
-extern float g_nlc_actor_look_k; // NLC flytrap: mouse look factor (ActorInput.cpp), Lua level.nlc_set_look_factor
+extern float g_nlc_actor_look_k; // NLC flytrap: mouse look factor (ActorInput.cpp), the lowest of the named ones
+void nlc_set_look_factor(LPCSTR name, float k); // Lua level.nlc_set_look_factor(k) = "field", level.nlc_set_look_factor_by(name, k)
+extern float g_nlc_hud_time_k; // the field factor without "chill": cold hands are slow, but guns, shots and detectors work as ever
+bool nlc_shot_motion(LPCSTR anm_name);
+inline float nlc_field_k(bool shot) { return shot ? g_nlc_hud_time_k : g_nlc_hud_speed_k[NLC_SPEED_FIELD]; }
 inline float nlc_hud_speed_k(u8 kind) { return kind < NLC_SPEED_KINDS ? g_nlc_hud_speed_k[kind] : 1.f; }
 void nlc_set_hud_speed_factor(u8 kind, LPCSTR name, float k);
 float nlc_get_hud_speed_factor(u8 kind, LPCSTR name);

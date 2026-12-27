@@ -9,6 +9,12 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "PHWorld.h"
 #include "entity_alive.h"
+#include "mincer.h"
+#include "ai_space.h"
+#include "script_engine.h"
+#include "InventoryOwner.h"
+#include "script_game_object.h"
+#include "CharacterPhysicsSupport.h"
 CTeleWhirlwind ::CTeleWhirlwind()
 {
     m_owner_object = NULL;
@@ -86,6 +92,9 @@ bool CTeleWhirlwindObject::init(CTelekinesis* tele, CPhysicsShellHolder* obj, fl
         obj->m_pPhysicsShell->set_ApplyByGravity(TRUE);
     }
 
+    if (CCharacterPhysicsSupport* support = object->character_physics_support(); support && support->nlc_statue() && !object->cast_actor())
+        support->nlc_statue_loosen(); // NLC 5.12j: frozen to the ground nothing would pull it
+
     if (object->ph_destroyable() && object->ph_destroyable()->CanDestroy())
         b_destroyable = true;
     else
@@ -126,18 +135,46 @@ void CTeleWhirlwindObject::release()
     }
     /////////////////////////////////////////////////
     bool b_destroyed = false;
-    if (magnitude < 2.f * object->Radius())
+    if (magnitude < 2.f * object->Radius() || m_nlc_led) // NLC: whom the zone carries round it has
     {
         b_destroyed = destroy_object(dir_inv, throw_power * 100.f);
     }
 
     if (!b_destroyed)
+    {
+        // NLC: a body that stays whole in the very middle would get a hundred times the usual shove: 14 m/s at most
+        if (const CMincer* zone = smart_cast<CMincer*>(m_telekinesis->OwnerObject()); zone && !zone->nlc_tears() && b_destroyable)
+            impulse = std::min(impulse, 14.f * object->m_pPhysicsShell->getMass());
+        // NLC 5.28: the ragdolls of small animals weigh as much as those of big ones: a speed, not a shove, or they would drop where they are
+        if (const CMincer* zone = smart_cast<CMincer*>(m_telekinesis->OwnerObject()); zone && zone->nlc_whirl_bursts() && smart_cast<CEntityAlive*>(object))
+        {
+            const float mass = object->m_pPhysicsShell->getMass();
+            if (m_nlc_led) // off along its round, outwards and a little up: the centre hangs above it
+            {
+                dir_inv.y = 0.f;
+                dir_inv.normalize_safe();
+                dir_inv.mad(Fvector{m_nlc_vel.x, 0.f, m_nlc_vel.z}.normalize_safe(), 0.7f);
+                dir_inv.y = 0.35f;
+                dir_inv.normalize_safe();
+                impulse = 8.f * mass;
+            }
+            else
+                impulse = std::max(impulse, std::clamp(throw_power * 0.01f / _sqr(std::max(magnitude, 0.3f)), 4.f, 14.f) * mass);
+        }
         object->m_pPhysicsShell->applyImpulse(dir_inv, impulse);
+    }
     switch_state(TS_None);
 }
 
-bool CTeleWhirlwindObject::destroy_object(const Fvector dir, float val)
+bool CTeleWhirlwindObject::destroy_object(const Fvector dir, float val) { return m_telekinesis->nlc_tear(object, dir, val); }
+
+bool CTeleWhirlwind::nlc_tear(CPhysicsShellHolder* object, const Fvector& dir, float val)
 {
+    CTeleWhirlwind* m_telekinesis = this;
+    // NLC: let go because the zone or the level goes away: no burst, nothing is torn
+    if (Level().is_removing_objects() || !m_telekinesis->OwnerObject() || m_telekinesis->OwnerObject()->getDestroy())
+        return false;
+
     if (object->story_id() != INVALID_STORY_ID)
     {
         const CEntityAlive* EA = smart_cast<const CEntityAlive*>(object);
@@ -145,16 +182,52 @@ bool CTeleWhirlwindObject::destroy_object(const Fvector dir, float val)
             return false;
     }
 
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 6.6c ): a weak zone only throws
+    CMincer* zone = smart_cast<CMincer*>(m_telekinesis->OwnerObject());
+    if (zone && !zone->nlc_tears())
+        return false;
+
     CPHDestroyable* D = object->ph_destroyable();
     if (D)
     {
+        if (CCharacterPhysicsSupport* support = object->character_physics_support(); support && support->nlc_statue_gone())
+            return true; // NLC 5.12j: it has broken by itself just now
+        // NLC: what the body carries is deleted with it: quest things fall out beside the zone first
+        if (zone && !object->cast_actor() && smart_cast<CInventoryOwner*>(object))
+        {
+            luabind::functor<void> before;
+            if (ai().script_engine().functor("sivol_anom_effects.before_tear", before))
+                before(object->lua_game_object(), zone->lua_game_object());
+            else
+                Msg("! [tear] sivol_anom_effects.before_tear is missing, quest things in torn bodies are lost");
+        }
+        // NLC 5.12j: frozen through it does not bleed, it breaks
+        if (CCharacterPhysicsSupport* support = object->character_physics_support(); zone && support && support->nlc_statue() && !object->cast_actor())
+        {
+            support->nlc_statue_pieces(Fvector(dir).mul(2.f));
+            const Fvector at = object->Position();
+            D->PhysicallyRemoveSelf();
+            zone->nlc_torn_small(at, false);
+            if (object->Local())
+                object->DestroyObject();
+            return true;
+        }
+        const bool shown = zone && zone->nlc_tear_show(object); // before the body is gone
+        if (zone && READ_IF_EXISTS(pSettings, r_bool, object->cNameSect(), "nlc_torn_no_skeleton", false)) // a rat: only blood
+        {
+            D->PhysicallyRemoveSelf();
+            zone->nlc_torn_small(object->Position());
+            if (object->Local())
+                object->DestroyObject();
+            return true;
+        }
         D->PhysicallyRemoveSelf();
         D->Destroy(m_telekinesis->OwnerObject()->ID());
 
         m_telekinesis->add_impact(dir, val * 10.f);
 
         CParticlesPlayer* PP = smart_cast<CParticlesPlayer*>(object);
-        if (PP)
+        if (PP && !shown)
         {
             u16 root = (smart_cast<IKinematics*>(object->Visual()))->LL_GetBoneRoot();
             PP->StartParticles(m_telekinesis->destroing_particles(), root, Fvector().set(0, 1, 0), m_telekinesis->OwnerObject()->ID());
@@ -163,6 +236,71 @@ bool CTeleWhirlwindObject::destroy_object(const Fvector dir, float val)
     }
 
     return false;
+}
+
+// NLC 5.12j: a frozen body takes a sudden stop for an impact and breaks
+static void nlc_held(CPhysicsShellHolder* object)
+{
+    if (CCharacterPhysicsSupport* support = object->character_physics_support())
+        support->nlc_statue_held();
+}
+
+bool CTeleWhirlwindObject::nlc_mass_center(Fvector& at, Fvector& vel) const
+{
+    CPhysicsShell* p = object ? object->PPhysicsShell() : nullptr;
+    if (!p || !p->isActive())
+        return false;
+    const u16 n = p->get_ElementsNumber();
+    at.set(0.f, 0.f, 0.f);
+    vel.set(0.f, 0.f, 0.f);
+    float mass = 0.f;
+    for (u16 i = 0; i < n; ++i)
+    {
+        CPhysicsElement* E = p->get_ElementByStoreOrder(i);
+        if (!E->isActive())
+            continue;
+        Fvector v;
+        E->get_LinearVel(v);
+        const float m = E->getMass();
+        at.mad(E->mass_Center(), m);
+        vel.mad(v, m);
+        mass += m;
+    }
+    if (mass < 0.001f)
+        return false;
+    at.div(mass);
+    vel.div(mass);
+    return true;
+}
+
+// NLC: the body as a whole follows the way and turns with it, its limbs hang loose
+void CTeleWhirlwindObject::nlc_raise_led()
+{
+    CPhysicsShell* p = get_object()->PPhysicsShell();
+    const u16 n = p->get_ElementsNumber();
+    Fvector at, vel;
+    if (!nlc_mass_center(at, vel))
+        return;
+    Fvector accel;
+    accel.sub(m_nlc_to, at).mul(4.f);
+    if (const float l = accel.magnitude(); l > 5.f)
+        accel.mul(5.f / l);
+    accel.add(m_nlc_vel).sub(vel).mul(8.f).add(m_nlc_acc); // with what keeps it on its round: else it would trail behind
+    if (const float l = accel.magnitude(); l > 60.f)
+        accel.mul(60.f / l);
+    const float g = get_object()->EffectiveGravity();
+    for (u16 i = 0; i < n; ++i)
+    {
+        CPhysicsElement* E = p->get_ElementByStoreOrder(i);
+        if (!E->isActive())
+            continue;
+        Fvector v, r, f;
+        E->get_LinearVel(v);
+        r.sub(E->mass_Center(), at);
+        f.set(vel.x - r.z * m_nlc_spin, vel.y, vel.z + r.x * m_nlc_spin).sub(v).mul(2.f).add(accel);
+        const float m = E->getMass();
+        E->applyForce(f.x * m, (f.y + g) * m, f.z * m);
+    }
 }
 
 void CTeleWhirlwindObject::raise(float step)
@@ -175,6 +313,12 @@ void CTeleWhirlwindObject::raise(float step)
     {
         p->SetAirResistance(0.f, 0.f);
         p->set_ApplyByGravity(TRUE);
+    }
+    if (m_nlc_led)
+    {
+        p->Enable();
+        nlc_raise_led();
+        return;
     }
     u16 element_number = p->get_ElementsNumber();
     Fvector center = m_telekinesis->Center();
@@ -199,11 +343,14 @@ void CTeleWhirlwindObject::raise(float step)
         lc.set(center);
         if (mag > 1.f)
         {
-            lc.y /= mag;
+            // NLC: the further aside, the lower the aim: a share of the height above the zone. It was a share of the world
+            // height, so on low maps things were aimed far above the centre and on high maps into the ground
+            const float base = m_telekinesis->OwnerObject()->Position().y;
+            lc.y = base + (center.y - base) / mag;
         }
         diff.sub(lc, pos);
         mag = diff.magnitude();
-        float accel = k / mag / mag / mag; //*E->getMass()
+        float accel = std::max(k / mag / mag / mag, m_telekinesis->nlc_pull_min()); //*E->getMass()
         Fvector dir;
         if (mag < mag_eps)
         {
@@ -258,6 +405,7 @@ void CTeleWhirlwindObject::raise(float step)
         else
         {
             force.mul(accel * E->getMass());
+            force.mad(vel, -m_telekinesis->nlc_pull_drag() * E->getMass());
         }
 
         E->applyForce(force.x, force.y + get_object()->EffectiveGravity() * E->getMass(), force.z);
@@ -270,6 +418,7 @@ void CTeleWhirlwindObject::raise(float step)
         p->setForce(Fvector().set(0, 0, 0));
         p->set_LinearVel(Fvector().set(0, 0, 0));
         p->set_AngularVel(Fvector().set(0, 0, 0));
+        nlc_held(get_object());
         switch_state(TS_Keep);
     }
 }
@@ -317,6 +466,7 @@ void CTeleWhirlwindObject::keep()
         p->set_LinearVel(Fvector().set(0, 0, 0));
         p->set_AngularVel(Fvector().set(0, 0, 0));
         p->set_ApplyByGravity(TRUE);
+        nlc_held(get_object());
         switch_state(TS_Raise);
     }
 }

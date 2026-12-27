@@ -2,6 +2,7 @@
 ; Read by the engine itself ( not through system.ltx ); ssfx_haze_reload re-reads it in game.
 ;
 ; shape         sphere | ground ( density thins upwards from the zone centre, the ground cuts the lower half )
+;               fog | body: Snezhnaya, see the end of this file
 ; radius_k      x the zone's collision sphere radius
 ; height        m, ground shape: density falls to 1/e this high above the zone centre
 ; density       extinction per metre at the core
@@ -16,6 +17,9 @@
 ; ambient_k / sun_k / light_k / emissive_k  per-profile multipliers of the four light terms ( x ssfx_haze_light )
 ; blowout_density / blowout_light  x density / x zone light at a blowout, decaying over blowout_time s
 ; keep_volumetric_light  true = the zone light keeps its volumetric flag while hazed ( default false )
+; radius_max    m, upper limit of the volume's radius ( 0 = none ): zones made of boxes have a sphere far larger than the room
+; dist_max      m, own draw distance if shorter than ssfx_haze_range ( 0 = none ): faint volumes leave ssfx_haze_limit to the rest
+; light_smooth  s, smoothing of the zone light in the haze ( default 0.15; short = flashes stay sharp )
 ; levels        comma-separated level names; empty = every level ( a change applies after a level load )
 
 [haze_buzz]
@@ -67,3 +71,107 @@ levels          =
 density         = 0.17
 height          = 0.75
 radius_k        = 1.05
+
+; NLC .94: the gas over the fruit punch ( docs/ANOMALY_VISUALS_DESIGN.md 5.11c B, shape gas: ssfx_haze_gas ), on every level. gas_reach: radius of the pool, m; height: of the
+; layer; gas_top: how high a wisp gets; gas_wisps: 0 .. 4; emissive: the light of the pool from below, linear, it breathes with the film
+[haze_punch_strong]
+levels          =
+shape           = gas
+radius_k        = 1.0
+radius_max      = 6
+dist_max        = 60
+gas_reach       = 2.2
+gas_top         = 1.6
+gas_wisps       = 4
+height          = 0.38
+density         = 1.5
+albedo          = 0.31, 0.47, 0.19
+emissive        = 0.075, 0.30, 0.054
+light_scatter   = 0
+ambient_k       = 1.0
+sun_k           = 1.0
+light_k         = 0
+emissive_k      = 1.0
+fade_time       = 1.2
+blowout_density = 1.0
+blowout_light   = 1.0
+blowout_time    = 0.5
+
+[haze_punch_average]:haze_punch_strong
+gas_top         = 1.3
+gas_wisps       = 3
+height          = 0.29
+density         = 1.15
+emissive        = 0.045, 0.18, 0.032
+
+[haze_punch_weak]:haze_punch_strong
+gas_top         = 1.0
+gas_wisps       = 2
+height          = 0.20
+density         = 0.9
+emissive        = 0.023, 0.09, 0.016
+
+; NLC .70: Electra, charged air instead of fog ( docs/ANOMALY_VISUALS_DESIGN.md 5.1 ): so thin that it is seen only while
+; an arc or the discharge lights it, plus a trace of blue by day around the average and strong ones ( ambient_k, 0 = clear air )
+[haze_electra_average]
+shape           = sphere
+radius_k        = 1.0
+radius_max      = 4.5
+dist_max        = 40
+density         = 0.009
+falloff         = 1.2
+albedo          = 0.45, 0.72, 1.0
+emissive        = 0, 0, 0
+light_scatter   = 10
+light_range_k   = 1.0
+light_smooth    = 0.02
+ambient_k       = 2.0
+sun_k           = 0
+light_k         = 1.0
+emissive_k      = 0
+sun_g           = 0
+noise_amount    = 0
+fade_time       = 1.0
+blowout_density = 1.0
+blowout_light   = 1.0
+blowout_time    = 0.5
+
+[haze_electra_weak]:haze_electra_average
+density         = 0.006
+ambient_k       = 0
+
+[haze_electra_strong]:haze_electra_average
+radius_max      = 6
+density         = 0.011
+ambient_k       = 2.5
+
+; NLC .85: Snezhnaya ( docs/ANOMALY_VISUALS_DESIGN.md 5.12d ). shape fog = a thin layer on the floor that creeps outwards; its radius, height and
+; density come from the zone every frame ( misc\zone_ice.ltx: nlc_ice_fog ). shape body = cold air that runs off frozen creatures.
+; Both are lit like the particles, by the weather and the player's torch: no glow of their own ( emissive does nothing here ), dark at night.
+; light_scatter: the short flash of the burst
+[haze_ice]
+shape           = fog
+albedo          = 0.60, 0.66, 0.71
+dist_max        = 60
+light_scatter   = 0.25
+light_range_k   = 1.0
+light_smooth    = 0.05
+ambient_k       = 1.0
+light_k         = 1.0
+noise_scale     = 1.05
+fade_time       = 0.6
+blowout_density = 1.0
+blowout_light   = 1.0
+
+[haze_ice_body]
+shape           = body
+albedo          = 0.60, 0.66, 0.71
+dist_max        = 35
+ambient_k       = 1.0
+light_k         = 0
+falloff         = 1.2
+noise_scale     = 2.6
+noise_drift     = 0, -0.45, 0
+fade_time       = 0.5
+blowout_density = 1.0
+blowout_light   = 1.0

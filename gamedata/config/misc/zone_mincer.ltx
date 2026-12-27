@@ -1,6 +1,24 @@
 [zone_mincer]
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.16, 5.18 ): how it draws in the player and mutants: misc\nlc_whirl.ltx. throw_in_impulse_alive and throw_in_atten
+; do not count any more
+nlc_whirl                   = nlc_whirl_average
+; the landing after it had the player in the air ( misc\nlc_whirl.ltx, 5.26 )
+nlc_hit_profile_land        = nlc_zone_hit_land
+; burst and landing count as one hit for the one-shot guard ( creatures\actor.ltx, guard_above )
+nlc_land_guarded            = true
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.10b, engine .80 ): bodies are drawn in with at least so many m/s2 and slowed by so much of their speed
+; per s, else one that got a push drifts past the middle and hangs in the air until the burst
+nlc_pull_min                = 5
+nlc_pull_drag               = 1.5
+; NLC ( 5.5g ): blood where a body is torn, for small, middle and big ones ( by its radius ), instead of tearing_particles and torn_particles;
+; the blood pool under a middle one, m
+nlc_tear_particles          = nlc\tear_small,nlc\tear_mid,nlc\tear_big
+nlc_tear_pool               = 1.3
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 6.6c ): bodies in the middle are torn at the burst; the bones vanish after so many s, out of sight
+nlc_tear                    = true
+nlc_skeleton_time           = 600
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
-actor_hit_profile			= nlc_zone_hit_gravi_heavy
+actor_hit_profile			= nlc_zone_hit_whirl
 ; NLC: SSS interactive grass ( CustomZone, anims 1 push 2 wavy 3 suck 4 blow 5 pulse )
 bend_grass_idle_anim            = 2
 bend_grass_idle_radius          = 4.0
@@ -38,27 +56,53 @@ max_artefact_count	= 0
 
 tearing_particles	=anomaly2\body_tear_00
 torn_particles		=anomaly2\gravi_anomaly_shield_00
-idle_particles		= anomaly2\group_items\gravi_zaxvat_yadro
-accum_particles		= anomaly2\gravi_zaxvat_myasorubka
-awake_particles		= anomaly2\gravi_zaxvat_myasorubka
-blowout_particles	= anomaly2\gravi_zaxvat_myasorubka
+; NLC: nlc_pull_ends_at_blast: no pull after blowout_explosion_time, the rest of blowout_time is the anomaly's rest ( engine .70 )
+nlc_pull_ends_at_blast	= true
+
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.5f, engine .76 ): the looks by strength; this section looks like the average one.
+; idle_particles: a tangled swarm of leaves nlc_swarm_height m above the ground, lower and flatter under a ceiling. While it draws in, leaves rise from
+; the ground all around and everything gathers in a knot; the burst throws the same pieces apart. How the pieces move: [nlc_swarm] of the .pe files.
+; Bodies and artifacts are lifted to the height of the swarm; tele_height and throw_in_impulse only set how strong the lift is
+idle_particles			= nlc\whirl_average_idle
+nlc_swarm_height		= 6.0
+; a bolt: lifted to this height ( not above the swarm ) and carried round ( radians ) for so many s, then let go, m/s outwards; no sound. No answer = the anomaly rests
+nlc_carry_time			= 1.4
+nlc_carry_height		= 3.8
+nlc_carry_turn			= 3.4
+nlc_carry_fling			= 1
+; speed: slowest, + this much from time to time, + this much when it lurches; lurches per second ( a bunch is torn loose )
+nlc_swarm_pace			= 0.65, 0.5, 0.55
+nlc_swarm_lurch			= 0.16
+; ms before it is armed again the leaves that lie there begin to rise, one after the other; nothing appears up in the air
+nlc_swarm_gather		= 6500
+; s, the rustling goes round once; the camera sways with it ( sivol_anom_effects.script )
+nlc_swarm_sound_lap		= 4
+nlc_swarm_burst_particles	= nlc\whirl_average_burst
+; no rustling from the burst until nlc_spent_warn ms before it is armed
+nlc_spent				= true
+nlc_spent_warn			= 900
+nlc_ground_fit			= true
+; hard ground and asphalt: grit, chips and a few leaves, effects <name>_hard and <name>_asph ( docs/ANOMALY_VISUALS_DESIGN.md 5.28, make_whirligig_ground.py )
+nlc_ground_fx			= true
+nlc_fx_room_light		= true
+blowout_particles	= nlc\whirl_average_blast
 
 hit_small_particles			= hit_fx\hit_metal_02
 hit_big_particles			= anomaly2\gravity_damage_02_blood2
 idle_small_particles		= anomaly2\gravity_damage_01_smoke
 idle_big_particles			= anomaly2\gravity_damage_02_blood2
-entrance_small_particles	= amk_anoms\mincer_blast
 entrance_big_particles		= anomaly2\gravi_anomaly_00
 
 tele_particles_small		= anomaly2\gravity_damage_01_smoke
 tele_particles_big			= anomaly2\gravity_damage_02_smoke	
 
-idle_sound					= anomaly\gravi_idle01				
-awake_sound					= anomaly\gravi_idle01
-accum_sound					= anomaly\gravi_idle01
-blowout_sound				= anomaly\anomaly_mincer_blowout
+; NLC: blowout_sound = build-up and the leaves of the burst, only near by, started at blowout_sound_time, the burst lies 5.9 s later;
+; nlc_burst_sound = the power wave, heard far away, started at blowout_explosion_time ( engine nlc-3.612.98, docs/ANOMALY_VISUALS_DESIGN.md 5.24 )
+idle_sound					= anomaly\nlc_whirligig\idle_average
+blowout_sound				= anomaly\nlc_whirligig\blast_average
+nlc_burst_sound			= anomaly\nlc_whirligig\wave_average
 hit_sound					= anomaly\anomaly_gravy_hit1						
-entrance_sound				= anomaly\gravi_idle01								
+; no entrance_sound and no entrance_small_particles: the answer to something coming in is the pull, or the bolt that is carried
 body_tearing_sound			= anomaly\anomaly_body_tear_1
 hit_type					= strike
 hit_impulse_scale			= 0.1				
@@ -121,6 +165,9 @@ throw_out_power				= 15
 artefact_spawn_height		= 10						
 
 [zone_mincer_weak]:zone_mincer
+nlc_whirl                   = nlc_whirl_weak
+; NLC: too weak to tear a body, it is only thrown
+nlc_tear                    = false
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
 actor_hit_profile			= nlc_zone_hit_gravi
 $spawn 						= "zones\mincer_zone_weak"
@@ -137,7 +184,20 @@ actor_blowout_radius_percent	= 0.6
 
 
 blowout_wind_power			= 0.2	
-idle_particles		= ;anomaly2\gravity_idle
+idle_particles			= nlc\whirl_weak_idle
+blowout_particles		= nlc\whirl_weak_blast
+nlc_swarm_burst_particles	= nlc\whirl_weak_burst
+nlc_swarm_height		= 5.5
+nlc_carry_time			= 0.9
+nlc_carry_height		= 2.2
+nlc_carry_turn			= 1.2
+nlc_carry_fling			= 0.4
+nlc_swarm_pace			= 0.35, 0.95, 0.3
+nlc_swarm_lurch			= 0
+nlc_swarm_sound_lap		= 6
+idle_sound				= anomaly\nlc_whirligig\idle_weak
+blowout_sound			= anomaly\nlc_whirligig\blast_weak
+nlc_burst_sound			= anomaly\nlc_whirligig\wave_weak
 visible_by_detector = off
 
 
@@ -198,9 +258,31 @@ artefact_spawn_idle	= 24
 artefact_spawn_rnd	= 70
 
 [zone_mincer_strong]:zone_mincer
+nlc_whirl                   = nlc_whirl_strong
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
-actor_hit_profile			= nlc_zone_hit_torso
+; the one-shot guard is off: whoever does nothing against it does not survive it in most suits. With enough struggle it counts
+; again ( enough in misc\nlc_whirl.ltx )
+actor_hit_no_guard          = true
+actor_hit_profile			= nlc_zone_hit_whirl_strong
 $spawn 						= "zones\mincer zone_strong"
+idle_particles			= nlc\whirl_strong_idle
+blowout_particles		= nlc\whirl_strong_blast
+nlc_swarm_burst_particles	= nlc\whirl_strong_burst
+nlc_swarm_gather		= 3800
+nlc_swarm_height		= 6.5
+nlc_carry_time			= 1.9
+nlc_carry_height		= 6
+nlc_carry_turn			= 8.2
+nlc_carry_fling			= 2.4
+nlc_swarm_pace			= 0.62, 0.34, 0.7
+nlc_swarm_lurch			= 0.3
+nlc_swarm_sound_lap		= 3
+; a slow ribbon of bent air, about every so many s
+nlc_swarm_streak_particles	= nlc\whirl_streak
+nlc_swarm_streak_wait	= 5
+idle_sound				= anomaly\nlc_whirligig\idle_strong
+blowout_sound			= anomaly\nlc_whirligig\blast_strong
+nlc_burst_sound			= anomaly\nlc_whirligig\wave_strong
 hit_impulse_scale			= 0.5	
 effective_radius      = 1.3
 

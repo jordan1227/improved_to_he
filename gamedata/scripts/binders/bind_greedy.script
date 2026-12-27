@@ -31,6 +31,7 @@ function actor_update()
 	lvid = db.actor:level_vertex_id()
 	gvid = db.actor:game_vertex_id() 
 
+	this.debts_update() -- sivol
 	if not flag_greedy then
 		--удал€ю скушанные предметы
 		local n
@@ -64,9 +65,13 @@ function actor_update()
 			local obj = client_obj(i)
 			if obj~=nil and greedy_act.amk_off and not greedy_act.amk_hidden then
 				obj:disable_anomaly() -- sivol: the waiting set stays dark too (amk disables only through its own status calls)
+				if greedy_act.tendrils then this.grab_update(i, greedy_act, obj) end -- what it has swallowed meanwhile
+				level.nlc_tendrils_hide(i, true)
 				greedy_act.amk_hidden = true
 			end
-			if obj~=nil and greedy_act.activity and not greedy_act.amk_off then
+			if greedy_act.tendrils then
+				if obj then this.grab_update(i, greedy_act, obj) end -- sivol: the engine grabs ( docs/ANOMALY_VISUALS_DESIGN.md 5.22 )
+			elseif obj~=nil and greedy_act.activity and not greedy_act.amk_off and not this.test_calm then
 				-- ѕороверим не забрел-ли актер в жадинку
 				if (bind_mteleport.abs_comp(greedy_act.x, actor_pos.x)< v.parametrs.radius	and
 						bind_mteleport.abs_comp(greedy_act.z, actor_pos.z)< v.parametrs.radius	and
@@ -219,6 +224,7 @@ function set_vector_greedy(x,y,z)
 end
 
 function drop_item(obj)
+	this.note_drop(obj) -- sivol
 	if flag_greedy then
 		--провер€ю на трансфер снар€жени€
 		if #zapret_items ~= 0 then
@@ -289,6 +295,7 @@ function restrictor_greedy:net_spawn(data)
 			self.parametrs["z_radius"] = self.parametrs["radius"] 
 		end
 		
+		self.parametrs["tendrils"] = char_ini:line_exist(self.section, "nlc_tendrils") and char_ini:r_string(self.section, "nlc_tendrils") or nil -- sivol
 		--активирую жадинку
 		self.parametrs["activity"] = true this.greedy_load_sated(self) -- sivol: fed state
 		-- sivol (docs/ANOMALY_DESIGN.md 33): a greedy of amk's waiting set does not grab until the emission switches it on
@@ -328,10 +335,10 @@ end
 ---------------¬арка изумрудов из жадинки---------
 --------------------------------------------------
 
-function transmutation_greedy( name, cond )
+function transmutation_greedy( name, cond, pos, lv, gv ) -- sivol: pos, lv, gv: beyond the reach of a Greedy with tendrils
 	level.add_pp_effector( "blink.ppe", 234, false )
 	local sect = "af_dummy_green_" .. name
-	local obj = amk.spawn_item( sect, vector():set( actor_pos.x + 1.2, actor_pos.y + 0.5, actor_pos.z ) )
+	local obj = amk.spawn_item( sect, pos or vector():set( actor_pos.x + 1.2, actor_pos.y + 0.5, actor_pos.z ), gv, lv )
 	local id = obj.id	
 	misc.process_spawn()	
 	params.upd_condition( id, cond )
@@ -368,6 +375,11 @@ local SATED_MINUTES      = 180
 local DIGEST_CONDITION_K = 0.75
 local SATED_LOG          = true
 
+-- game minutes that never run back ( misc.game_time_minutes starts again every month )
+local function clock()
+	return game.get_game_time():diffSec(misc.base_time()) / 60
+end
+
 local function sated_log(fmt, ...)
 	if SATED_LOG then log2("[bind_greedy] " .. fmt, ...) end
 end
@@ -378,6 +390,11 @@ local function is_transmute_name(a)
 		or strposx( a, "af_blood_dyn5d"  ) and ( has_info( "info_green_blood"  ) or has_info( "info_fake_green_blood"  ) )
 end
 
+-- charged batteries are artefacts only by name
+local function is_battery(section)
+	return string.sub(section, 1, 7) == "af_full"
+end
+
 -- true: the eaten item stays in the world (the caller does not release it)
 function greedy_keep(id)
 	local sobj = alife():object(id)
@@ -386,10 +403,14 @@ function greedy_keep(id)
 	-- only what can wear comes back (weapons, outfits), worn down; the rest is digested for good
 	local obj = level.object_by_id(id)
 	if not obj then return false end
-	local cls = get_string(obj:section(), "class", "")
-	if not (string.find(cls, "WP_", 1, true) == 1 or string.find(cls, "E_STLK", 1, true) or string.find(cls, "EQU_", 1, true)) then
+	if not this.wears(obj:section()) then
 		sated_log("digested %s", sobj:name())
 		return false
+	end
+	if is_battery(obj:section()) then
+		params.upd_condition(id, math.max(0.05, (tonumber(params.get_condition(sobj)) or 1) * DIGEST_CONDITION_K))
+		sated_log("spits out %s", sobj:name())
+		return true
 	end
 	local ok, cond = pcall(obj.condition, obj)
 	if ok and tonumber(cond) then
@@ -397,6 +418,13 @@ function greedy_keep(id)
 	end
 	sated_log("kept eaten item %s", sobj:name())
 	return true
+end
+
+-- weapons, outfits, batteries
+function wears(section)
+	if is_battery(section) then return true end
+	local cls = get_string(section, "class", "")
+	return string.find(cls, "WP_", 1, true) == 1 or string.find(cls, "E_STLK", 1, true) ~= nil or string.find(cls, "EQU_", 1, true) ~= nil
 end
 
 local function write_sated(id, value)
@@ -427,7 +455,7 @@ end
 function greedy_set_sated(id)
 	local binder = id and greedy_binders[id]
 	if not (binder and binder.parametrs) then return end
-	local till = misc.game_time_minutes() + SATED_MINUTES
+	local till = clock() + SATED_MINUTES
 	binder.parametrs.sated_until = till
 	binder.parametrs.sated_hidden = false
 	write_sated(id, till)
@@ -437,7 +465,7 @@ end
 -- net_spawn: a greedy saved while dormant stays dormant
 function greedy_load_sated(binder)
 	local ok, till = pcall(read_sated, binder.object:id())
-	if ok and till and till > misc.game_time_minutes() then
+	if ok and till then -- whether that time is over: greedy_check_sated
 		binder.parametrs.activity = false
 		binder.parametrs.sated_until = till
 		binder.parametrs.sated_hidden = false
@@ -449,7 +477,12 @@ function greedy_check_sated(id, binder)
 	local p = binder.parametrs
 	if not (p and p.sated_until) then return end
 	local obj = client_obj(id)
-	if misc.game_time_minutes() >= p.sated_until then
+	local now = clock()
+	if p.sated_until > now + SATED_MINUTES then -- an old save counted from the first of the month
+		p.sated_until = now + SATED_MINUTES
+		write_sated(id, p.sated_until)
+	end
+	if now >= p.sated_until then
 		p.sated_until = nil
 		p.sated_hidden = nil
 		p.activity = true
@@ -477,11 +510,12 @@ function on_amk_status(id, status)
 	local p = b.parametrs
 	p.amk_off = amk_off_status(status)
 	p.amk_hidden = nil
+	if not p.amk_off then level.nlc_tendrils_hide(id, false) end
 	if not p.amk_off and p.sated_until then p.sated_hidden = false end -- amk enabled it: a fed greedy hides again
 end
 
 function greedy_status()
-	local now = misc.game_time_minutes()
+	local now = clock()
 	local apos = db.actor and db.actor:position()
 	for id, binder in pairs(greedy_binders) do
 		local p = binder.parametrs or {}
@@ -489,7 +523,389 @@ function greedy_status()
 		log2("[bind_greedy] greedy %d %s: active=%s amk=%s dormant_left=%s min, %.0f m", id, sobj and sobj:name() or "?",
 			tostring(p.activity), p.amk_off and "waiting set" or "on", tostring(p.sated_until and (p.sated_until - now) or 0),
 			(apos and sobj) and apos:distance_to(sobj.position) or -1)
+		if p.tendrils then
+			log2("[bind_greedy]   grip %d, eaten %.2f of %s kg", level.nlc_greedy_grip(id), p.eaten or 0, tostring(p.appetite or "?"))
+		end
 	end
+	for i, d in ipairs(get_value("greedy_debts", {})) do
+		log2("[bind_greedy] owes %s ( %.2f ) on %s in %d game minutes", d.s, d.c, d.l, d.t - game.get_game_time():diffSec(misc.base_time()) / 60)
+	end
+end
+
+--------------------------------------------------
+-- sivol: a Greedy with tendrils ( docs/ANOMALY_VISUALS_DESIGN.md 5.22, build 2 ). The engine ( NlcGreedy.cpp ) grabs the
+-- player, drags him in and pulls what lies there into the hole; here is what a meal is worth, what it takes by itself, and
+-- the debt: an artefact is not lost, it comes out again beyond its reach, worn, some game hours later.
+-- Numbers: misc\nlc_greedy.ltx
+--------------------------------------------------
+local RUCKSACK    = "shadow_inventory"
+local NOTHING     = 65535
+local THROWN_MS   = 20000 -- a dropped thing is food for so long
+local EMISSION_MIN = 60   -- game minutes after an emission it owes nothing any more ( the emission itself clears loose artefacts away )
+local thrown = {}
+local debts_next = 0
+
+local function cfg_num(section, key, def)
+	local ini = system_ini()
+	return ini:line_exist(section, key) and tonumber(ini:r_string(section, key)) or def
+end
+
+local function never_food(section)
+	if section == RUCKSACK then return false end
+	if nlc_container.important_items[section] or amk_offline_alife.is_quest_thing(section) then return true end
+	-- a capsule keeps its artefact in itself; money
+	return nlc_capsules.is_capsule_section(section) or section == "lot_many" or string.sub(section, 1, 7) == "dollars"
+end
+
+-- a container with something in it: what is in it would be lost with it
+local function holds_things(item)
+	local cont = item:section() ~= RUCKSACK and item:get_container()
+	return cont and cont:object_count() > 0 or false
+end
+
+local function weight_of(section)
+	return cfg_num(section, "inv_weight", 0)
+end
+
+-- an artefact fills it by its level, not by its weight: share of a full meal, nil = no artefact
+local art_level
+local function art_share(p, section)
+	if string.sub(section, 1, 3) ~= "af_" or is_battery(section) then return nil end
+	if not art_level then
+		art_level = {}
+		for level_no = 1, 2 do
+			for _, s in ipairs(kotovod.tbl_arts["lvl" .. level_no]) do art_level[s] = level_no end
+		end
+	end
+	local base = string.gsub(section, "_dyn%dd$", "")
+	return cfg_num(p.tendrils, "artefact" .. (art_level[base] or 3), 1)
+end
+
+-- what a thing counts for in its meal, kg
+local function worth_of(p, section)
+	local share = art_share(p, section)
+	return share and share * p.appetite or weight_of(section)
+end
+
+-- everything the player drops near one
+function note_drop(obj)
+	if not (obj and db.actor) or next(greedy_binders) == nil then return end
+	thrown[obj:id()] = time_global()
+end
+
+local function flat_distance(a, b)
+	local x, z = a.x - b.x, a.z - b.z
+	return math.sqrt(x * x + z * z)
+end
+
+-- a place 1 m beyond its reach; against a wall another direction, else the furthest there is
+local function place_beyond(zone, p, rng)
+	local middle, reach = zone:position(), cfg_num(p.tendrils, "reach", 5)
+	local from = level.vertex_id(middle)
+	if not level.valid_vertex_id(from) then from = zone:level_vertex_id() end
+	local a = rng:next() * 2 * math.pi
+	local lv, pos, far
+	for i = 0, 7 do
+		local b = a + i * math.pi / 4
+		local v = level.vertex_in_direction(from, vector():set(math.cos(b), 0, math.sin(b)), reach + 1)
+		local at = level.vertex_position(v)
+		local d = flat_distance(at, middle)
+		if not far or d > far then lv, pos, far = v, at, d end
+		if far > reach + 0.4 then break end
+	end
+	return pos, lv, far
+end
+
+local function owe(id, p, section, cond)
+	local zone = client_obj(id) -- its own place: that of the thing may be old, or on another level
+	if not zone then return end
+	local hours = cfg_num(p.tendrils, "debt", 12)
+	local debts = get_value("greedy_debts", {})
+	local rng = sivol_seeded_rng.new(string.format("greedy_debt|%d|%s|%d", id, section, #debts))
+	local pos, lv, far = place_beyond(zone, p, rng)
+	local worn = cond * (0.75 - 0.15 * rng:next()) -- 25 to 40 % more worn
+	table.insert(debts, { s = section, c = worn, t = clock() + hours * 60, l = level.name(),
+		x = pos.x, y = pos.y + 0.3, z = pos.z, lv = lv, gv = zone:game_vertex_id() })
+	set_value("greedy_debts", debts)
+	sated_log("greedy %d owes %s ( %.2f, was %.2f ) in %d game hours, %.1f m from it", id, section, worn, cond, hours, far)
+end
+
+-- a body for a meal: what this one owes comes back sooner, for a full meal in half the time
+local function pay_sooner(id, p, share)
+	local zone = client_obj(id)
+	local debts = get_value("greedy_debts", nil)
+	if not zone or not debts then return end
+	local now, near, n = clock(), cfg_num(p.tendrils, "reach", 5) + 3, 0
+	for _, d in ipairs(debts) do
+		if d.l == level.name() and flat_distance(d, zone:position()) < near and d.t > now then
+			d.t = now + (d.t - now) * (1 - 0.5 * share)
+			n = n + 1
+		end
+	end
+	if n == 0 then return end
+	set_value("greedy_debts", debts)
+	sated_log("greedy %d: a body ( %.0f %% of a meal ) shortens %d debts", id, share * 100, n)
+end
+
+-- amk_anoms.check_coordinates_arts: an emission puts no artefact within reach of a Greedy + 1 m, on the whole level
+local guarded, guarded_at = {}, -1
+function guards(pos)
+	if guarded_at < 0 or time_global() - guarded_at > 3000 or time_global() < guarded_at then
+		guarded, guarded_at = {}, time_global()
+		local lname = level.name()
+		for _, sobj in alife():objects() do
+			if sobj.level_name == lname and string.find(sobj:section_name(), "zone_greedy", 1, true) and amk_anoms.get_anomaly_status(sobj) ~= "del" then
+				local section = sobj:section_name()
+				local tendrils = system_ini():line_exist(section, "nlc_tendrils") and system_ini():r_string(section, "nlc_tendrils")
+				table.insert(guarded, { pos = sobj.position, r = (tendrils and cfg_num(tendrils, "reach", 5) or 5) + 1 })
+			end
+		end
+	end
+	for _, g in ipairs(guarded) do
+		if flat_distance(g.pos, pos) < g.r and math.abs(g.pos.y - pos.y) < 3 then return true end
+	end
+	return false
+end
+
+-- the recipe of the three green artefacts: it comes out at once, where the Greedy cannot get at it
+local function cook(id, p, name, cond)
+	local zone = client_obj(id)
+	local pos, lv, gv, far
+	if zone then
+		local at
+		at, lv, far = place_beyond(zone, p, sivol_seeded_rng.new("greedy_cook|" .. name))
+		pos, gv = vector():set(at.x, at.y + 0.3, at.z), zone:game_vertex_id()
+	end
+	transmutation_greedy(string.match(name, "([^af_]%a+)"), cond, pos, lv, gv)
+	level.nlc_greedy_sound(id, "spit")
+	sated_log("greedy %d has cooked %s, it lies %.1f m from it", id, name, far or -1)
+end
+
+-- it is swallowed; returns what it counts for, kg
+local function swallow(id, p, thing, quiet)
+	local sobj = alife():object(thing)
+	if not sobj then return 0 end
+	local section, name = sobj:section_name(), sobj:name()
+	local w = worth_of(p, section)
+	if is_transmute_name(name) then
+		cook(id, p, name, params.get_condition(sobj))
+	elseif greedy_keep(thing) then
+		if not quiet then level.nlc_greedy_sound(id, "spit") end
+		return w -- a weapon, an outfit: it stays there
+	elseif string.sub(section, 1, 3) == "af_" then
+		owe(id, p, section, tonumber(params.get_condition(sobj)) or 1)
+	end
+	sobj = alife():object(thing)
+	if sobj then alife():release(sobj, true) end
+	return w
+end
+
+-- the rucksack: it eats its fill, heaviest first, and leaves the rest and the rucksack
+local function swallow_rucksack(id, p, thing)
+	local obj = client_obj(thing)
+	local cont = obj and obj:get_container()
+	local list = {}
+	if cont then
+		for i = 0, cont:object_count() - 1 do
+			local item = cont:object(i)
+			if item and not never_food(item:section()) and not holds_things(item) then
+				table.insert(list, { id = item:id(), w = weight_of(item:section()) })
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.w > b.w end)
+	local n = 0
+	for _, e in ipairs(list) do
+		if p.eaten >= p.appetite then break end
+		if e.w > 0 then
+			p.eaten = p.eaten + swallow(id, p, e.id, true)
+			n = n + 1
+		end
+	end
+	if n > 0 then level.nlc_greedy_sound(id, "gulp") end
+	sated_log("greedy %d ate %d of %d things in the rucksack", id, n, #list)
+end
+
+-- he has not chosen: the heaviest thing he carries, never quest things; what he wears and holds comes last, his suit never
+local function take_from_player(id, p)
+	local in_slot = {}
+	for i = 0, MAX_SLOT do
+		local item = db.actor:item_in_slot(i)
+		if item then in_slot[item:id()] = true end
+	end
+	local best, best_w, best_slot
+	db.actor:iterate_inventory(function(_, item)
+		local section = item:section()
+		if section == RUCKSACK or never_food(section) or holds_things(item) or db.actor:is_on_belt(item) then return end
+		local slot = in_slot[item:id()] or false
+		if slot then
+			local cls = get_string(section, "class", "")
+			if string.find(cls, "WP_", 1, true) ~= 1 or cls == "WP_KNIFE" or cls == "WP_BINOC" then return end
+		end
+		local w = weight_of(section)
+		if w <= 0 then return end
+		if not best or (best_slot and not slot) or (best_slot == slot and w > best_w) then
+			best, best_w, best_slot = item, w, slot
+		end
+	end, db.actor)
+	if not best then
+		sated_log("greedy %d finds nothing to take", id)
+		p.eaten = p.appetite
+		return
+	end
+	sated_log("greedy %d takes %s ( %.2f kg ) by itself", id, best:name(), best_w)
+	db.actor:drop_item(best)
+end
+
+function grab_update(id, p, obj)
+	local now = time_global()
+	p.appetite = p.appetite or rnd_weight() * cfg_num(p.tendrils, "appetite", 1)
+	p.eaten = p.eaten or 0
+	p.pending = p.pending or {}
+
+	-- what has arrived; also what was still sinking when it fell asleep
+	local thing = level.nlc_greedy_eaten(id)
+	while thing ~= NOTHING do
+		p.pending[thing] = nil
+		thrown[thing] = nil
+		local sobj = alife():object(thing)
+		if sobj and sobj:section_name() == RUCKSACK then
+			swallow_rucksack(id, p, thing)
+		elseif sobj then
+			local w = swallow(id, p, thing)
+			p.eaten = p.eaten + w
+		end
+		sated_log("greedy %d has eaten %.2f of %.2f kg", id, p.eaten, p.appetite)
+		thing = level.nlc_greedy_eaten(id)
+	end
+	-- the bodies it has eaten
+	local share = level.nlc_greedy_meal(id)
+	while share > 0 do
+		p.eaten = p.eaten + share * p.appetite
+		pay_sooner(id, p, share)
+		sated_log("greedy %d has eaten a body: %.2f of %.2f kg", id, p.eaten, p.appetite)
+		share = level.nlc_greedy_meal(id)
+	end
+
+	if not p.activity or p.amk_off then
+		p.grip = 0
+		p.eaten = 0
+		return
+	end
+
+	-- what it gave up on ( the engine tries for 12 s, then it may still slide in ) is offered again, twice
+	p.again = p.again or {}
+	for t, since in pairs(p.pending) do
+		if now - since > 22000 then
+			p.pending[t] = nil
+			local item = client_obj(t)
+			if item and item:parent() == nil and (p.again[t] or 0) < 2 then
+				p.again[t] = (p.again[t] or 0) + 1
+				thrown[t] = now
+			end
+		end
+	end
+
+	-- what lies within its reach
+	local pos, reach = obj:position(), cfg_num(p.tendrils, "reach", 5)
+	for thing, since in pairs(thrown) do
+		local item = client_obj(thing)
+		if now - since > THROWN_MS then
+			thrown[thing] = nil
+		elseif now - since > 500 and item and item:parent() == nil and not test_calm then
+			local at = item:position()
+			if flat_distance(at, pos) < reach and math.abs(at.y - pos.y) < 2 then
+				local section = item:section()
+				if never_food(section) or holds_things(item) then
+					thrown[thing] = nil
+				else
+					local ruck = section == RUCKSACK
+					local whole = ruck or worth_of(p, section) >= p.appetite - p.eaten
+					if level.nlc_greedy_offer(id, thing, whole, ruck or wears(section)) then
+						thrown[thing] = nil
+						p.pending[thing] = now
+					end
+				end
+			end
+		end
+	end
+
+	local grip = level.nlc_greedy_grip(id)
+	p.grip = grip
+	if grip >= 2 then
+		sivol_psy_vision.set_grip_dark(grip == 3 and 0.75 or 0.45)
+	end
+
+	-- in the middle: some seconds to choose, then it takes by itself, one thing after the other
+	if grip == 3 and p.eaten < p.appetite and level.nlc_greedy_middle(id) > cfg_num(p.tendrils, "choose", 6) then
+		local waits = next(p.pending) ~= nil
+		for t in pairs(thrown) do
+			local item = client_obj(t)
+			if item and item:parent() == nil and flat_distance(item:position(), pos) < reach then waits = true end
+		end
+		if not waits and now - (p.took or 0) > 1200 then
+			p.took = now
+			take_from_player(id, p)
+		end
+	end
+
+	if p.eaten >= p.appetite then
+		p.activity = false
+		p.grip = 0
+		p.appetite, p.eaten, p.pending, p.again = nil, nil, nil, nil
+		level.nlc_greedy_sound(id, "full")
+		greedy_set_sated(id)
+	end
+end
+
+local function pay_back(d)
+	local sobj = alife():create(d.s, vector():set(d.x, d.y, d.z), d.lv, d.gv)
+	if not sobj then
+		log2("![bind_greedy] cannot give back %s", d.s)
+		return
+	end
+	local id, section = sobj.id, d.s
+	misc.process_spawn()
+	params.upd_condition(id, d.c)
+	if d.l == level.name() then
+		kotovod.add_art_to_vars(id)
+		level.client_spawn_manager():add(id, -1, function(oid) vergas_art.add_in_tbl_by_id(oid, section) end)
+	end
+	sated_log("gives back %s ( %.2f ) on %s at %.1f, %.1f, %.1f", section, d.c, d.l, d.x, d.y, d.z)
+end
+
+function debts_update()
+	if time_global() < debts_next then return end
+	debts_next = time_global() + 5000
+	local debts = get_value("greedy_debts", nil)
+	if not debts or #debts == 0 then return end
+	local now, left, due = clock(), {}, {}
+	for _, d in ipairs(debts) do
+		table.insert(now >= d.t and due or left, d)
+	end
+	if #due == 0 then return end
+	set_or_remove_value("greedy_debts", #left > 0 and left or nil)
+	for _, d in ipairs(due) do pay_back(d) end
+end
+
+-- amk_anoms.after_blow_on: an emission makes them spit out everything, also those that are gone with it
+function on_emission()
+	local debts = get_value("greedy_debts", nil)
+	if not debts or #debts == 0 then return end
+	local till = clock() + EMISSION_MIN
+	for _, d in ipairs(debts) do d.t = math.min(d.t, till) end
+	set_value("greedy_debts", debts)
+	sated_log("the emission: %d debts are due in %d game minutes", #debts, EMISSION_MIN)
+end
+
+-- console (testing): what they owe comes out now
+--   fl bind_greedy.greedy_pay_now()
+function greedy_pay_now()
+	local debts = get_value("greedy_debts", {})
+	for _, d in ipairs(debts) do d.t = -1e9 end
+	if #debts > 0 then set_value("greedy_debts", debts) end
+	debts_next = 0
+	log2("[bind_greedy] %d debts are due now", #debts)
 end
 
 -- console (testing, docs/ANOMALY_DESIGN.md 33): teleport next to the nearest amk greedy of this level.
@@ -525,6 +941,30 @@ function greedy_goto(which, skip)
 	local p = level.vertex_position(lv)
 	bind_mteleport.teleportate(p.x, p.y, p.z)
 	log2("[bind_greedy] greedy_goto: %s (%s), status %s, was %.0f m away; %d %s greedies on the level", sobj:name(), sobj:section_name(), e.st, e.d, #list, which)
+end
+
+-- console (testing): no greedy grabs anybody, to look at one from close by; again = back to normal. Until the game is restarted
+--   fl bind_greedy.greedy_calm()
+test_calm = false
+level.nlc_greedy_calm(false) -- the engine keeps it over a load
+function greedy_calm()
+	test_calm = not test_calm
+	level.nlc_greedy_calm(test_calm)
+	log2("[bind_greedy] greedies %s", test_calm and "grab nobody" or "grab again")
+end
+
+-- console (testing): the greedies within 30 m are fed and close; fl bind_greedy.greedy_wake_all() opens them again
+--   fl bind_greedy.greedy_feed_near()
+function greedy_feed_near()
+	local n = 0
+	for id, binder in pairs(greedy_binders) do
+		local obj = client_obj(id)
+		if obj and db.actor and obj:position():distance_to(db.actor:position()) < 30 then
+			greedy_set_sated(id)
+			n = n + 1
+		end
+	end
+	log2("[bind_greedy] fed %d", n)
 end
 
 function greedy_wake_all()

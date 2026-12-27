@@ -91,6 +91,9 @@ void CBlender_deffer_model::Compile(CBlender_Compile& C)
         bForward = TRUE;
     if (oStrictSorting.value)
         bForward = TRUE;
+    const bool holes = g_nlc_eaten_loading && g_nlc_eaten_loading < IRenderVisual::nlcFrosted;
+    if (holes) // NLC: every part of a body that is being eaten has holes
+        bForward = FALSE;
 
     if (bForward)
     {
@@ -121,7 +124,7 @@ void CBlender_deffer_model::Compile(CBlender_Compile& C)
         {
         case SE_R2_NORMAL_HQ: // deffer
 
-            if (C.HudElement)
+            if (C.HudElement && !g_nlc_eaten_loading)
             {
                 //Msg("--[%s] Detected hud element: [%s]", __FUNCTION__, C.L_textures[0].c_str());
                 uber_deffer(C, true, "model_hud", "base_hud", bAref, nullptr, true);
@@ -144,6 +147,14 @@ void CBlender_deffer_model::Compile(CBlender_Compile& C)
             break;
         case SE_R2_SHADOW: // smap
         case SE_R2_SHADOW_LIGHTS:
+            if (holes) // NLC
+            {
+                C.r_Pass("shadow_direct_model_nlc_eaten", g_nlc_eaten_loading == IRenderVisual::nlcEatenBones ? "shadow_nlc_eaten2" : "shadow_nlc_eaten", FALSE, TRUE, TRUE, FALSE);
+                C.r_CullMode(D3DCULL_NONE);
+                C.r_ColorWriteEnable(false, false, false, false);
+                C.r_End();
+                break;
+            }
             if (bAref)
             {
                 C.r_Pass("shadow_direct_model_aref", "shadow_direct_base_aref", FALSE, TRUE, TRUE, FALSE, D3DBLEND_ZERO, D3DBLEND_ONE, TRUE, 220);

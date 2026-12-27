@@ -1,0 +1,94 @@
+#include "common.h"
+#define main nlc_plain_film_gloss
+#include "nlc_film_gloss.ps"
+#undef main
+#include "nlc_ice.h"
+
+// NLC: what mirrors on the ground of Snezhnaya ( nlc_ice.h ): clear ice and wet ground the sky and the screen, and single crystals of rime that flash when the
+// eye or the light moves. After the lighting; premultiplied, blend one / invsrcalpha
+
+uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio, w: strength of the particle lighting ( nlc_particle.h )
+uniform float4 nlc_ptcl_class; // y: how much of the sky is covered ( nlc_set_shade )
+uniform float4 nlc_ptcl_torch0; // xyz: torch position ( world ), w: 1 / range^2 ( 0 = off )
+uniform float4 nlc_ptcl_torch1; // xyz: its direction, w: cos of the half cone
+uniform float4 nlc_ptcl_torch2; // rgb: colour x strength, w: cos where the cone is full
+
+struct p_ice_out // not p_particle_out: the #define above renamed its field
+{
+    float4 color : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+float3 nlc_ice_torch(float3 P)
+{
+    if (nlc_ptcl_torch0.w <= 0.0f)
+        return 0.0f;
+    const float3 L = P - nlc_ptcl_torch0.xyz;
+    const float d2 = dot(L, L);
+    const float att = saturate(1.0f - d2 * nlc_ptcl_torch0.w);
+    return nlc_ptcl_torch2.rgb * (att * att * smoothstep(nlc_ptcl_torch1.w, nlc_ptcl_torch2.w, dot(L * rsqrt(max(d2, 1e-4f)), nlc_ptcl_torch1.xyz)));
+}
+
+p_ice_out main(v2p_nlc_film I)
+{
+    SNlcFilm F = nlc_film_at(I);
+    clip(F.keep - 0.01f);
+    const float2 tc = I.tctexgen.xy / I.tctexgen.w;
+    if (nlc_ice_grass(tc))
+        discard;
+
+    const float2 x = F.x + nlc_film_own();
+    SNlcIce S = nlc_ice_at(F, x, I.c);
+    // rain freezes on it: a clear coat over rime and ice, in patches; none under a roof ( the particles: CCustomZone::nlc_rain_update )
+    const float open = 1.0f - saturate(nlc_ptcl_class.y), rainy = saturate(rain_params.x * 1.6f) * open * open;
+    S.wet = max(S.wet, rainy * 0.8f * max(S.rime, S.ice));
+    clip(max(max(S.rime, S.ice), S.wet) - 0.01f);
+
+    const float4 G = s_position.SampleLevel(smp_nofilter, tc, 0);
+    const float3 P = eye_position + (I.Pw - eye_position) * (G.z / I.tctexgen.w), V = normalize(P - eye_position);
+    const float3 torch = nlc_ice_torch(P);
+    const float hemi = gbuf_unpack_hemi(G.w), have0 = nlc_ss(0.05f, 0.35f, hemi);
+
+    // single crystals: a grid in the ground, coarser further away
+    const float cell = 0.017f + 0.0035f * floor(G.z + 0.5f);
+    const float2 c = floor(x / cell), in_cell = frac(x / cell) - 0.5f;
+    const float h = frac(abs(sin(dot(c, float2(127.1f, 311.7f)))) * 43758.5f), h2 = frac(abs(sin(dot(c, float2(269.5f, 183.3f)))) * 27183.1f);
+    const float turn = frac(h2 * 9.0f + dot(V.xz, float2(11.0f, 7.0f)) + dot(eye_position.xz, float2(1.7f, 2.3f)));
+    const float flash = step(0.90f, h) * nlc_ss(0.86f, 0.99f, turn) * step(length(in_cell), 0.42f) * saturate(S.rime + S.ice * 0.5f) * nlc_ss(14.0f, 8.0f, G.z);
+    const float day = saturate(nlc_ptcl_env.x + nlc_ptcl_env.y) * have0;
+    float3 light = flash * (torch * 1.5f + 0.42f * day) * float3(0.92f, 0.97f, 1.0f);
+
+    // the mirror
+    float q = 0.0f;
+    float3 env = 0.0f;
+    [branch] if (max(S.ice, S.wet) > 0.01f)
+    {
+    const float2 rime = nlc_ice_rime(F, x, S);
+    const float2 slope = float2(nlc_ice_grain(F, x, 5.0f), nlc_ice_grain(F, x + 7.0f, 5.0f)) - 0.5f;
+    const float3 N = normalize(nlc_ptcl_up.xyz + float3(slope.x, 0.0f, slope.y) * 0.05f);
+    const float nv = clamp(-dot(N, V), 0.02f, 1.0f), u2 = (1.0f - nv) * (1.0f - nv);
+    const float fresnel = 0.03f + 0.72f * u2 * u2;
+    const float wet = saturate(S.ice * (1.0f - 0.7f * rime.x) + S.wet * 0.42f * nlc_ss(0.40f, 0.62f, nlc_ice_cloud(F, x + 4.0f, 1.3f).r));
+        light += torch * (wet * (0.9f * pow(nv, 110.0f) + 0.10f * fresnel));
+
+        float3 mirror = reflect(V, N);
+        mirror.y = max(mirror.y, 0.01f);
+        mirror = normalize(mirror);
+        env = nlc_gloss_sky(mirror);
+        float have = have0; // under a roof there is no sky to mirror
+#ifdef SSLR_ENABLED
+        const float4 seen = nlc_gloss_screen(P, mirror);
+        env = lerp(env * have, seen.rgb, seen.a);
+        have = lerp(have, 1.0f, seen.a);
+        env /= max(have, 0.001f);
+#endif
+        q = wet * fresnel * have;
+    }
+
+    const float k = F.keep * I.c.a * I.fog * I.fog;
+    p_ice_out O;
+    O.color = float4(env * q + light, q) * k;
+    clip(dot(O.color, 1.0f) - 0.002f);
+    O.additional = 0.0f;
+    return O;
+}

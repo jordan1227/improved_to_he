@@ -119,6 +119,10 @@ void CArtefact::Load(LPCSTR section)
         m_additional_weight2 = READ_IF_EXISTS(pSettings, r_float, section, "additional_inventory_weight2", 0.f);
         m_fThirstRestoreSpeed = READ_IF_EXISTS(pSettings, r_float, section, "thirst_restore_speed", 0.f);
     }
+    m_nlc_spring_proof = READ_IF_EXISTS(pSettings, r_bool, section, "nlc_spring_proof", false); // NLC
+    m_nlc_spring_lift = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_spring_lift", 1.f), 0.5f, 2.f);
+    m_nlc_slow_fall = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_slow_fall", 0.f), 0.f, 50.f);
+    m_nlc_slow_fall_wear = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_slow_fall_wear", 0.f), 0.f, 0.05f);
     m_bCanSpawnZone = !!pSettings->line_exist("artefact_spawn_zones", section);
     m_af_rank = READ_IF_EXISTS(pSettings, r_u8, section, "af_rank", 0);
 }

@@ -22,9 +22,12 @@
 #include "../../../game_object_space.h"
 #include "../../../ai_monster_space.h"
 #include "../control_animation_base.h"
+#include "../control_run_attack.h"
 #include "../../../UIGameCustom.h"
 #include "../../../UI/UIStatic.h"
 #include "../../../ai_object_location.h"
+#include "../../../PHMovementControl.h" // NLC
+#include "../../../CharacterPhysicsSupport.h"
 
 #include "../../../ActorEffector.h"
 #include "../../../../xr_3da/CameraBase.h"
@@ -110,7 +113,7 @@ void CBaseMonster::feel_sound_new(CObject* who, int eType, CSound_UserDataPtr us
 
 void CBaseMonster::HitEntity(const CEntity* pEntity, float fDamage, float impulse, Fvector& dir, ALife::EHitType hit_type, bool draw_hit_marks)
 {
-    if (!g_Alive())
+    if (!g_Alive() || nlc_cold_stiff()) // NLC: nor does it hurt anybody while it freezes to death
         return;
     if (!pEntity || pEntity->getDestroy())
         return;
@@ -405,11 +408,8 @@ void CBaseMonster::critical_wounded_state_start()
     com_man().critical_wound(anim);
 }
 
-bool CBaseMonster::nlc_stagger(float speed_k)
+LPCSTR CBaseMonster::nlc_stagger_clip()
 {
-    if (!g_Alive() || critically_wounded())
-        return false;
-
     if (m_nlc_stagger_state < 0)
     {
         // read the keys directly: species with critical_wound_threshold < 0 never load them
@@ -427,7 +427,12 @@ bool CBaseMonster::nlc_stagger(float speed_k)
         }
     }
 
-    if (m_nlc_stagger_state != 1)
+    return m_nlc_stagger_state == 1 ? m_nlc_stagger_anim : nullptr;
+}
+
+bool CBaseMonster::nlc_stagger(float speed_k)
+{
+    if (!g_Alive() || critically_wounded() || !nlc_stagger_clip())
         return false;
 
     if (!critical_wound_external_conditions_suitable() || !control().check_start_conditions(ControlCom::eComCriticalWound))
@@ -437,6 +442,287 @@ bool CBaseMonster::nlc_stagger(float speed_k)
     m_critical_wound_type = critical_wound_type_torso;
     com_man().critical_wound(m_nlc_stagger_anim, speed_k);
     return true;
+}
+
+// cuts_charge: a running attack is no reason, nlc_throw ends it ( the Whirligig )
+LPCSTR CBaseMonster::nlc_throw_refused(u16 zone, bool cuts_charge)
+{
+    CCharacterPhysicsSupport* cps = character_physics_support();
+    if (!g_Alive() || !cps || !cps->movement() || !cps->movement()->CharacterExist())
+        return "no living body";
+    if (READ_IF_EXISTS(pSettings, r_float, cNameSect(), "nlc_throw_k", 1.f) <= 0.f)
+        return "never thrown";
+    if (m_nlc_grip.at)
+        return "held by a Greedy";
+    if (m_nlc_fly.at || (zone == m_nlc_fly_zone && Device.dwTimeGlobal < m_nlc_fly_ready) || // another zone may throw it on
+        (zone == m_nlc_fly_zone2 && Device.dwTimeGlobal < m_nlc_fly_ready2))
+        return "just thrown";
+    if (GetScriptControl())
+        return "in a scene";
+    if (critically_wounded())
+        return "busy with a move of its own";
+    if (!com_man().is_jumping() && !(cuts_charge && com_man().nlc_charges()) && !control().check_start_conditions(ControlCom::eComCriticalWound)) // a jump of its own is cut short ( nlc_throw )
+        return "busy with a move of its own";
+    return nullptr;
+}
+
+bool CBaseMonster::nlc_throw(const Fvector& velocity, float time, u16 zone, LPCSTR tag, bool cuts_charge)
+{
+    if (nlc_throw_refused(zone, cuts_charge))
+        return false;
+
+    // a clip of the species' own ( keys nlc_thrown_anim, nlc_thrown_land_anim ), else its critical hit
+    IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(Visual());
+    auto clip = [&](LPCSTR key) -> LPCSTR {
+        LPCSTR name = READ_IF_EXISTS(pSettings, r_string, cNameSect(), key, nullptr);
+        return name && *name && skel && skel->ID_Cycle_Safe(name).valid() ? name : nullptr;
+    };
+    LPCSTR air = clip("nlc_thrown_anim");
+    if (!air)
+        air = nlc_stagger_clip();
+    if (!air || !skel)
+        return false;
+
+    if (cuts_charge)
+        com_man().nlc_charge_cut();
+    com_man().nlc_jump_cut(); // in any of its stages, also while it still gathers itself
+    if (!control().check_start_conditions(ControlCom::eComCriticalWound))
+        return false;
+
+    // the clip lasts as long as the flight; a shorter one keeps its last pose ( CControlCriticalWound::on_event )
+    const float length = control().animation().motion_time(skel->ID_Cycle_Safe(air), Visual());
+    m_critical_wound_type = critical_wound_type_torso; // until CControlCriticalWound::on_release
+    com_man().critical_wound(air, std::clamp(length / std::max(time, 0.1f), 0.4f, 2.f));
+
+    character_physics_support()->movement()->nlc_launch(velocity, 200);
+
+    m_nlc_fly = {};
+    m_nlc_fly.tag = tag;
+    m_nlc_fly.at = std::max(Device.dwTimeGlobal, 1u);
+    m_nlc_fly.time = u32(time * 1000.f);
+    m_nlc_fly.y = m_nlc_fly.top = Position().y;
+    m_nlc_fly.land = clip("nlc_thrown_land_anim");
+    m_nlc_fly.land_k = std::clamp(READ_IF_EXISTS(pSettings, r_float, cNameSect(), "nlc_thrown_land_k", 1.f), 0.3f, 3.f);
+    m_nlc_fly.blend = std::clamp(READ_IF_EXISTS(pSettings, r_float, cNameSect(), "nlc_thrown_blend", 0.f), 0.f, 60.f);
+    m_nlc_fly.side.set(velocity.x, 0.f, velocity.z);
+    m_nlc_fly.stand = clip("nlc_thrown_stand_anim");
+    m_nlc_fly.run = std::clamp(READ_IF_EXISTS(pSettings, r_float, cNameSect(), "nlc_thrown_run_out", 0.f), 0.f, 6.f);
+    if (zone != m_nlc_fly_zone) // two zones side by side must not play ball with it
+        m_nlc_fly_zone2 = m_nlc_fly_zone, m_nlc_fly_ready2 = m_nlc_fly_ready;
+    m_nlc_fly_ready = m_nlc_fly.at + m_nlc_fly.time + 4000; // until it is down ( nlc_fly_update )
+    m_nlc_fly_zone = zone;
+    return true;
+}
+
+void CBaseMonster::nlc_throw_on(const Fvector& velocity, float time)
+{
+    if (!nlc_thrown())
+        return;
+    CPHMovementControl* mc = character_physics_support()->movement();
+    mc->nlc_launch(velocity, 200);
+    mc->BlockDamageSet(u64(ceilf((time + 0.4f) / float(fixed_step))));
+    m_nlc_fly.side.set(velocity.x, 0.f, velocity.z);
+    m_nlc_fly.time = Device.dwTimeGlobal - m_nlc_fly.at + u32(time * 1000.f);
+    m_nlc_fly_ready = m_nlc_fly.at + m_nlc_fly.time + 4000;
+}
+
+// every frame
+bool CBaseMonster::nlc_rolling()
+{
+    if (m_nlc_fly.at && m_nlc_fly.end)
+        return m_nlc_fly.run > 0.f;
+    if (CControlRunAttack* charge = com_man().nlc_run_attack(); charge && charge->nlc_charging())
+        return true;
+    CControlJump* jump = com_man().get_jump_control();
+    return jump && jump->nlc_rolling();
+}
+
+LPCSTR CBaseMonster::nlc_grip()
+{
+    CCharacterPhysicsSupport* cps = character_physics_support();
+    if (!g_Alive() || !cps || !cps->movement() || !cps->movement()->CharacterExist())
+        return "no living body";
+    if (GetScriptControl())
+        return "in a scene";
+    if (m_nlc_grip.at || m_nlc_fly.at || nlc_rolling() || critically_wounded() || com_man().is_jumping() || !control().check_start_conditions(ControlCom::eComCriticalWound))
+        return "busy with a move of its own";
+    static constexpr LPCSTR CLIP = "stand_drag_0";
+    IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(Visual());
+    m_nlc_grip = {};
+    m_nlc_grip.at = std::max(Device.dwTimeGlobal, 1u);
+    m_nlc_grip.until = Device.dwTimeGlobal + 400;
+    m_nlc_grip.frame = Device.dwFrame;
+    m_nlc_grip.pace = std::clamp(READ_IF_EXISTS(pSettings, r_float, cNameSect(), "nlc_drag_pace", 0.5f), 0.2f, 2.f);
+    m_nlc_grip.clip = skel && skel->ID_Cycle_Safe(CLIP).valid();
+    LPCSTR clip = CLIP;
+    if (!m_nlc_grip.clip)
+        for (LPCSTR other : {READ_IF_EXISTS(pSettings, r_string, cNameSect(), "nlc_grip_clip", (LPCSTR) nullptr), "stand_walk_fwd_0"})
+            if (other && skel && skel->ID_Cycle_Safe(other).valid())
+            {
+                m_nlc_grip.clip = true;
+                m_nlc_grip.away = clip = other;
+                m_nlc_grip.face.mad(Position(), Direction(), 5.f);
+                m_nlc_grip.pace = std::clamp(READ_IF_EXISTS(pSettings, r_float, cNameSect(), "nlc_grip_rate", 1.f), 0.2f, 3.f);
+                break;
+            }
+    if (m_nlc_grip.clip)
+    {
+        m_critical_wound_type = critical_wound_type_torso; // until CControlCriticalWound::on_release
+        com_man().critical_wound(clip);
+    }
+    return nullptr;
+}
+
+bool CBaseMonster::nlc_grip_hold(const Fvector& hole, float heave, float pull, bool lost)
+{
+    CPHMovementControl* mc = character_physics_support() ? character_physics_support()->movement() : nullptr;
+    if (!m_nlc_grip.at || !g_Alive() || !mc || !mc->CharacterExist())
+        return false;
+    if (GetScriptControl()) // a scene begins
+    {
+        nlc_grip_end();
+        return false;
+    }
+    if (m_nlc_grip.clip && !critically_wounded()) // something else has taken the body
+    {
+        m_nlc_grip = {};
+        return false;
+    }
+    m_nlc_grip.until = Device.dwTimeGlobal + 400;
+    m_nlc_grip.frame = Device.dwFrame;
+    Fvector to{hole.x - Position().x, 0.f, hole.z - Position().z};
+    const float d = to.magnitude();
+    if (d > 0.01f)
+        to.div(d);
+    float v = pull * (heave + (lost ? 0.25f : 0.f)) * std::min(d * 1.5f, 1.f);
+    if (m_nlc_grip.clip)
+    {
+        const float back = 0.3f * (1.f - heave); // it walks away from there, and slips when they heave
+        if (!lost)
+            v -= back;
+        if (!m_nlc_grip.away)
+            com_man().nlc_critical_held(hole, std::max(back / m_nlc_grip.pace, 0.15f) * (lost ? 1.5f : 1.f));
+        else
+        {
+            const u32 now = Device.dwTimeGlobal;
+            const bool heaves = heave > 0.7f;
+            if (m_nlc_grip.reel && now >= m_nlc_grip.reel)
+            {
+                m_nlc_grip.reel = 0;
+                com_man().nlc_critical_clip(m_nlc_grip.away, m_nlc_grip.pace);
+            }
+            else if (heaves && !m_nlc_grip.heaved && !m_nlc_grip.reel && now > m_nlc_grip.at + 700 && Random.randF() < 0.4f)
+                if (LPCSTR reels = nlc_stagger_clip())
+                    if (const float s = com_man().nlc_critical_clip(reels, 1.2f); s > 0.4f)
+                        m_nlc_grip.reel = now + u32((s - 0.2f) * 1000.f); // before it ends: it would begin again
+            m_nlc_grip.heaved = heaves;
+            if (d > 0.4f)
+                m_nlc_grip.face.mad(Position(), to, -5.f);
+            com_man().nlc_critical_held(m_nlc_grip.face, m_nlc_grip.reel ? 1.2f : m_nlc_grip.pace * (1.f - 0.45f * heave) * (lost ? 1.4f : 1.f));
+        }
+    }
+    else
+    {
+        v *= 0.35f;
+        nlc_apply_move_slow(0.9f, 400);
+        nlc_set_time_k(0.55f, 200);
+    }
+    if (_abs(v) > 0.01f)
+        mc->nlc_pull(to.mul(v), 0.f);
+    return true;
+}
+
+void CBaseMonster::nlc_grip_end()
+{
+    if (!m_nlc_grip.at)
+        return;
+    const bool clip = m_nlc_grip.clip && critically_wounded();
+    if (!m_nlc_grip.clip)
+        m_nlc_slow_end = 0; // its own slow, else a weaker one that follows would not count
+    m_nlc_grip = {};
+    if (clip && g_Alive())
+        com_man().nlc_critical_end();
+}
+
+void CBaseMonster::nlc_grip_update()
+{
+    if (!m_nlc_grip.at)
+        return;
+    if (!g_Alive())
+        m_nlc_grip = {};
+    else if (Device.dwTimeGlobal > m_nlc_grip.until && Device.dwFrame > m_nlc_grip.frame + 5) // the zone is gone
+        nlc_grip_end();
+}
+
+void CBaseMonster::nlc_fly_update()
+{
+    if (!m_nlc_fly.at)
+        return;
+    CCharacterPhysicsSupport* cps = character_physics_support();
+    if (!g_Alive() || !cps || !cps->movement() || !cps->movement()->CharacterExist())
+    {
+        m_nlc_fly = {};
+        if (g_Alive()) // its body is gone, but nothing else would give it back to the AI
+            com_man().nlc_critical_end();
+        return;
+    }
+    const u32 now = Device.dwTimeGlobal, ms = now - m_nlc_fly.at;
+    CPHMovementControl* mc = cps->movement();
+    if (!m_nlc_fly.end)
+    {
+        m_nlc_fly.top = std::max(m_nlc_fly.top, Position().y);
+        const bool rest = !mc->IsCharacterEnabled(); // the body lies still, the environment is not updated any more
+        const bool down = ms > 250 && !mc->nlc_launched() &&
+            (mc->Environment() == CPHMovementControl::peOnGround || (ms > m_nlc_fly.time + 300 && (rest || mc->Environment() != CPHMovementControl::peInAir)));
+        if (!down && ms < m_nlc_fly.time + 3000)
+            return;
+
+        if (nlc_zone_says(m_nlc_fly.tag))
+            Msg("~ [%s] %s: %s after %u ms ( %u expected ), was %.2f m up, health %.2f", m_nlc_fly.tag, cName().c_str(), down ? "landed" : "still not down", ms, m_nlc_fly.time,
+            m_nlc_fly.top - m_nlc_fly.y, GetfHealth());
+        m_nlc_fly.down = Position();
+        float length = 0.f;
+        if (m_nlc_fly.stand && m_nlc_fly.land && m_nlc_fly.run > 0.f && down)
+        {
+            // a roll needs a way: along the flight when it comes down forwards and there is room, else it lands on its feet
+            const float v = m_nlc_fly.side.magnitude();
+            Fvector ahead = Direction();
+            ahead.y = 0.f;
+            ahead.normalize_safe();
+            const bool forwards = v >= 2.f && ahead.dotproduct(m_nlc_fly.side) > 0.7f * v;
+            IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(Visual());
+            const float time = control().animation().motion_time(skel->ID_Cycle_Safe(m_nlc_fly.land), Visual()) / m_nlc_fly.land_k / std::max(nlc_time_k(), 0.3f);
+            const float run = forwards ? com_man().nlc_critical_run_out(m_nlc_fly.side, m_nlc_fly.run, 1.5f, time) : 0.f;
+            if (nlc_zone_says(m_nlc_fly.tag))
+                Msg("~ [%s] %s: %s ( %.1f m/s aside, %s )", m_nlc_fly.tag, cName().c_str(), run > 0.f ? "rolls on" : "lands on its feet", v,
+                run > 0.f ? make_string("%.1f m free", run).c_str() : forwards ? "no room" : "not forwards");
+            if (run <= 0.f)
+                length = com_man().nlc_critical_clip(m_nlc_fly.stand, 1.f);
+            m_nlc_fly.run = run;
+        }
+        else
+            m_nlc_fly.run = 0.f;
+        if (length <= 0.f && m_nlc_fly.land)
+            length = com_man().nlc_critical_clip(m_nlc_fly.land, m_nlc_fly.land_k);
+        m_nlc_fly.end = now + (length > 0.f ? u32(length * 1000.f) : 150);
+        m_nlc_fly_ready = now + 500;
+        return;
+    }
+    if (m_nlc_fly.run > 0.f && m_nlc_fly.stand && critically_wounded() && com_man().nlc_critical_run_lost())
+    {
+        if (nlc_zone_says(m_nlc_fly.tag))
+            Msg("~ [%s] %s: its way is gone after %.1f m of %.1f m, it lands on its feet", m_nlc_fly.tag, cName().c_str(), Position().distance_to_xz(m_nlc_fly.down), m_nlc_fly.run);
+        m_nlc_fly.run = 0.f;
+        if (const float length = com_man().nlc_critical_clip(m_nlc_fly.stand, 1.f); length > 0.f)
+            m_nlc_fly.end = now + u32(length * 1000.f);
+    }
+    if (now < m_nlc_fly.end && critically_wounded()) // it ends with the clip too
+        return;
+    if (m_nlc_fly.run > 0.f)
+        if (nlc_zone_says(m_nlc_fly.tag))
+            Msg("~ [%s] %s: rolled %.1f m of %.1f m in %.2f s", m_nlc_fly.tag, cName().c_str(), Position().distance_to_xz(m_nlc_fly.down), m_nlc_fly.run, 0.001f * float(now + 500 - m_nlc_fly_ready));
+    m_nlc_fly = {};
+    com_man().nlc_critical_end();
 }
 
 void CBaseMonster::nlc_stagger_repeat(u32 count, float speed_k)
@@ -507,10 +793,12 @@ float CBaseMonster::nlc_move_speed_k() const
 {
     const u32 now = Device.dwTimeGlobal;
     const float k = nlc_move_speed_k_unslowed();
-
-    if (now >= m_nlc_slow_end || m_nlc_slow_end <= m_nlc_slow_start)
-        return k;
-
-    const float left = float(m_nlc_slow_end - now) / float(m_nlc_slow_end - m_nlc_slow_start);
-    return k * (1.f - m_nlc_slow_k * std::min(1.f, left / m_nlc_slow_recover));
+    // the cold of Snezhnaya has a time of its own: a stagger or a Springboard does not end it; the stronger one counts
+    float slow = 1.f - nlc_cold_speed_k();
+    if (now < m_nlc_slow_end && m_nlc_slow_end > m_nlc_slow_start)
+    {
+        const float left = float(m_nlc_slow_end - now) / float(m_nlc_slow_end - m_nlc_slow_start);
+        slow = std::max(slow, m_nlc_slow_k * std::min(1.f, left / m_nlc_slow_recover));
+    }
+    return k * (1.f - slow);
 }

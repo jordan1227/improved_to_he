@@ -464,7 +464,12 @@ float CActorBodyHealth::DisplayHealth(float total) const
 {
     if (!Enabled())
         return total;
-    return std::min(total, std::min(PartTotal(head), PartTotal(torso)));
+    // 0 = dead: these two kill him at their threshold already ( death_head 0.1 ), acid and bleeding drain all parts alike
+    auto left = [this](u8 part) {
+        const float dead = std::clamp(m_death_threshold[part], 0.f, 0.9f);
+        return std::max(PartTotal(part) - dead, 0.f) / (1.f - dead);
+    };
+    return std::min(total, std::min(left(head), left(torso)));
 }
 
 // a rise of the total health worth `value` (6 x value in part units), the most damaged part first (design 34):
@@ -800,9 +805,17 @@ void CActorBodyHealth::OnHit(SHit* hit, float lost)
     Clamp();
 }
 
+void CActorBodyHealth::NoteZoneGuard(const SHit* hit)
+{
+    CObject* zone = hit ? Level().Objects.net_Find(hit->weaponID) : nullptr;
+    m_zone_landing = false; // BeginZoneHit sets it after this
+    const CCustomZone* Z = smart_cast<CCustomZone*>(zone);
+    m_zone_no_guard = Z && !Z->nlc_hit_guarded() && READ_IF_EXISTS(pSettings, r_bool, zone->cNameSect(), "actor_hit_no_guard", false);
+}
+
 u16 CActorBodyHealth::BeginZoneHit(SHit* hit)
 {
-    m_zone_hit = false;
+    m_zone_hit = m_zone_no_guard = m_zone_landing = false;
     m_zone_profile = "";
     if (!m_enabled || !hit) // the option being off still moves the wound and tells scripts (single health pool)
         return BI_NONE;
@@ -810,7 +823,20 @@ u16 CActorBodyHealth::BeginZoneHit(SHit* hit)
     CObject* zone = Level().Objects.net_Find(hit->weaponID);
     if (!zone || !smart_cast<CCustomZone*>(zone))
         return BI_NONE;
+    NoteZoneGuard(hit);
     LPCSTR profile = READ_IF_EXISTS(pSettings, r_string, zone->cNameSect(), "actor_hit_profile", nullptr);
+    if (hit->bone() != 0 && hit->bone() != BI_NONE) // zones hit bone 0; the landing part of a throw a leg ( CCustomZone::nlc_flight_update )
+    {
+        profile = READ_IF_EXISTS(pSettings, r_string, zone->cNameSect(), "nlc_hit_profile_land", profile);
+        m_zone_landing = READ_IF_EXISTS(pSettings, r_bool, zone->cNameSect(), "nlc_land_guarded", false);
+    }
+    else if (READ_IF_EXISTS(pSettings, r_bool, zone->cNameSect(), "nlc_land_guarded", false)) // no other zone in between may overwrite it
+    {
+        for (u8 i = head; i < count; ++i)
+            m_guard_punch[i] = m_health[i] + m_green[i];
+        m_guard_punch[all] = m_owner->GetHealth(); // the single pool, with the option off
+        m_guard_punch_at = Device.dwTimeGlobal;
+    }
     if (!profile || !*profile)
         return BI_NONE;
     if (!pSettings->section_exist(profile))
@@ -853,11 +879,15 @@ u16 CActorBodyHealth::BeginZoneHit(SHit* hit)
     }
     else
     {
-        // the heaviest part holds the wound; equal ones (both legs) take turns at random
+        // the heaviest part holds the wound; equal ones (both legs) take turns at random. wound_legs: only a leg can hold it, also
+        // when the torso alone weighs more than one of them (strong Springboard)
+        const bool wound_legs = READ_IF_EXISTS(pSettings, r_bool, profile, "wound_legs", false) && m_zone_w[left_leg] + m_zone_w[right_leg] > 0.f;
         float best = 0.f;
         u8 ties = 0;
         for (u8 i = head; i < count; ++i)
         {
+            if (wound_legs && i != left_leg && i != right_leg)
+                continue;
             if (m_zone_w[i] > best + 1e-4f)
             {
                 best = m_zone_w[i];
@@ -944,6 +974,8 @@ float CActorBodyHealth::Guard(u8 part, float before, float after)
         m_guard_start[part] = before;
         m_guard_until[part] = now + m_guard_window_ms;
     }
+    if (m_zone_landing && now - m_guard_punch_at < 7000) // a flight is given up after 6 s
+        m_guard_start[part] = std::max(m_guard_start[part], m_guard_punch[part]);
     if (m_guard_start[part] > m_guard_above && after < floor)
     {
         const float guarded = std::max(after, std::min(before, floor));
@@ -1360,6 +1392,13 @@ static int l_total(lua_State* L)
     CActorBodyHealth* b = body();
     return b ? ret_num(L, b->PartTotal(arg_part(L, 1))) : 0;
 }
+// display(): what the health bars show, 0 = dead
+static int l_display(lua_State* L)
+{
+    const CActor* a = Actor();
+    CActorBodyHealth* b = body();
+    return a && b ? ret_num(L, b->DisplayHealth(a->GetfHealth())) : 0;
+}
 // convert_green(part or "all", fraction 0..1, default 1)
 static int l_convert_green(lua_State* L)
 {
@@ -1483,6 +1522,7 @@ void script_register(lua_State* L)
         {"heal_part", l_heal_part},
         {"green", l_green},
         {"total", l_total},
+        {"display", l_display},
         {"convert_green", l_convert_green},
         {"set_injury", l_set_injury},
         {"set_injury_system", l_set_injury_system},

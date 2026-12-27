@@ -407,7 +407,7 @@ void CBackend::apply_lmaterial()
     hemi.set_material(o_hemi, o_sun, 0.f, (mtl + .5f) / 4.f);
 
     if (!T->m_is_hot)
-        hemi.set_hotness(0.f, 0.f, 0.f, 0.f);
+        hemi.set_hotness(0.f, 0.f, hemi.nlc_eaten_share, hemi.nlc_eaten_ground); // NLC: z, w belong to the object, not to the texture
 
     const float scale = T->m_detail_scale;
     hemi.set_scale(scale, scale, scale, 1 / r__dtex_range);

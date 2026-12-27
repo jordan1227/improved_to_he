@@ -25,6 +25,11 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
             lmap = false;
     }
 
+    // NLC: a part that an anomaly eats: the plain variant with holes, *_nlc_eaten[2].ps; a frozen one: *_nlc_frosted.ps, one out of Kisel: *_nlc_wet.ps
+    const u32 eaten = g_nlc_eaten_loading;
+    if (eaten)
+        hq = false;
+
     string256 ps, vs, dt;
     strconcat(sizeof(vs), vs, "deffer_", _vspec, lmap ? "_lmh" : "");
     strconcat(sizeof(ps), ps, "deffer_", _pspec, lmap ? "_lmh" : "");
@@ -91,6 +96,8 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
         xr_strcat(vs, "-hq");
         xr_strcat(ps, "-hq");
     }
+    if (eaten)
+        xr_strcat(ps, eaten == IRenderVisual::nlcWet ? "_nlc_wet" : eaten == IRenderVisual::nlcFrosted ? "_nlc_frosted" : eaten == IRenderVisual::nlcEatenBones ? "_nlc_eaten2" : "_nlc_eaten");
 
     // Uber-construct
     if (bump && hq && RImplementation.o.dx11_enable_tessellation && C.TessMethod != 0)
@@ -157,6 +164,8 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
     else
 
         C.r_Pass(vs, ps, FALSE);
+    if (eaten && eaten < IRenderVisual::nlcFrosted)
+        C.r_CullMode(D3DCULL_NONE);
 
     C.r_dx10Texture("s_base", C.L_textures[0]);
     C.r_dx10Texture("s_bumpX", fnameB); // should be before base bump
@@ -169,6 +178,8 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
         C.r_dx10Texture("s_detailBumpX", texDetailBumpX);
     }
     C.r_dx10Sampler("smp_base");
+    if (eaten == IRenderVisual::nlcFrosted)
+        C.r_dx10Texture("s_nlc_rime", "fx\\nlc_ice_ground");
     if (lmap)
     {
         // C.r_Sampler("s_hemi",	C.L_textures[2],	false,	D3DTADDRESS_CLAMP,	D3DTEXF_LINEAR,		D3DTEXF_NONE,	D3DTEXF_LINEAR);

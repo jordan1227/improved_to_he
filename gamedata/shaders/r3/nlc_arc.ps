@@ -1,0 +1,35 @@
+// NLC: lightning of the anomalies ( docs/ANOMALY_VISUALS_DESIGN.md 5.1 ). As the additive particle shader, without the soft
+// fade ( soft_particles.h dims everything within 0.4 m of the surface behind it: small tendrils and bolts on the ground
+// would be gone ); the scene depth still hides what is behind or under something.
+#include "common.h"
+
+struct v2p
+{
+    float2 tc0 : TEXCOORD0;
+    float4 c : COLOR0;
+    float4 hpos : SV_Position;
+    float fog : FOG;
+    float4 tctexgen : TEXCOORD1;
+};
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+#define NLC_ARC_GLOW 1.7f // brighter than the texture: the core blooms, also by day
+
+p_particle_out main(v2p I)
+{
+    float3 col = I.c.rgb * s_base.Sample(smp_base, I.tc0).rgb;
+    col *= NLC_ARC_GLOW * I.fog * I.fog;
+    col *= saturate((I.tctexgen.w - 0.25f) * 2.5f); // do not cut across the camera
+    float lum = dot(col, 0.333f);
+    clip(lum - 0.002f); // most of a sheet is black: no blending there
+
+    p_particle_out O;
+    O.main = float4(col, saturate(lum));
+    O.additional = lum > 0.2f ? float4(0.0f, lum, 0.0f, 1.0f) : 0.0f; // as particle.ps
+    return O;
+}

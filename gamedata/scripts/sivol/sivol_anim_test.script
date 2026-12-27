@@ -9,6 +9,9 @@
 --   fl sivol_anim_test.freeze("idle")                       hold the nearest monster under script: "idle", "eat" or
 --                                                           "look_around" (the action clip loops); play() still works
 --   fl sivol_anim_test.release()                            give every frozen monster back to its AI
+--   fl sivol_anim_test.statue()                             freeze the nearest monster to death in its pose, as Snezhnaya does
+--   fl sivol_anim_test.shatter()                            let every such body near you break to pieces
+--   fl sivol_anim_test.thaw()                               let every such body near you thaw now
 -- The engine logs "[anim_test]" lines: the clip length and flags once, then the pelvis height per frame and the
 -- largest rise. An fx clip or a missing name logs "no cycle" and plays nothing.
 
@@ -116,6 +119,41 @@ function release()
 	end
 	frozen = {}
 	say( "released %d monster(s)", n )
+end
+
+function statue()
+	local obj = nearest_monster()
+	if not obj then
+		say( "no live monster within %d m", SEARCH_RADIUS )
+		return
+	end
+	say( "%s: %s", obj:name(), obj:nlc_ice_statue( true ) and "frozen to death" or "refused" )
+end
+
+function thaw()
+	local actor = db.actor
+	if not actor then return end
+	local n = 0
+	for id in pairs( db.storage ) do
+		local obj = level.object_by_id( id )
+		if obj and obj:is_monster() and not obj:alive() and obj:position():distance_to( actor:position() ) < SEARCH_RADIUS and obj:nlc_ice_statue( false ) then
+			n = n + 1
+		end
+	end
+	say( "%d frozen body(ies) thaw", n )
+end
+
+function shatter()
+	local actor = db.actor
+	if not actor then return end
+	local n = 0
+	for id in pairs( db.storage ) do
+		local obj = level.object_by_id( id )
+		if obj and ( obj:is_monster() or IsStalker( obj ) ) and not obj:alive() and obj:position():distance_to( actor:position() ) < SEARCH_RADIUS and obj:nlc_ice_shatter() then
+			n = n + 1
+		end
+	end
+	say( "%d frozen body(ies) break", n )
 end
 
 function clips()

@@ -75,6 +75,7 @@ private:
 public:
     void start_invisible_predator();
     void stop_invisible_predator();
+    void nlc_on_stiffen() override;
 
     virtual bool in_solid_state();
 

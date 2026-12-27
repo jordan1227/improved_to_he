@@ -137,10 +137,10 @@ extern int ps_ssfx_fog_mode, ps_ssfx_fog_split, ps_ssfx_fog_debug, ps_ssfx_fog_i
 extern float ps_ssfx_fog_sky, ps_ssfx_fog_gate, ps_ssfx_fog_interior_density, ps_ssfx_fog_interior_dim, ps_ssfx_fog_hemi_lo, ps_ssfx_fog_hemi_hi;
 extern int ps_ssfx_fog_gate_mode;
 // NLC: anomaly haze ( docs/ANOMALY_HAZE_DESIGN.md )
-extern float ps_ssfx_haze_density, ps_ssfx_haze_dist;
+extern float ps_ssfx_haze_density, ps_ssfx_haze_range;
 extern float ps_r3_rain_wind_slant, ps_r3_rain_map_radius; // NLC .211 / .212
 extern int ps_r3_rain_map_trees; // NLC .215
-extern int ps_ssfx_haze_max, ps_ssfx_haze_samples, ps_ssfx_haze_split, ps_ssfx_haze_order, ps_ssfx_haze_debug;
+extern int ps_ssfx_haze_limit, ps_ssfx_haze_samples, ps_ssfx_haze_split, ps_ssfx_haze_order, ps_ssfx_haze_debug;
 extern Fvector4 ps_ssfx_haze_light;
 // NLC .52: particle lighting ( docs/PARTICLE_LIGHTING_DESIGN.md ): env saved, the rest session overrides ( < 0 = config )
 extern float ps_ssfx_ptcl_env, ps_ssfx_ptcl_floor, ps_ssfx_ptcl_curve, ps_ssfx_ptcl_torch;

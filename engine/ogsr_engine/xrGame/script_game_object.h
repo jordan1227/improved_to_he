@@ -244,6 +244,9 @@ public:
     // NLC: puppet pose in one call (position + heading, no AI turn lag), impulse-free push, cycle playback speed
     void nlc_set_npc_transform(Fvector pos, Fvector dir);
     bool nlc_push(Fvector dir, float speed, float up);
+    bool nlc_frozen() const; // NLC: frozen through by Snezhnaya now
+    bool nlc_ice_shatter(); // NLC test: this frozen body breaks to pieces
+    bool nlc_ice_statue(bool freeze); // NLC test: freeze a living mutant to death as Snezhnaya does, or let a frozen body thaw now
     bool nlc_set_pose(Fvector pos, Fvector angle, int fix_mode); // NLC: placement tool (sivol_placer)
     Fbox nlc_visual_bbox(); // NLC: placement tool, local-space box of the visual
     void nlc_set_cycle_speed(float scale);
@@ -580,6 +583,7 @@ public:
     // CustomZone
     void EnableAnomaly();
     void DisableAnomaly(bool = false);
+    bool nlc_anomaly_sleep(float wake); // NLC: CCustomZone::nlc_sleep; false = it is no anomaly
     void SetIgnoreAny(bool status);
     float GetAnomalyPower();
     void SetAnomalyPower(float p);

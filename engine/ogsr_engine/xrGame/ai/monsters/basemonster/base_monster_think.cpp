@@ -33,7 +33,8 @@ void CBaseMonster::Think()
 
     // Запустить FSM
     START_PROFILE("Base Monster/Think/FSM");
-    update_fsm();
+    if (!nlc_cold_stiff()) // NLC: it freezes to death, no more decisions
+        update_fsm();
     STOP_PROFILE;
 
     STOP_PROFILE;

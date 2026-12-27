@@ -180,6 +180,9 @@ void CCustomDetectorSHOC::UpdateCL()
 
         //определить текущую частоту срабатывания сигнала
         zone_info.cur_freq = zone_type.min_freq + (zone_type.max_freq - zone_type.min_freq) * fRelPow * fRelPow * fRelPow * fRelPow;
+        // NLC: a sated Kisel is harmless but it wakes up again: a quarter of the beeps, more and more during the last 10 s
+        if (pZone->nlc_quiet())
+            zone_info.cur_freq *= 1.f - 0.75f * std::clamp(pZone->nlc_quiet_left() / 10.f, 0.f, 1.f);
 
         float current_snd_time = 1000.f * 1.f / zone_info.cur_freq;
 

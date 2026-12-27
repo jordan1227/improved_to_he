@@ -75,6 +75,7 @@ float he_watch_hash(float2 p)
 #define HE_WATCH_FACE_U float3(1.0, 0.0, 0.0)
 #define HE_WATCH_FACE_V float3(0.0, 1.0, 0.0)
 #endif
+#include "nlc_watch_glass.h" // rain and frost on the glass over it
 
 // NLC interference tuning. Burst A: one per slot at any strength; slot 4.8 s with up to 2.2 s jitter = 2.6-7 s apart.
 #define HE_WATCH_BURST_SLOT   4.8
@@ -106,9 +107,32 @@ float he_watch_burst(float strength)
     return max(on, used * step(t, len));
 }
 
+// rain on the glass magnifies what lies under each drop, the same on every piece ( nlc_watch_glass.h )
+static float2 he_watch_loose_uv; // the bent uv, not kept inside the piece: for what spans several pieces ( radiation row, page 2 )
+
+float2 he_watch_drops_uv(float2 uv)
+{
+    he_watch_loose_uv = uv;
+#if !defined(HE_WATCH_NO_LINES) && !defined(HE_WATCH_NO_DROPS)
+    const float wet = nlc_wg_wet();
+    [branch] if (wet > 0.002)
+    {
+        const float3 mu = HE_WATCH_FACE_U, mv = HE_WATCH_FACE_V;
+        const float2 p = nlc_wg_face(float2(dot(mu, float3(uv, 1.0)), dot(mv, float3(uv, 1.0))));
+        const float2 step_ = nlc_wg_lens(nlc_wg_water(p, timers.x, wet)) * nlc_wg_half; // in the clock's uv
+        const float2 own = float2(mv.y * step_.x - mu.y * step_.y, mu.x * step_.y - mv.x * step_.x) / (mu.x * mv.y - mu.y * mv.x);
+        he_watch_loose_uv += own;
+        if (any(own != 0.0))
+            uv = saturate(uv + own); // stay in this icon BEFORE its atlas remapping
+    }
+#endif
+    return uv;
+}
+
 // tear bands: inside a burst some bands of the face jump sideways, by the same distance on every piece
 float2 he_watch_distort_uv(float2 uv)
 {
+    uv = he_watch_drops_uv(uv);
     float strength = saturate(m_he_watch_effects.x);
     if (he_watch_burst(strength) <= 0.0) return uv;
     float frame = floor(timers.x * 24.0);
@@ -119,8 +143,9 @@ float2 he_watch_distort_uv(float2 uv)
     float r = he_watch_hash(float2(band + 19.0, frame)) - 0.5;
     float amp = lerp(HE_WATCH_TEAR_WEAK, HE_WATCH_TEAR_STRONG, strength) + 0.005 * smoothstep(0.65, 0.85, strength);
     float dx = (r < 0.0 ? -1.0 : 1.0) * (0.4 + 1.2 * abs(r)) * amp * gate; // face U units
-    uv += dx / (mu.x * mv.y - mu.y * mv.x) * float2(mv.y, -mv.x); // that face step in this piece's UV
-    return saturate(uv); // stay in this icon BEFORE its atlas remapping
+    float2 tear = dx / (mu.x * mv.y - mu.y * mv.x) * float2(mv.y, -mv.x); // that face step in this piece's UV
+    he_watch_loose_uv += tear;
+    return saturate(uv + tear); // stay in this icon BEFORE its atlas remapping
 }
 
 // NLC display power states (docs/WATCH_DISPLAY_DESIGN.md 3.2 A1-A4, 7.10). Writer: he_watch_status.script, per frame.
@@ -200,6 +225,9 @@ float he_watch_signal(float2 uv)
 float3 he_watch_apply_signal(float3 color, float2 uv)
 {
     // Additive materials: black contributes no light, with no opaque rectangles.
+#ifndef HE_WATCH_NO_LINES
+    color *= 1.0 - 0.38 * saturate(m_nlc_watch.z); // NLC: a display in the cold is pale
+#endif
     return color * he_watch_signal(uv);
 }
 // NLC debug mesh map (docs/damage_model/DESIGN_recovery_and_body_status.md 17/20): x > 0.5 paints every

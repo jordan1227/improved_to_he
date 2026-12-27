@@ -1,4 +1,63 @@
 [zone_ice]
+; NLC Snezhnaya ( docs/ANOMALY_VISUALS_DESIGN.md 5.12b ): a patch of winter. Stepped into or touched by a bolt, the ice cracks for awaking_time,
+; then the crust flies up as powder and heavy fog rolls out; the first catch chills, only the next one hurts. Then accamulate_time of thawed ground
+; while the rime grows back from the middle. Creatures: 5.12d, points of cold ( nlc_ice_cold ) up to the limit of their kind ( nlc_ice_limits ).
+; Lines in the log: misc\nlc_log.ltx
+; The values here are those of a strong one: zones without a strength ( old saves ) keep this section
+nlc_ice                 = 1.0 ; 0 weak .. 1 strong: how much rime
+nlc_ice_ground_particles = nlc\ice_strong_ground
+nlc_ice_ground_soft_particles = nlc\ice_strong_ground_soft ; on grass and earth: nothing cracks, only the white runs outwards
+nlc_rain_particles      = nlc\ice_strong_rain ; in the rain, under the open sky: drops freeze where they hit
+nlc_ice_chill           = 40 ; s the player is chilled; a warm suit shortens it by up to half ( sivol_chill.script )
+nlc_ice_first           = 2.0 ; power of the hit when the player is caught: a strong one kills him if his suit keeps no heat or cold out
+nlc_ice_again           = 2.5 ; ... while he is still chilled
+actor_hit_no_guard      = true ; it may kill him at once from full health ( the guard: [nlc_body_health] )
+nlc_ice_reach           = 1.25 ; x its radius: so far the burst reaches, further than what sets it off. Out there a fifth of the damage and a point of cold less
+; the player can steal through: 0 never, 1 with a low crouch, 2 with any crouch. A little too fast and the ice complains, a second of that sets it off;
+; upright, running or jumping does at once ( weak ones: only running and jumping )
+nlc_ice_sneak           = 1
+nlc_ice_statue_warns    = 0.7, 0.95 ; chance that one, two or more statues in it make a mutant that sees them notice the zone, 0 = never
+nlc_ice_creep           = 4 ; s until the cold gets to him all the same, up to twice as long in a warm suit
+nlc_ice_step_sound      = anomaly\nlc_ice\step
+nlc_ice_cold            = 3 ; points of cold for mutants and stalkers; they stay 30 s after the last burst, at the limit it is dead
+nlc_ice_rain            = 1.25 ; x damage and chill in full rain on it, none under a roof; the heat protection a wet suit gets does not count either ( sivol_rain.freeze )
+nlc_ice_rain_cold       = 1 ; points of cold more while at least half of a full rain falls on it
+nlc_ice_slow            = 9000 ; ms they are slow, 25 .. 60 % by their cold
+nlc_ice_fuse_mob        = 500 ; ms the ice cracks under a living creature before it bursts; awaking_time is for the player, a bolt and bodies
+nlc_ice_grip            = 0.6 ; at the end of the cracking a creature is up to so much slower, by its cold; one that will freeze to death by this burst is down to a fifth
+nlc_ice_catch_time      = 800 ; ms after the burst: whoever steps in is caught too, everybody once
+nlc_ice_tear            = 1.1 ; s until the burst has torn off the last crumbs of the crust, from the middle outwards
+nlc_fx_radius           = 4 ; m, the radius its particles are made for; in a zone of another size they are drawn smaller or larger
+nlc_mob_damage          = 0.15 ; damage to mutants and stalkers: share of their full health, whatever their immunities are
+; fog. With haze ( ssfx_haze 1 ): density per m at rest, after the burst, height in m at rest, after the burst. The profile haze_ice is in
+; environment\anomaly_haze.ltx; without haze the particles take over. No glow in either: by night it is seen in a light only
+nlc_haze                = haze_ice
+nlc_haze_idle_particles = nlc\ice_none
+nlc_haze_blowout_particles = nlc\ice_strong_burst_haze
+nlc_ice_fog             = 0.54, 1.85, 0.34, 0.46
+nlc_ice_fog_time        = 6 ; s the heavy fog stays, the particles of the burst are made for the same time
+; it lies on the slope under the zone
+nlc_ground_fit          = true
+nlc_ground_tilt         = true
+nlc_fx_room_light       = true
+; no fog at rest after the burst, it comes back nlc_spent_warn ms before it is armed. At rest it makes no sound at all
+nlc_spent               = true
+nlc_spent_warn          = 9750 ; with the rime
+actor_hit_profile       = nlc_zone_hit_ice
+; mutants notice, learn and forget it like a Springboard ( zone_mosquitobald.ltx ), but forget it in half the time
+; so that they can be led into it. Learning can be switched off for the one that was caught and for its pack
+; In a fight ( docs/ANOMALY_VISUALS_DESIGN.md 5.32 ): chance = danger + ( 1 - danger ) x notice_k x the mutant's nlc_fight_attention ( creatures\m_*.ltx ), at most 95 %.
+; notice_k: how well this kind is seen, 0 .. 1. danger: what its strength alone tells them. Zombies never notice it, burers and controllers always
+; ( nlc_fight_notice, nlc_fight_notice_<kind> of a creature: its own chance )
+monster_fight_notice_k  = 0.80
+monster_fight_danger    = 0.35 ; without a strength in its name it is the strong one
+monster_learn           = true
+monster_learn_pack      = true
+monster_detect_k        = 0.6
+monster_detect_attention = true
+monster_notice_kind     = ice ; a creature's nlc_fight_notice_ice
+monster_memory_k        = 0.5
+monster_notice_k        = 1
 GroupControlSection     = spawn_group_zone
 $spawn            = "zones\mincer zone"
 $prefetch           = 16
@@ -10,7 +69,6 @@ ef_weapon_type        = 14
 
 sound           = zone_mosquito_bald
 ;postprocess          = postprocess_gravi
-hit_effect          = amk\ice_hit
 
 artefacts         = af_blood,0.7, af_mincer_meat, 0.25,af_soul, 0.05
 BirthProbability      = 0
@@ -23,31 +81,18 @@ period        = 1
 min_artefact_count  = 0
 max_artefact_count  = 0
 
-tearing_particles     =amk\blow_body
-torn_particles        =anomaly2\gravi_anomaly_shield_00
-idle_particles       = amk\snow
-accum_particles       = amk\snow_blow_accum
-awake_particles       = amk\snow_blow_accum
-blowout_particles     = anomaly2\snow\blow_snow_01;amk\snow_blow ;gravity_blast_03
+idle_particles = nlc\ice_strong_idle
+blowout_particles = nlc\ice_strong_burst
 
-hit_small_particles     = hit_fx\hit_metal_02
-hit_big_particles     = amk\ice_enter
-idle_small_particles    = amk\ice_enter_small
-idle_big_particles      = anomaly2\gravity_damage_02_blood2; anomaly2\gravity_damage_02_smoke
-entrance_small_particles  = anomaly2\gravi_anomaly_shield_00
-entrance_big_particles    = anomaly2\gravi_anomaly_00;
+hit_big_particles = nlc\ice_caught
 
-tele_particles_small    = anomaly2\gravity_damage_01_smoke  ;anomaly2\gravity_damage_01_smoke
-tele_particles_big      = anomaly2\gravity_damage_02_smoke  
 
-idle_sound          = anomaly\ice
-awake_sound         = anomaly\ice
-accum_sound         = anomaly\ice
-blowout_sound       = anomaly\ice_hit ;во время выброса(удара) в центре аномалии  
-hit_sound         = anomaly\ice_hit             
-entrance_sound        = anomaly\ice
-body_tearing_sound      = anomaly\anomaly_body_tear_1               ;звук разрывания трупа
-hit_type          = strike
+; the rise before the burst ends with it: one for the player, bolts and bodies ( awaking_time ), a short one under creatures ( nlc_ice_fuse_mob )
+nlc_ice_crack_sound     = anomaly\nlc_ice\crack_strong
+nlc_ice_crack_mob_sound = anomaly\nlc_ice\crack_mob_strong
+nlc_ice_grow_sound      = anomaly\nlc_ice\grow_strong ; starts with the rime that comes back and lasts as long
+blowout_sound           = anomaly\nlc_ice\burst_strong
+hit_type          = burn ; without flames, burn wounds and thirst ( CEntityAlive::Hit, ogse_critical_hit.script )
 hit_impulse_scale     = 0.1             ;соотношение физического импульса и силы хита
 effective_radius      = 1.0             
 
@@ -59,22 +104,22 @@ ignore_nonalive       = true
 ignore_small        = true
 ignore_artefacts      = true
 
-blowout_light       = on
-light_color         = 1.0,1.9,2.0
-light_range         = 20.0
+blowout_light       = off ; ice gives no light: by night only the torch and other lights show it
+light_color = 0.55,0.75,0.85
+light_range = 7.0
 light_time          = 0.38 ;0.35
-light_height        = 1.5               ;подъем источника света на высоту
+light_height = 0.8
 
 idle_light          = off
 
-awaking_time        = 50
-blowout_time        = 1500
-accamulate_time       = 500
+awaking_time = 1500
+blowout_time = 1500
+accamulate_time = 15000
 
-blowout_particles_time    = 50
-blowout_sound_time      = 1300
-blowout_light_time      = 1300
-blowout_explosion_time    = 1400
+blowout_particles_time = 50
+blowout_sound_time = 1
+blowout_light_time = 50
+blowout_explosion_time = 50
 
 ;параметры телекинеза для зоны
 throw_in_impulse        = 100;4000           ;сила втягивания для единичной массы на расстоянии один метр
@@ -90,13 +135,12 @@ tele_pause            = 4000              ;пауза перед тем как снова поднять упа
 visible_by_detector     = on
 
 
-blowout_wind        = on
+blowout_wind = off
 
 blowout_wind_time_start     = 0
 blowout_wind_time_peak      = 5900
 blowout_wind_time_end   = 10000;9999
 blowout_wind_power      = 0.5               ;сила поднимаего ветра (от 0 до 1), в момент blowout_wind_time_peak 
-
 
 
 spawn_blowout_artefacts   = on
@@ -106,3 +150,126 @@ artefact_spawn_particles  = anomaly2\gravi_anomaly_shield_00  ;партиклы, которые
 artefact_born_sound     = anomaly\pux_blast         ;звук, который отыграются на месте рождения артефакта (опционально)
 throw_out_power       = 15                ;импульс с которым артефакт будет выброшен из зоны в произвольном направлении
 artefact_spawn_height   = 10                ;(м) высота на центром зоны где будет рожден артефакт
+
+[zone_ice_weak]:zone_ice
+$spawn                  = "zones\zone_ice_weak"
+nlc_ice                 = 0.0
+nlc_ice_ground_particles = nlc\ice_weak_ground
+nlc_rain_particles = nlc\ice_weak_rain
+nlc_ice_ground_soft_particles = nlc\ice_weak_ground_soft
+nlc_ice_crack_sound     = anomaly\nlc_ice\crack_weak
+nlc_ice_crack_mob_sound = anomaly\nlc_ice\crack_mob_weak
+nlc_ice_grow_sound      = anomaly\nlc_ice\grow_weak
+blowout_sound           = anomaly\nlc_ice\burst_weak
+nlc_ice_chill           = 20
+nlc_ice_first           = 0.35
+nlc_ice_again           = 0.44
+actor_hit_no_guard      = false
+nlc_ice_sneak           = 2
+nlc_ice_creep           = 8
+nlc_ice_cold            = 1
+nlc_ice_slow            = 6000
+nlc_ice_fuse_mob        = 700
+nlc_fx_radius           = 3
+nlc_mob_damage          = 0.05
+nlc_haze_blowout_particles = nlc\ice_weak_burst_haze
+nlc_ice_fog             = 0.28, 1.25, 0.13, 0.17
+nlc_ice_fog_time        = 3
+monster_memory_k        = 0.5
+monster_fight_danger    = 0.10
+monster_notice_k        = 0.75
+idle_particles          = nlc\ice_weak_idle
+blowout_particles       = nlc\ice_weak_burst
+awaking_time            = 2500
+light_range             = 4.5
+
+[zone_ice_average]:zone_ice
+monster_fight_danger    = 0.20
+$spawn                  = "zones\zone_ice_average"
+nlc_ice                 = 0.5
+nlc_ice_ground_particles = nlc\ice_average_ground
+nlc_rain_particles = nlc\ice_average_rain
+nlc_ice_ground_soft_particles = nlc\ice_average_ground_soft
+nlc_ice_crack_sound     = anomaly\nlc_ice\crack_average
+nlc_ice_crack_mob_sound = anomaly\nlc_ice\crack_mob_average
+nlc_ice_grow_sound      = anomaly\nlc_ice\grow_average
+blowout_sound           = anomaly\nlc_ice\burst_average
+nlc_ice_chill           = 30
+nlc_ice_first           = 0.9
+nlc_ice_again           = 1.1
+actor_hit_no_guard      = false
+nlc_ice_creep           = 6
+nlc_ice_cold            = 2
+nlc_ice_slow            = 7500
+nlc_ice_fuse_mob        = 600
+nlc_fx_radius           = 3.5
+nlc_mob_damage          = 0.10
+nlc_haze_blowout_particles = nlc\ice_average_burst_haze
+nlc_ice_fog             = 0.40, 1.55, 0.22, 0.30
+nlc_ice_fog_time        = 4.5
+monster_memory_k        = 0.5
+monster_notice_k        = 1
+idle_particles          = nlc\ice_average_idle
+blowout_particles       = nlc\ice_average_burst
+awaking_time            = 2000
+light_range             = 5.5
+
+[zone_ice_strong]:zone_ice
+$spawn                  = "zones\zone_ice_strong"
+nlc_ice                 = 1.0
+nlc_ice_ground_particles = nlc\ice_strong_ground
+nlc_ice_chill           = 40
+nlc_ice_cold            = 3
+nlc_ice_slow            = 9000
+nlc_mob_damage          = 0.15
+nlc_haze_blowout_particles = nlc\ice_strong_burst_haze
+monster_memory_k        = 0.5
+monster_fight_danger    = 0.35
+monster_notice_k        = 1.15
+idle_particles          = nlc\ice_strong_idle
+blowout_particles       = nlc\ice_strong_burst
+awaking_time            = 1500
+light_range             = 7
+
+; those that freeze to death in the pose they are in and stand there until they are knocked over ( docs/ANOMALY_VISUALS_DESIGN.md 5.12d E )
+[nlc_ice_statue]
+species                 = rat, tushkano, cat, dog, pseudodog, snork, human, zombi, zombie, boar, flesh, bloodsucker, controller, burer
+push_speed              = 2.5 ; m/s: whoever runs into it faster than this knocks it over
+impact_sound            = anomaly\nlc_ice\impact ; when it falls, over the usual thud at half volume
+shots                   = 12 ; so many bullets or pellets break it off the ground, so buckshot from close by does at once, like a kick or an explosion
+; it breaks to pieces ( 5.12j ). All of this for a body the size of a man, a tushkano takes half of it, a boar twice as much
+break_shots             = 0.75 ; bullets or pellets: one for most, two for a burer, boar or flesh
+break_blows             = 1.7 ; kicks, claws, knives
+break_blast             = 0.8 ; power of an explosion where it stands
+break_speed             = 7 ; m/s it hits something with, of any size; falling over is slower
+pieces                  = 1 ; x how many: a rat about 10, a tushkano 16, a man 50, a boar 140
+break_sound             = anomaly\nlc_ice\shatter ; + _small, _mid, _big
+; frosted, but alive: so much more it takes from bullets, knife and claws, and from kicks and explosions; by its cold, in full at three quarters of its limit
+frost_shots             = 0.25
+frost_blows             = 0.5
+
+; points of cold that freeze a creature to death, by its species ( creatures\m_*.ltx ); 0 = never, it is only slowed.
+; Story mutants and stalkers, protected stalkers and targets of a task are never killed ( sivol_anom_effects.why_not_frozen )
+[nlc_ice_limits]
+default                 = 4
+rat                     = 2
+tushkano                = 2
+cat                     = 2
+dog                     = 2
+pseudodog               = 3
+snork                   = 3
+human                   = 3
+zombi                   = 3
+zombie                  = 3
+boar                    = 4
+flesh                   = 4
+bloodsucker             = 4
+controller              = 4
+burer                   = 4
+giant                   = 0
+druggig                 = 0
+chimera                 = 0
+poltergeist             = 0
+bird                    = 0
+phantom                 = 0
+dogfrend                = 0

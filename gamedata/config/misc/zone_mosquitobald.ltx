@@ -1,6 +1,9 @@
 [zone_mosquito_bald]
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.3i ): m, dead bodies up to 100 kg ( x nlc_throw_k of their section ), as high as living mutants;
+; loose things keep nlc_throw_height
+nlc_throw_height_body   = 4
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
-actor_hit_profile			= nlc_zone_hit_gravi_heavy
+actor_hit_profile			= nlc_zone_hit_spring
 ; NLC: SSS interactive grass ( CustomZone, anims 1 push 2 wavy 3 suck 4 blow 5 pulse )
 bend_grass_idle_anim            = 1
 bend_grass_idle_str             = 0.6
@@ -38,8 +41,66 @@ period				= 1
 min_artefact_count	= 0
 max_artefact_count	= 0
 
-idle_particles		= amk_anoms\bold_idle
-blowout_particles		= amk_anoms\bold_blast
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.3d ): the looks by strength; this section looks like the average one.
+; idle_particles: leaves, twigs and stones that lie on the ground. A few times per nlc_beat_period the air hops: 0.18 s down ( nlc_hop_press ),
+; then everything flies nlc_hop_height m up; at the blowout nlc_hop_punch m
+idle_particles		= nlc\spring_average_idle
+nlc_beat_particles      = nlc\spring_average_hop,nlc\spring_average_hop
+nlc_beat_power          = 1,1
+nlc_beat_period         = 3000
+nlc_beat_jitter         = 0.35
+nlc_beat_delay          = 0
+nlc_beat_dist           = 50
+nlc_beat_sound          = anomaly\nlc_springboard\hop_average_1,anomaly\nlc_springboard\hop_average_2,anomaly\nlc_springboard\hop_average_3
+nlc_hop_height          = 1.4
+nlc_hop_punch           = 5
+; the grass is pressed outwards with each hop ( bend_grass_idle_* : place and radius only ). The camera shake follows the hops too
+nlc_grass_tug           = 0.9
+; no hum after the blowout, it comes back nlc_spent_warn ms before the zone is armed
+nlc_spent               = true
+nlc_spent_warn          = 700
+; everything lies on the slope under the zone; the throws stay vertical
+nlc_ground_fit          = true
+; concrete, tiles, metal ... and asphalt under the middle: the idle, beat and blowout particles with _hard / _asph in their name ( broken pieces, no leaves )
+nlc_ground_fx           = true
+; leaves, stones and dust take the light of the room ( docs/PARTICLE_LIGHTING_DESIGN.md 16 )
+nlc_fx_room_light       = true
+; thrown up by the blowout, m: dead bodies and loose things ( in the middle; heavy ones lower ), bolts ( the same everywhere,
+; also when ignore_small = true: then the zone answers a bolt with a hop ). Artefacts and just dropped items are never thrown ( cooking )
+nlc_throw_height        = 1.5
+nlc_throw_bolt          = 3
+; the player is thrown up and outwards: m in the middle, less towards the edge; not where there is no room, not twice within
+; nlc_launch_again ms ( shorter than its cycle of 2.5 s: every punch throws him ). 0 = nobody is thrown. nlc_launch_land = share of the damage that waits for the landing ( the legs )
+nlc_launch_height       = 4
+nlc_launch_land         = 0.4
+nlc_launch_again        = 2000
+; condition a punch costs the artifact on the belt that takes its damage ( nlc_spring_proof: Spring, Ruby Spring, Dandelion )
+nlc_launch_art_wear     = 0.002
+; the player and mutants keep this share of the sideways speed they came with ( a wall or no safe ground that way: half, then only outwards )
+nlc_launch_carry        = 0.7
+; bodies and loose things: straight up in the middle, at the edge sideways with this share of the speed up. Bolts always go straight up
+nlc_throw_lean          = 0.5
+nlc_hit_profile_land    = nlc_zone_hit_land
+; living mutants: m for up to 100 kg ( x nlc_throw_k of the section ), heavier ones lower, a pseudogiant only stumbles
+nlc_launch_height_mob   = 4
+; mutants: share of their full health the punch costs in the middle, less towards the edge, x nlc_zone_vulnerable of the section
+; ( creatures\m_*.ltx, 1 = as here ). The player and people take the power as before
+nlc_mob_damage          = 0.30
+; mutants: chance to notice the zone = k + ( 1 - k ) x nlc_anomaly_attention of the species ( creatures\m_*.ltx ); the first one it throws
+; and the mates of its kind within 25 m ( flytrap_learn_radius ) avoid it for a while: caught once 16-24 s, twice 48 s, three times the
+; whole fight, mates 12 / 24 / 48 s after the first / second / third time it catches one of the pack; a new roll to notice it every 16-24 s of a fight. x nlc_memory_k of the mutant ( _weak 0.7, _strong 1.3 ),
+; x monster_memory_k of the zone. monster_notice_k: the chance to notice it x this. Zombies never learn ( nlc_never_learns_springs )
+; In a fight ( docs/ANOMALY_VISUALS_DESIGN.md 5.32 ): chance = danger + ( 1 - danger ) x notice_k x the mutant's nlc_fight_attention ( creatures\m_*.ltx ), at most 95 %.
+; notice_k: how well this kind is seen, 0 .. 1. danger: what its strength alone tells them. Zombies never notice it, burers and controllers always
+; ( nlc_fight_notice, nlc_fight_notice_<kind> of a creature: its own chance )
+monster_fight_notice_k  = 0.45
+monster_fight_danger    = 0.25
+monster_detect_k        = 0.6
+monster_detect_attention = true
+monster_notice_kind     = springboard ; a creature's nlc_fight_notice_springboard
+monster_memory_k        = 1
+monster_notice_k        = 1
+blowout_particles		= nlc\spring_average_blast
 
 hit_small_particles					= hit_fx\hit_metal_02
 hit_big_particles					= anomaly2\gravity_damage_02_blood2
@@ -48,15 +109,14 @@ idle_big_particles					= anomaly2\gravity_damage_02_smoke
 entrance_small_particles	= anomaly2\gravity_entrance_small
 entrance_big_particles		= anomaly2\gravity_entrance_big ;anomaly2\gravity_entrance_big
 
-idle_sound			= anomaly\gravi_rumble1;ambient\radarsparks_1; ambient\fx2
-blowout_sound		= anomaly\anomaly_gravy_blast1; anomaly_gravy_blast01
-hit_sound			= anomaly\anomaly_gravy_hit1						
-entrance_sound		= anomaly\anomaly_gravy_hit1						
+idle_sound			= anomaly\nlc_springboard\idle_average
+blowout_sound		= anomaly\nlc_springboard\blast_average
+; no hit_sound, no entrance_sound: the blast has the thump in it, the old ones drowned it
 
 
 awaking_time		= 50;100
 blowout_time		= 500	
-accamulate_time		= 1000 ;10;200
+accamulate_time		= 2000 ; NLC: was 1000
 
 blowout_light_time		= 200
 blowout_explosion_time	= 200
@@ -109,8 +169,13 @@ blowout_wind_power			= 0.5
 
 
 [zone_mosquito_bald_weak]:zone_mosquito_bald
+nlc_launch_art_wear     = 0.001
+monster_memory_k        = 0.75
+monster_fight_danger    = 0.10
+monster_notice_k        = 0.75
+nlc_throw_height_body   = 2.5
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
-actor_hit_profile			= nlc_zone_hit_gravi
+actor_hit_profile			= nlc_zone_hit_spring_weak
 $spawn 			= "zones\mosquito bald_weak"
 awaking_time		= 80;100
 blowout_time		= 500	
@@ -123,7 +188,25 @@ artefacts		= af_medusa,0.8, af_cristal_flower, 0.2,af_night_star, 0.0
 BirthProbability = 0
 spawn_blowout_artefacts = on
 visible_by_detector			= off
-idle_particles		= ;anomaly2\gravity_idle
+; NLC: looks, sounds and throws of this strength, see [zone_mosquito_bald]
+idle_particles		= nlc\spring_weak_idle
+blowout_particles	= nlc\spring_weak_blast
+idle_sound			= anomaly\nlc_springboard\idle_weak
+blowout_sound		= anomaly\nlc_springboard\blast_weak
+nlc_beat_particles      = nlc\spring_weak_hop
+nlc_beat_power          = 1
+nlc_beat_dist           = 40
+nlc_beat_sound          = anomaly\nlc_springboard\hop_weak_1,anomaly\nlc_springboard\hop_weak_2,anomaly\nlc_springboard\hop_weak_3
+nlc_hop_height          = 0.6
+nlc_hop_punch           = 3
+nlc_grass_tug           = 0.5
+nlc_throw_height        = 0.5
+nlc_throw_bolt          = 1.5
+nlc_launch_height       = 2.5
+nlc_launch_height_mob   = 2.5
+nlc_mob_damage          = 0.10
+monster_detect_k        = 0.5
+nlc_launch_land         = 0.4
 
 
 min_start_power		= 0.2
@@ -135,7 +218,7 @@ max_artefact_count	= 0
 artefact_spawn_idle	= 24
 artefact_spawn_rnd	= 50
 
-accamulate_time		= 1000 ;10;200
+accamulate_time		= 2000 ; NLC: was 1000
 ignore_nonalive		= false
 ignore_small		= false
 ignore_artefacts	= true
@@ -173,7 +256,7 @@ max_artefact_count	= 0
 artefact_spawn_idle	= 24
 artefact_spawn_rnd	= 70
 
-accamulate_time		= 1000 ;10;200
+accamulate_time		= 2000 ; NLC: was 1000
 ignore_nonalive		= false
 ignore_small		= false
 ignore_artefacts	= true
@@ -182,13 +265,35 @@ blowout_wind_power			= 0.5
 
 
 [zone_mosquito_bald_strong]:zone_mosquito_bald
+nlc_launch_art_wear     = 0.004
+monster_memory_k        = 1.25
+monster_fight_danger    = 0.40
+monster_notice_k        = 1.15
+nlc_throw_height_body   = 6
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
-actor_hit_profile			= nlc_zone_hit_torso
+actor_hit_profile			= nlc_zone_hit_spring_strong
 $spawn 			= "zones\mosquito bald_strong"
+; NLC: looks, sounds and throws of this strength, see [zone_mosquito_bald]
+idle_particles		= nlc\spring_strong_idle
+blowout_particles	= nlc\spring_strong_blast
+idle_sound			= anomaly\nlc_springboard\idle_strong
+blowout_sound		= anomaly\nlc_springboard\blast_strong
+nlc_beat_particles      = nlc\spring_strong_hop,nlc\spring_strong_hop,nlc\spring_strong_hop
+nlc_beat_power          = 1,1,1
+nlc_beat_dist           = 60
+nlc_beat_sound          = anomaly\nlc_springboard\hop_strong_1,anomaly\nlc_springboard\hop_strong_2,anomaly\nlc_springboard\hop_strong_3
+nlc_hop_height          = 2.8
+nlc_hop_punch           = 7
+nlc_grass_tug           = 1.3
+nlc_throw_height        = 3
+nlc_throw_bolt          = 5
+nlc_launch_height       = 6
+nlc_launch_height_mob   = 6
+nlc_mob_damage          = 0.60
+monster_detect_k        = 0.75
+nlc_launch_land         = 0.4
 awaking_time		= 30
 blowout_time		= 500	
-accamulate_time		= 49
-
 hit_impulse_scale	= 0.2
 effective_radius	= 0.8 
 actor_blowout_radius_percent= 0.85
@@ -207,7 +312,7 @@ max_artefact_count	= 0
 artefact_spawn_idle	= 24
 artefact_spawn_rnd	= 90
 
-accamulate_time		= 1000 ;10;200
+accamulate_time		= 2000 ; NLC: was 1000
 
 blowout_wind_power			= 1
 

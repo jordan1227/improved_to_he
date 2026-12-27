@@ -55,7 +55,10 @@ class ECORE_API CParticleGroup : public dxParticleCustom
 {
     const CPGDef* m_Def{};
     float m_CurrentTime{};
+    float m_nlc_time_k{1.f}; // NLC: nlc_set_time_k
+    float m_nlc_time_rest{}; // ms not yet given to the effects
     Fvector m_InitialPosition{};
+    bool m_nlc_local{}; // placed with SetXFORM: its boxes are local
 
 public:
     DEFINE_VECTOR(dxRender_Visual*, VisualVec, VisualVecIt);
@@ -87,7 +90,7 @@ public:
         void StartFreeChild(CParticleEffect* emitter, LPCSTR eff_name, PAPI::Particle& m);
 
         void UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL bXFORM);
-        void OnFrame(u32 u_dt, const CPGDef::SEffect& def, Fbox& box, bool& bPlaying);
+        void OnFrame(u32 u_dt, u32 nlc_dt, const CPGDef::SEffect& def, Fbox& box, bool& bPlaying);
 
         u32 ParticlesCount();
         BOOL IsPlaying();
@@ -132,6 +135,15 @@ public:
 
     void SetWorldCollision(bool on) override;
     void nlc_set_color(float r, float g, float b, float a) override; // NLC
+    void nlc_set_time_k(float k) override { m_nlc_time_k = k; }
+    void nlc_set_tilt(bool on) override;
+    void nlc_set_shade(float k) override;
+    void nlc_set_size(float k) override;
+    void nlc_set_tall(float k) override;
+    void nlc_set_reach(const float* out) override;
+    void nlc_set_touch(const Fvector& at, float size) override;
+    void nlc_kick(float height, float radius, float spread, bool all) override;
+    void nlc_swarm(const SNlcSwarmState& state) override;
 
     virtual float GetTimeLimit()
     {

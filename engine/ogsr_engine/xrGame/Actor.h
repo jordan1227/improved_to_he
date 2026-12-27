@@ -122,6 +122,37 @@ public:
 
     // Render
     virtual void renderable_Render(u32 context_id, IRenderable* root) override;
+
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.12h F ): killed by Snezhnaya he stands there as a statue, killed by Kisel or the fruit punch the film takes his body
+    void nlc_eaten(float& share, float& ground) override;
+    bool nlc_eat_bones(CPhysicsShellHolder& bones, struct SNlcCrumble& c);
+    bool nlc_killed_by_ice() const; // it was the last one that hit him
+    // rime on what he sees of himself: his hands ( player_hud ) and his visible body ( CCustomMonster::nlc_body_rime ). 0 = none .. 1, below 0 = it melts
+    void nlc_rime(float share, bool melts) { m_nlc_rime = share > 0.01f ? (melts ? -std::min(share, 1.f) : std::min(share, 1.f)) : 0.f; }
+    float nlc_rime() const { return m_nlc_rime; }
+
+private:
+    struct SNlcDeath
+    {
+        enum EKind : u32
+        {
+            eUsual,
+            eIce,
+            eFilm,
+            eTorn // by a Whirligig: his body falls to pieces a moment later ( CMincer::nlc_tear_update )
+        } kind{eUsual};
+        u32 at{};
+        u16 zone{u16(-1)};
+        bool begun{}; // ice: seen from outside now, film: it takes him
+    } m_nlc_death;
+    class CNlcEatenBody* m_nlc_eaten{};
+    CParticlesObject* m_nlc_vapour{};
+    float m_nlc_rime{};
+    void nlc_death_start(CObject* who);
+    void nlc_death_update(); // every frame
+    void nlc_death_clear();
+
+public:
     virtual BOOL renderable_ShadowReceive() override;
 
     virtual void feel_sound_new(CObject* who, int type, CSound_UserDataPtr user_data, const Fvector& Position, float power);
@@ -218,6 +249,8 @@ public:
 
     virtual float GetMass();
     virtual float GetCarryWeight() const;
+    u32 m_nlc_keys_held{}, m_nlc_key_last{}, m_nlc_key_changes{}; // NLC: movement keys; the last one pressed; how often it was another one than before
+    Fvector m_nlc_wish{}, m_nlc_own{}; // NLC: m/s over the ground: what the keys ask for ( in the air 1 ), what the legs do ( after nlc_loco_shape ), both without a pull
     virtual float Radius() const;
     virtual void g_PerformDrop();
 
@@ -231,6 +264,75 @@ public:
 
     virtual ActorRestoreParams ActiveArtefactsOnBelt();
     virtual float HitArtefactsOnBelt(float, ALife::EHitType, bool = false);
+
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.10b )
+    CArtefact* nlc_spring_artefact() const; // takes the Springboard's damage and pays for it, null = none; the one that throws him highest
+    CArtefact* nlc_slow_fall_artefact() const; // the one with the slowest fall, null = none
+    void nlc_film_in(const struct SNlcAcid& acid, const CGameObject& zone, float place); // renewed every update
+    void nlc_film_splash(); // he came down in it
+    void nlc_film_clean(float share); // a bandage
+    float nlc_film() const { return m_nlc_film[0].acid ? m_nlc_film[0].at : 0.f; }
+    float nlc_film_look() const; // of it on his legs
+    bool nlc_film_no_sprint() const;
+    float nlc_acid_hit(CObject* zone, float burn, float wound, float suit); // one dose, before the suit. Returns the health it costs
+    float m_nlc_psy_mask{1.f}; // NLC: what his mask lets through of a Matrix, from the scripts ( sivol.get_mask_psy_k )
+    void nlc_psy_drain(CObject* zone, float dose); // NLC: a Matrix, all the time instead of hits
+    void nlc_film_slow(float k); // the anomaly he stands in lets him go at this share of his speed; renewed every update, the strongest counts
+    u32 m_nlc_mouse{}; // NLC: counts the mouse has moved so far
+    double m_nlc_mouse_turn{}; // and degrees it has turned the view by, whether it could follow or not
+    // in the grip of a Whirligig: the mouse turns the view so many times slower, the view leans over ( radians, + = left ) and trembles ( radians );
+    // renewed every frame
+    void nlc_air_view(float look, float lean, float shake)
+    {
+        m_nlc_air_look = std::max(look, 1.f), m_nlc_air_lean = lean, m_nlc_air_shake = shake, m_nlc_air_end = Device.dwTimeGlobal + 150;
+    }
+    void nlc_air_jolt() { m_nlc_jolt = 1.f; }
+    void nlc_air_nod(float a) { m_nlc_nod_to = a; } // a jerk of the view downwards, radians
+    void nlc_numb(u32 ms) { m_nlc_numb_end = std::max(m_nlc_numb_end, Device.dwTimeGlobal + ms); } // a Greedy had him by the legs: no sprint, a little slower
+    void nlc_squeezed() { m_nlc_squeeze_at = Device.dwTimeGlobal; } // the next strike is its grip: it does not stop him and opens no wound
+    bool nlc_is_squeezed() const { return m_nlc_squeeze_at && Device.dwTimeGlobal - m_nlc_squeeze_at < 300; }
+    float nlc_air_look() const { return Device.dwTimeGlobal < m_nlc_air_end ? m_nlc_air_look : 1.f; }
+    void nlc_strain(float k) { m_nlc_strain = k, m_nlc_strain_end = Device.dwTimeGlobal + 150; } // walking costs x this much; renewed while something draws him in
+    float nlc_strain() const { return Device.dwTimeGlobal < m_nlc_strain_end ? m_nlc_strain : 1.f; }
+    void nlc_slow_fall_paid(u32 ms) { m_nlc_fall_paid = Device.dwTimeGlobal + ms; } // a fall that ends within this time has cost something already
+
+private:
+    void nlc_slow_fall_update(); // every frame
+    float m_nlc_film_want{1.f}, m_nlc_film_k{1.f};
+    float m_nlc_strain{1.f};
+    float m_nlc_air_look{1.f}, m_nlc_air_lean{}, m_nlc_lean{};
+    float m_nlc_air_shake{}, m_nlc_shake{}, m_nlc_jolt{};
+    float m_nlc_nod{}, m_nlc_nod_to{};
+    u32 m_nlc_air_end{};
+    u32 m_nlc_numb_end{}, m_nlc_squeeze_at{};
+    u32 m_nlc_strain_end{};
+    u32 m_nlc_film_end{}, m_nlc_film_set{}; // the slowness ends; the last time the strongest was renewed
+    void nlc_film_slow_update(); // every frame
+    // Kisel's film on his legs and the fruit punch around them ( docs/ANOMALY_VISUALS_DESIGN.md 5.11b ). It goes on outside, also without the zone
+    struct SNlcFilm
+    {
+        const struct SNlcAcid* acid{}; // null = none
+        u16 zone{u16(-1)};
+        shared_str name; // of the zone, for the log
+        float at{}; // 0 .. 1
+        float place{}; // 0 at the edge .. 1 in the middle
+        u32 in{}; // he is inside until then
+        u16 bone{u16(-1)}; // the leg of this visit: one bandage is enough
+        float tick{}, second{}; // s since the last dose, since the last wound
+        float burn{}, wound{}, suit{}; // collected for the next ones
+        float inside{}, top{}, lost{}, hurt{}; // for the log: s, film, health, wounds
+    } m_nlc_film[2]; // the film of a Kisel; a bath that only burns. One does not wash the other off
+    void nlc_film_update(); // every frame
+    u32 m_nlc_film_splashed{};
+    void nlc_film_update(SNlcFilm& F);
+    void nlc_film_dose(SNlcFilm& F, bool wound);
+    void nlc_film_end(SNlcFilm& F);
+    u16 nlc_film_leg();
+    float nlc_acid_hit(CObject* zone, float burn, float wound, float suit, u16 bone, float& hurt);
+    bool m_nlc_fell{}; // more than 5 m in this fall
+    u32 m_nlc_fall_paid{};
+
+public:
 
     virtual void UpdateArtefactPanel();
 
@@ -489,6 +591,7 @@ public:
     // takes it once for the matching self-initiated strike and skips its wound: falls hurt but do not bleed.
     // Scripted strikes that name the actor as draftsman (anomaly scripts) carry no stamp and still bleed.
     u32 m_nlc_fall_hit_ms{};
+    bool m_nlc_fire_tick{}; // in Hit(): the Burner burns on, see HitSignal
 
     //////////////////////////////////////////////////////////////////////////
     // Motions (передвижения актрера)

@@ -222,6 +222,7 @@ void CSoundRender_Core::update(const Fvector& P, const Fvector& D, const Fvector
                 for (int i = 0; i < nf && !changed; ++i)
                     changed = _abs(a[i] - b[i]) > 0.02f * _max(_abs(b[i]), 0.01f);
             }
+            nlc_echo_kind();
             efx_attach_slots(true);
             if (changed)
             {

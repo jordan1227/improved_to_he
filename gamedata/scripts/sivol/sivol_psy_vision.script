@@ -260,6 +260,21 @@ local function roar_shake_level(now)
 	if now <= roar_shake.full_until then return roar_shake.amp end
 	return roar_shake.amp * (roar_shake.end_t - now) / math.max(roar_shake.end_t - roar_shake.full_until, 1)
 end
+-- Snezhnaya (sivol_chill.script, docs/ANOMALY_VISUALS_DESIGN.md 5.12b): hands that tremble with cold, a channel of its own; the larger one counts
+local cold_shake = nil -- { amp, end_t }
+local cold_near, cold_near_until = 0, 0 -- beside such a zone, renewed all the time
+local function cold_shake_level(now)
+	local near = now < cold_near_until and cold_near or 0
+	if not cold_shake then return near end
+	if now >= cold_shake.end_t then cold_shake = nil return near end
+	return math.max(near, cold_shake.amp * math.min(1, (cold_shake.end_t - now) / 4000))
+end
+function cold_near_shake(amp)
+	cold_near, cold_near_until = amp, time_global() + 500
+end
+function chill_shake(amp, seconds)
+	cold_shake = amp > 0 and { amp = amp, end_t = time_global() + seconds * 1000 } or nil
+end
 local art_k, art_next_scan, art_next_roll, calm = 0, 0, 0, 1 -- artifact strength, effect multiplier
 local art_override -- test_artifact()
 local art_restore = 0 -- belt restore speed (or the test override)
@@ -659,7 +674,7 @@ end
 local function update_camera(dt)
 	local target = (cfg.aim_effects and cfg.camera_writes) and cfg.tremor * clamp(shake_v + ev("snap") * 0.3, 0, 1.3) or 0
 	-- 30.3: the roar's own tremor (the larger of the two)
-	if cfg.aim_effects and cfg.camera_writes then target = math.max(target, cfg.roar_tremor * roar_shake_level(time_global())) end
+	if cfg.aim_effects and cfg.camera_writes then target = math.max(target, cfg.roar_tremor * math.max(roar_shake_level(time_global()), 0.5 * cold_shake_level(time_global()))) end
 	tremor_amp = exp_step(tremor_amp, target, 3, dt)
 	if level.main_input_receiver() then return end -- menus: hold still, continue on return
 	local t = time_global() * 0.001 * cfg.tremor_speed
@@ -862,6 +877,12 @@ end
 
 ---------------------------------------------------------------------------------------------------------------------
 
+-- a Greedy holds him: the same dark edges as after the roar; renewed while it does ( bind_greedy.script )
+local grip_dark, grip_dark_until, grip_dark_v = 0, 0, 0
+function set_grip_dark(k)
+	grip_dark, grip_dark_until = k, time_global() + 400
+end
+
 local function push_params()
 	shader_set_custom_param("m_nlc_psy_vision_3", cfg.ripple, cfg.flow, cfg.blur, cfg.darken)
 	shader_set_custom_param("m_nlc_psy_vision_4", cfg.tint_r, cfg.tint_g, cfg.tint_b, cfg.desaturate)
@@ -893,7 +914,7 @@ local function clear_all()
 	next_episode_at = nil
 	slam = nil
 	shake_v, next_spell_at = 0, nil
-	roar_shake = nil
+	roar_shake, cold_shake = nil, nil
 	hit_stress, stress_v, stress_hold, stress_acc, stress_win = 0, 0, 0, 0, 0
 	src_pos, src_until, lean_v = nil, 0, 0
 	clear_depth, clear_now = 0, 0
@@ -960,7 +981,8 @@ local function update_vision(now, dt, actor, psy, epsy, rise_rate)
 	shader_set_custom_param("m_nlc_psy_vision_9", world * c, fringe * c, cfg.world_near, cfg.world_far)
 	shader_set_custom_param("m_nlc_psy_vision_10", colour * c, cfg.colour_hue, cfg.colour_contrast, cfg.colour_boost)
 	-- the roar's vignette leans away from the chimera too; psy artifacts do not calm it (only the master strength)
-	local roar_d = ev("roar_dark") * fx_k
+	grip_dark_v = exp_step(grip_dark_v, now < grip_dark_until and grip_dark or 0, 3, dt)
+	local roar_d = math.max(ev("roar_dark"), grip_dark_v) * fx_k
 	local dark_r = cfg.roar_dark_r_far + (cfg.roar_dark_r_full - cfg.roar_dark_r_far) * clamp(roar_d, 0, 1)
 	local dark_a = cfg.roar_dark_opacity * clamp(roar_d * 1.6, 0, 1)
 	shader_set_custom_param("m_nlc_psy_vision_11", lean_v * math.max(c, roar_d > 0 and fx_k or 0), dark_r, dark_a, cfg.roar_dark_feather)
@@ -1020,7 +1042,7 @@ local function on_update()
 	update_camera(dt)
 	-- 30.3: the psy shake or the roar's own channel, the larger
 	local psy_hand = cfg.aim_effects and cfg.hand_shake * shake_v or 0
-	local roar_hand = cfg.aim_effects and cfg.roar_hand_shake * roar_shake_level(now) or 0
+	local roar_hand = cfg.aim_effects and cfg.roar_hand_shake * math.max(roar_shake_level(now), cold_shake_level(now)) or 0
 	update_hand_shake(math.max(psy_hand, roar_hand))
 	update_hand_shake_speed(epsy, roar_hand > psy_hand)
 

@@ -154,6 +154,8 @@ protected: // EFX
     ALuint effect_echo{};
     ALuint slot_echo{};
     bool efx_slots_attached{};
+    bool efx_echo_matrix{}; // the echo slot holds the echo of a Matrix
+    void nlc_echo_kind();
     float efx_next_commit{};
     EFXEAXREVERBPROPERTIES efx_last{}; // last committed room reverb (snd_audio_report)
     bool efx_last_valid{};

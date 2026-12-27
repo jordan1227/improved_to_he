@@ -316,6 +316,91 @@ public:
     // NLC (CHIMERA_SNORK_REDESIGN.md 22.1): a monster in jump flight; the path movement leaves the body to the physics
     virtual bool nlc_jump_in_flight() const { return false; }
 
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.15, 5.21 ): an anomaly dissolves this body, a mutant's or a stalker's
+    virtual void renderable_Render(u32 context_id, IRenderable* root) override;
+    void nlc_eaten(float& share, float& ground) override;
+    bool nlc_eat_start(float seconds, Fvector& ground, bool dry = false); // dry: a Greedy sucks it dry, nlc_eaten.h. false = it cannot be; ground = the spot under it
+    bool nlc_eat_step(float dt); // false = nothing is left
+    void nlc_eat_stop(); // whole again
+    float nlc_eat_at() const; // 0 .. 1, < 0 = nobody eats it
+    float nlc_flesh_gone() const; // 0 .. 1
+    bool nlc_eat_bones(CPhysicsShellHolder& bones, struct SNlcCrumble& c); // its real skeleton has come; false = too late
+
+    // NLC Snezhnaya ( docs/ANOMALY_VISUALS_DESIGN.md 5.12d B ): each burst adds points of cold; at the limit of its kind the zone kills it. Until the cold is
+    // gone it is slow, frosted and cold air runs off it. 30 s after the last burst the cold leaves within 5 s; a frozen corpse keeps it longer
+    void nlc_cold_add(float points, float limit, u32 slow_ms, bool kills);
+    float nlc_cold_points() const; // now
+    float nlc_cold_share() const; // 0 .. 1 of the limit, as it shows: rises within half a second
+    float nlc_cold_speed_k() const; // 1 = not slowed
+    bool nlc_cold_leaves() const; // it thaws
+    bool nlc_cold_leave_now(); // NLC test: false = it is not cold
+    bool nlc_cold_through() const; // frozen through and not thawing: a body like that is left alone by the ice ( 5.12e D )
+    void nlc_cold_keep(); // it does not thaw as long as this is called; afterwards it stays frozen for as long as a fresh one
+    // the ice cracks under it: so much slower ( 0 .. 1 ), forgotten 0.4 s after the last call; deadly = this burst will kill it, so all it does gets slower, not only its steps
+    void nlc_cold_grip(float slow, bool deadly)
+    {
+        m_nlc_grip = slow;
+        m_nlc_grip_deadly = deadly;
+        m_nlc_grip_until = Device.dwTimeGlobal + 400;
+    }
+    // 5.12h B: frozen to death, but not in one frame: all it does runs down to nothing within ms while the rime climbs, then it dies ( statue: standing )
+    void nlc_cold_stiffen(u32 ms, u16 killer, bool statue);
+    bool nlc_cold_stiff() const { return m_nlc_stiff.to != 0 && g_Alive(); }
+    float nlc_cold_time_k() const; // of clips, turning and steps, 1 = not slowed
+    float nlc_cold_drag(float from, float by) const;
+    float nlc_cold_brittle(const SHit& H); // 5.12k: frozen flesh breaks more easily: x the power of a hit
+    bool nlc_lay_here() const { return m_nlc_came_dead && Position().distance_to_sqr(m_nlc_came_at) < 1.f; } // a body that came online where it still lies
+    void nlc_cold_clear();
+    // 5.11c F: Kisel's film on its legs: called while it is in there; look 0 .. 1 = how much of it shows, it dries within dry s afterwards
+    void nlc_wet_in(float look, float dry);
+
+private:
+    struct SNlcWet
+    {
+        float at{}, want{}, top{}, dry{1.f};
+        u32 seen{}, step{}; // the last call, the last update
+    } m_nlc_wet;
+    class IRenderVisual* m_nlc_wet_on{}; // as m_nlc_frosted, with Kisel's film; rime wins over it
+    void nlc_wet_update();
+    void nlc_wet_clear();
+    struct SNlcCold
+    {
+        float points{}, from{}, limit{1.f}; // from: the share it showed when the last burst came
+        u32 at{}, slow_ms{}, hold{}, fade{}; // 0 = never been cold
+        u32 rise{500}; // ms until it shows in full
+    } m_nlc_cold;
+    struct SNlcStiff
+    {
+        u32 at{}, to{}; // 0 = it is not dying
+        float from{1.f}; // the time factor it began with
+        u16 killer{u16(-1)};
+        bool statue{}, done{};
+    } m_nlc_stiff;
+    float m_nlc_grip{};
+    bool m_nlc_grip_deadly{};
+    u32 m_nlc_grip_until{};
+    u32 m_nlc_brittle_log{};
+    bool m_nlc_came_dead{};
+    Fvector m_nlc_came_at{};
+    void nlc_body_rime(); // the player's visible body: his rime, not a cold of its own
+    class IRenderVisual* m_nlc_frosted{}; // the model that has the shaders with rime ( a bloodsucker changes its model ), only to compare
+protected:
+    void nlc_cold_update();
+    virtual void nlc_on_stiffen() {}
+
+private:
+    // cold air that runs off it: haze ( ssfx_haze and ssfx_haze_bodies ) or particles
+    CParticlesObject* m_nlc_vapour{};
+    bool m_nlc_vapour_haze{}, m_nlc_vapour_thick{};
+    u32 m_nlc_vapour_sun{};
+    void nlc_vapour_update();
+    void nlc_vapour_stop(bool at_once);
+public:
+    void nlc_vapour_leave(); // it breaks to pieces, the cold air stays behind and drifts apart
+private:
+    class CNlcEatenBody* m_nlc_eaten{};
+    bool m_nlc_eaten_usable{}; // it could be searched before
+
 public:
     IC bool critically_wounded();
     IC const u32& critical_wound_type() const;

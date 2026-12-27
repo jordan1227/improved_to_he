@@ -98,6 +98,7 @@ public:
     // NLC: factor on this stalker's footstep volume, and so on how far others hear it (a sneaking NPC sets it low;
     // scripts: nlc_step_k, see sivol_melee). Not saved: it is 1 again after a load or an online switch.
     float nlc_step_k() const { return m_nlc_step_k; }
+    void nlc_on_stiffen() override; // Snezhnaya freezes him to death
     void nlc_step_k(float k) { m_nlc_step_k = k; }
     float step_volume_k() override { return m_nlc_step_k; }
 
@@ -235,6 +236,11 @@ private:
     float m_fRankDisperison;
     float m_fRankVisibility;
     float m_fRankImmunity;
+
+public:
+    float nlc_rank_immunity() const { return m_fRankImmunity; }
+
+private:
 
     // best item/ammo selection members
 public:

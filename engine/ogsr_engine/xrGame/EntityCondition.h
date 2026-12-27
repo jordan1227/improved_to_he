@@ -56,6 +56,7 @@ public:
     IC float GetHealthLost() const { return m_fHealthLost; }
 
     void ChangeHealth(float value);
+    float nlc_pending_health() const { return m_fDeltaHealth; } // changes that count from the next UpdateCondition on
     void ChangePower(float value);
     void ChangeRadiation(float value);
     void ChangePsyHealth(float value);
@@ -95,6 +96,8 @@ public:
     virtual CWound* ConditionHit(SHit* pHDS);
     // NLC: health share of a hit type (burer shield strain counts the health a blocked hit would have cost)
     float nlc_health_hit_part(ALife::EHitType type) const { return m_fHealthHitPart[type]; }
+    void nlc_blame(CObject* who); // harm without a hit follows: who has done it
+    void nlc_no_wound(bool on) { m_nlc_no_wound = on; } // the next ConditionHit adds none
     //обновления состояния с течением времени
     virtual void UpdateCondition();
     void UpdateWounds();

@@ -1,6 +1,7 @@
 -- sivol_anom_effects.script
 
 local EARTHQUAKE_CAM_ID = 98323
+local TUG_CAM_ID        = 98327
 local THERMAL_PP_ID      = 98324
 local ACIDIC_PP_ID       = 98325
 local INTOX_PP_ID        = 98326
@@ -27,6 +28,12 @@ local THERMAL_LOG_INTERVAL          = 2000
 local THERMAL_BURN_TICK_MS           = 1000
 local THERMAL_BURN_PER_EXTRA_PER_SEC = 0.05 -- TUNE IN-GAME
 local THERMAL_BURN_MAX_POWER_NO_ARMOR = 0.0075 -- TUNE IN-GAME
+-- While a Burner burns ( level.nlc_zone_fire: 1 the pillar stands, back to 0 within a second after it ) its aura is stronger
+-- ( docs/ANOMALY_VISUALS_DESIGN.md 5.2c ): radius, damage, thirst and screen effect x these
+local THERMAL_FIRE_REACH  = 1.5
+local THERMAL_FIRE_BURN   = 3
+local THERMAL_FIRE_THIRST = 2
+local THERMAL_FIRE_SCREEN = 1.5
 -- Effective outfit protection is cheap, but this script has multiple consumers.
 -- Refreshing it at most five times per second also preserves condition/wear changes.
 local PROTECTION_CACHE_INTERVAL_MS   = 200
@@ -48,9 +55,9 @@ local THERMAL_DAMAGE_PROTECTION_THRESHOLD = 0.6
 -- Radius is metres beyond the anomaly's actual shape. max_extra is the
 -- maximum extra passive-thirst multiplier at/inside that shape.
 local THERMAL_TIER_CONFIG = {
-    weak    = { radius = 4.0, max_extra = 1.0 },
-    average = { radius = 4.5, max_extra = 1.3 },
-    strong  = { radius = 5.0, max_extra = 1.6 },
+    weak    = { radius = 3.0, max_extra = 1.0 },
+    average = { radius = 3.5, max_extra = 1.3 },
+    strong  = { radius = 4.0, max_extra = 1.6 },
 }
 -- ======================= BUZZ (fruitpunch/acid) TUNING =======================
 -- Mirrors the thermal aura's tier shape exactly, per your call to keep the
@@ -58,9 +65,9 @@ local THERMAL_TIER_CONFIG = {
 -- a generic 0..max_extra intensity used to scale acid damage, weapon
 -- degrade rate, and how fast the no-mask intoxication exposure accumulates.
 local BUZZ_TIER_CONFIG = {
-    weak    = { radius = 3.5, max_extra = 1.0 },
-    average = { radius = 4.5, max_extra = 1.15 },
-    strong  = { radius = 6.0, max_extra = 1.3 },
+    weak    = { radius = 3.5, max_extra = 1.0,  breath = 0.0025 },
+    average = { radius = 4.5, max_extra = 1.15, breath = 0.004 },
+    strong  = { radius = 6.0, max_extra = 1.3,  breath = 0.007 },
 }
 
 local BUZZ_LOG_INTERVAL = 2000
@@ -70,6 +77,9 @@ local BUZZ_LOG_INTERVAL = 2000
 local BUZZ_ACID_TICK_MS           = 1000
 local BUZZ_ACID_PER_EXTRA_PER_SEC = 0.015 -- TUNE IN-GAME
 local BUZZ_ACID_MAX_POWER_NO_ARMOR = 0.0075 -- TUNE IN-GAME
+-- breath (above): the bath's fumes cost so much health per second at its rim, less further out, before the suit; never a wound
+-- (docs/ANOMALY_VISUALS_DESIGN.md 5.11c D). A mask halves it. Without any suit the game multiplies damage by 5, that is taken back.
+local BUZZ_BREATH_MASK, BUZZ_BREATH_NO_ARMOR = 0.5, 0.2
 
 -- Combined chemical_burn protection needed to suppress the scripted acid
 -- hit entirely. Same convention as THERMAL_DAMAGE_PROTECTION_THRESHOLD:
@@ -144,6 +154,28 @@ local TIER_CONFIG = {
     strong  = { radius = 5.5,  anim = "camera_effects\\earthquake_60.anm" },
 }
 
+-- Zones with tugs, hops or a swarm ( nlc_beat_tug, the Vortex; nlc_hop_height, the Springboard; nlc_swarm_height, the Whirligig ) shake the view in time with them instead of all the time:
+-- a jolt per tug, a rising tremble while the zone draws in, a kick at the burst. Strength by tier, x proximity.
+local TUG_SHAKE = {
+    weak  = 0.35, average = 0.65, strong = 1.0,
+    tug   = "camera_effects\\nlc_vortex_tug.anm",
+    pull  = "camera_effects\\nlc_vortex_pull.anm",
+    burst = "camera_effects\\nlc_vortex_burst.anm",
+    -- the Springboard ( nlc_hop_height ): the ground gives way and pushes back per hop, sinks before the punch, a kick at the punch
+    spring = {
+        tug   = "camera_effects\\nlc_spring_hop.anm",
+        pull  = "camera_effects\\nlc_spring_press.anm",
+        burst = "camera_effects\\nlc_spring_punch.anm",
+    },
+    -- the Whirligig ( nlc_swarm_height ): a slow sway once per lap of the rustling, a growing swing while it draws in, rocked by the burst
+    whirl = {
+        tug   = "camera_effects\\nlc_whirl_sway.anm",
+        pull  = "camera_effects\\nlc_whirl_pull.anm",
+        -- the burst: whirl_burst, called by the engine, reaches farther than the aura
+    },
+    last_id = nil, last = 0, -- the zone and its level.nlc_zone_tug at the last update
+}
+
 -- ======================= USER-FACING SETTINGS =======================
 -- Exposed globally so a console command, MCM/mod-options menu, or key bind can drive these later.
 local enabled        = true
@@ -204,12 +236,25 @@ local chemical_protection_getter_error_logged = false
 local los_state = {
     thermal = { last_check = 0, last_id = nil, clear = true },
     buzz    = { last_check = 0, last_id = nil, clear = true },
+    ice     = { last_check = 0, last_id = nil, clear = true },
+}
+
+-- Cold around Snezhnaya ( docs/ANOMALY_VISUALS_DESIGN.md 5.12e E ): felt, no damage. Metres beyond the shape. sivol_chill shows it and does not let a chill
+-- wear off in it ( cold_aura ). Only walls and ground stop it, not what stands between. What is seen does not ask for the suit, what is felt does ( 5.12g C )
+local COLD = {
+    radius = { weak = 2.0, average = 2.5, strong = 3.0 },
+    rate_in = 2.5, rate_out = 1.5, -- it creeps up on him
+    stay = 0.2, -- m another zone must be nearer before it takes over
+    cache = {}, result = {}, smooth = 0, ice = 0,
+    best = nil, -- id of the one he stands at, for the log
 }
 
 local zharka_cache = {}
 local gravity_cache = {}
 local buzz_cache = {}
--- Matrix (psi_field) zones. Spawn aura for sivol_psy_phantoms only: no hit, no screen effect.
+-- Matrix (psi_field) zones. Spawn aura for sivol_psy_phantoms only: no hit, no screen effect. The engine drains the player in
+-- them ( misc\nlc_lens.ltx matrix_drain ) and is told here what the mask lets through ( get_mask_psy_k ).
+local psi_mask_next = 0
 -- Radius is measured from the zone shape edge, metres.
 local psi_cache = {}
 local psi_result = {}
@@ -379,8 +424,8 @@ end
 -- Mirrors monster_parts.script's cast_ray exactly (that one's a private
 -- local there, not reusable across scripts, so duplicated here rather than
 -- reworked into a shared module - small enough not to be worth the churn).
-local function cast_ray(pos, dir, range, ignore_obj)
-    local rq = level.ray_query(pos, dir, range, rq_target.rqtBoth, ignore_obj)
+local function cast_ray(pos, dir, range, ignore_obj, target)
+    local rq = level.ray_query(pos, dir, range, target or rq_target.rqtBoth, ignore_obj)
     if not rq or not rq.result or not rq.range or rq.range > range then
         return { success = false, distance = range }
     end
@@ -395,7 +440,7 @@ end
 -- True if nothing solid sits between from_pos and to_pos. Range is trimmed
 -- slightly short of the target so the anomaly zone's own (usually
 -- collision-less) geometry never registers as "the obstacle".
-local function get_line_of_sight_clear(from_pos, to_pos, ignore_obj)
+local function get_line_of_sight_clear(from_pos, to_pos, ignore_obj, target)
     local dx = to_pos.x - from_pos.x
     local dy = to_pos.y - from_pos.y
     local dz = to_pos.z - from_pos.z
@@ -403,7 +448,7 @@ local function get_line_of_sight_clear(from_pos, to_pos, ignore_obj)
     if distance <= 0.01 then return true end
     local dir = vector():set(dx / distance, dy / distance, dz / distance)
     local range = math.max(0, distance - 0.3)
-    local res = cast_ray(from_pos, dir, range, ignore_obj)
+    local res = cast_ray(from_pos, dir, range, ignore_obj, target)
     return not res.success
 end
 
@@ -439,7 +484,7 @@ local function apply_los_gate(best, kind)
         local actor_pos = actor:position()
         actor_pos = vector():set(actor_pos.x, actor_pos.y + 1.0, actor_pos.z)
         local target_pos = vector():set(best.x, best.y + 0.3, best.z)
-        state.clear = get_line_of_sight_clear(actor_pos, target_pos, actor)
+        state.clear = get_line_of_sight_clear(actor_pos, target_pos, actor, kind == "ice" and rq_target.rqtStatic or nil)
     end
 
     if not state.clear then return nil end
@@ -462,6 +507,30 @@ local function is_buzz_anomaly(sec)
     if is_sakbuzz_anomaly(sec) then return false end
     return string.find(sec, "buzz", 1, true) ~= nil
         or string.find(sec, "zone_mine_acidic", 1, true) ~= nil
+end
+
+local function cache_ice(obj)
+    local sec = obj:section() or ""
+    local ice = get_float(sec, "nlc_ice", -1)
+    if ice < 0 then return end
+    local ok, r = pcall(obj.get_shape_radius, obj)
+    r = ok and tonumber(r) or 0
+    local pos, id = obj:position(), obj:id()
+    local tier_name = ice < 0.25 and "weak" or ice < 0.75 and "average" or "strong"
+    if not COLD.cache[id] then
+        log2("[sivol_anom_effects] cached Snezhnaya: section=%s id=%d tier=%s shape_radius=%.2f aura_radius=%.2f", sec, id, tier_name, r, COLD.radius[tier_name])
+    end
+    COLD.cache[id] = { x = pos.x, y = pos.y, z = pos.z, shape_radius = r > 0 and r or 3.5, section = sec, tier_name = tier_name, radius = COLD.radius[tier_name], ice = ice }
+end
+
+-- it is switched on and off by amk_anoms.set_online_anomaly_status ( through sivol_chill.on_amk_status )
+function on_ice_status(id, status)
+    if status == "off" or status == "del" then
+        COLD.cache[id] = nil
+    else
+        local obj = level.object_by_id(id)
+        if obj then cache_ice(obj) end
+    end
 end
 
 local function try_cache_anomaly(obj)
@@ -499,6 +568,7 @@ local function try_cache_anomaly(obj)
             tier_name = tier_name,
             radius = tier.radius,
             max_extra = tier.max_extra,
+            breath = tier.breath,
         }
         log2(
             "[sivol_anom_effects] cached Buzz: section=%s id=%d tier=%s shape_radius=%.2f aura_radius=%.2f",
@@ -536,13 +606,35 @@ local function try_cache_anomaly(obj)
     end
 end
 
+-- Kisel and fruit punches online: { pos =, radius = }, nothing a body gives back may land in one ( spill_body )
+local pools = {}
+
+local function in_a_pool(p)
+    for _, pool in pairs(pools) do
+        local x, z = p.x - pool.pos.x, p.z - pool.pos.z
+        if x * x + z * z < (pool.radius + 0.5) * (pool.radius + 0.5) and math.abs(p.y - pool.pos.y) < 3 then return true end
+    end
+    return false
+end
+
 local function on_anomaly_spawn(obj, binder)
+    if obj and system_ini():line_exist(obj:section(), "nlc_dissolve_items") then
+        local ok, radius = pcall(obj.get_shape_radius, obj)
+        pools[obj:id()] = { pos = vector():set(obj:position()), radius = ok and tonumber(radius) or 3 }
+    end
     try_cache_anomaly(obj)
+    if obj then
+        local sobj = alife() and alife():object(obj:id())
+        local status = sobj and amk_anoms.get_anomaly_status(sobj)
+        if status ~= "off" and status ~= "del" then cache_ice(obj) end
+    end
 end
 
 local function on_anomaly_net_destroy(obj, binder)
     if not obj then return end
     local id = obj:id()
+    pools[id] = nil
+    COLD.cache[id] = nil
     if zharka_cache[id] then
         log2(
             "[sivol_anom_effects] removed cached Burner: section=%s id=%d",
@@ -608,6 +700,12 @@ local function get_effective_burn_protection()
     cached_burn_protection_time = now
     burn_protection_cache_dirty = false
     return cached_burn_protection
+end
+
+-- 0..1, for sivol_chill: a warm suit shortens the chill. fresh: the suit has changed just now
+function burn_protection(fresh)
+    if fresh then burn_protection_cache_dirty = true end
+    return get_effective_burn_protection()
 end
 
 -- Belt artifacts are scanned only after a belt/inventory lifecycle signal.
@@ -714,7 +812,12 @@ local function get_best_thermal_cached(pos)
         local dz = pos.z - z.z
         local center_distance = math.sqrt(dx * dx + dy * dy + dz * dz)
         local distance = math.max(0, center_distance - z.shape_radius)
-        local proximity = clamp01(1 - distance / z.radius)
+        local radius, fire = z.radius, 0
+        if distance < radius * THERMAL_FIRE_REACH and level.nlc_zone_fire then
+            fire = clamp01(level.nlc_zone_fire(id))
+            radius = radius * (1 + (THERMAL_FIRE_REACH - 1) * fire)
+        end
+        local proximity = clamp01(1 - distance / radius)
         local extra = proximity * z.max_extra
         if extra > best_extra then
             found = true
@@ -722,7 +825,8 @@ local function get_best_thermal_cached(pos)
             thermal_result.id = id
             thermal_result.section = z.section
             thermal_result.tier_name = z.tier_name
-            thermal_result.radius = z.radius
+            thermal_result.fire = fire
+            thermal_result.radius = radius
             thermal_result.max_extra = z.max_extra
             thermal_result.distance = distance
             thermal_result.proximity = proximity
@@ -733,6 +837,49 @@ local function get_best_thermal_cached(pos)
         end
     end
     return found and thermal_result or nil
+end
+
+local function get_best_cold(pos)
+    local best, lead, r = 0, 0, COLD.result
+    for id, z in pairs(COLD.cache) do
+        local dx, dy, dz = pos.x - z.x, pos.y - z.y, pos.z - z.z
+        local distance = math.max(0, math.sqrt(dx * dx + dy * dy + dz * dz) - z.shape_radius)
+        local proximity = clamp01(1 - distance / z.radius)
+        local claim = proximity > 0 and id == COLD.best and proximity + COLD.stay / z.radius or proximity
+        if claim > lead then
+            best, lead = proximity, claim
+            r.id, r.section, r.tier_name, r.ice = id, z.section, z.tier_name, z.ice
+            r.x, r.y, r.z, r.distance, r.proximity = z.x, z.y, z.z, distance, proximity
+            r.within = distance == 0 and math.abs(dy) < 1.5
+        end
+    end
+    return best > 0 and r or nil
+end
+
+local function update_cold(pos, dt)
+    if not next(COLD.cache) and COLD.smooth == 0 and not COLD.best then return end
+    local best = get_best_cold(pos)
+    if best and not best.within then best = apply_los_gate(best, "ice") end -- on its own ground nothing is in the way
+    local key = best and best.id or nil
+    if key ~= COLD.best then
+        if best then
+            log2("[sivol_anom_effects] cold aura %s: section=%s id=%d tier=%s dist=%.2f proximity=%.2f", COLD.best and "switch" or "enter", best.section, best.id,
+                best.tier_name, best.distance, best.proximity)
+        else
+            log2("[sivol_anom_effects] cold aura exit: id=%d", COLD.best)
+        end
+        COLD.best = key
+    end
+    if best then COLD.ice = COLD.smooth == 0 and best.ice or COLD.ice + (best.ice - COLD.ice) * math.min(1, dt * 2) end
+    local target = best and best.proximity or 0
+    COLD.smooth = COLD.smooth + (target - COLD.smooth) * math.min(1, dt * (target > COLD.smooth and COLD.rate_in or COLD.rate_out))
+    if not best and COLD.smooth < 0.004 then COLD.smooth = 0 end
+end
+
+-- for sivol_chill: how near he is ( 0 .. 1, whatever he wears ), 0 weak .. 1 strong, whether he stands in it at all, how much of it his suit keeps out ( 0 .. 1 )
+function cold_aura()
+    if COLD.smooth == 0 then return 0, COLD.ice, false, 0 end
+    return COLD.smooth, COLD.ice, COLD.best ~= nil and COLD.smooth > 0.15, clamp01(get_effective_burn_protection())
 end
 
 local function get_best_buzz_cached(pos)
@@ -748,7 +895,8 @@ local function get_best_buzz_cached(pos)
         local distance = math.max(0, center_distance - z.shape_radius)
         local proximity = clamp01(1 - distance / z.radius)
         local extra = proximity * z.max_extra
-        if extra > best_extra then
+        -- one that eats a body or is sated harms nobody
+        if extra > best_extra and not (level.nlc_zone_quiet and level.nlc_zone_quiet(id)) then
             found = true
             best_extra = extra
             buzz_result.id = id
@@ -756,6 +904,7 @@ local function get_best_buzz_cached(pos)
             buzz_result.tier_name = z.tier_name
             buzz_result.radius = z.radius
             buzz_result.max_extra = z.max_extra
+            buzz_result.breath = z.breath
             buzz_result.distance = distance
             buzz_result.proximity = proximity
             buzz_result.extra = extra
@@ -806,8 +955,9 @@ local function get_best_gravity_cached(pos)
     if not pos then return 0, nil end
     local best = 0
     local best_tier = nil
+    local best_id = nil
 
-    for _, z in pairs(gravity_cache) do
+    for id, z in pairs(gravity_cache) do
         local dx = pos.x - z.x
         local dy = pos.y - z.y
         local dz = pos.z - z.z
@@ -819,9 +969,10 @@ local function get_best_gravity_cached(pos)
         if proximity > best then
             best = proximity
             best_tier = tier
+            best_id = id
         end
     end
-    return best, best_tier
+    return best, best_tier, best_id
 end
 
 -- Nearest Matrix (psi_field) aura, for sivol_psy_phantoms. Returns a shared table
@@ -873,9 +1024,17 @@ local function get_best_proximities()
     local actor = db.actor
     if not actor then return 0, nil, nil, nil end
     local pos = actor:position()
-    local gravity, gravity_tier = get_best_gravity_cached(pos)
+    local gravity, gravity_tier, gravity_id = get_best_gravity_cached(pos)
     return gravity, gravity_tier,
-        get_best_thermal_cached(pos), get_best_buzz_cached(pos)
+        get_best_thermal_cached(pos), get_best_buzz_cached(pos), gravity_id
+end
+
+-- the option is off, death: nothing goes on shaking, and the next zone starts afresh
+local function stop_tug_shake()
+    if TUG_SHAKE.last_id then
+        level.remove_cam_effector(TUG_CAM_ID)
+        TUG_SHAKE.last_id = nil
+    end
 end
 
 local function stop_gravity_effect()
@@ -887,8 +1046,72 @@ local function stop_gravity_effect()
     next_shake_time = 0
 end
 
+-- true: the zone has tugs and the view follows them. level.nlc_zone_tug: -1 = no tugs, 0 .. 1 = the running tug
+-- ( jumps to 1, dies down ), 1 .. 2 = drawing in, back to 0 at the burst
+local function update_tug_shake(id, proximity)
+    local z = id and gravity_cache[id]
+    local v = z and level.nlc_zone_tug and level.nlc_zone_tug(id) or -1
+    -- out of reach or another zone is nearer while it still draws in: the pull would go on for up to 6 s
+    if TUG_SHAKE.last_id and TUG_SHAKE.last > 1 and (v < 0 or TUG_SHAKE.last_id ~= id) then
+        level.remove_cam_effector(TUG_CAM_ID)
+    end
+    if v < 0 then
+        TUG_SHAKE.last_id = nil
+        return false
+    end
+    local last = TUG_SHAKE.last
+    if TUG_SHAKE.last_id ~= id then last = v end -- just come near: nothing has happened yet
+    TUG_SHAKE.last_id = id
+    TUG_SHAKE.last = v
+
+    local anim
+    local set = string.find(z.section, "mosquito_bald", 1, true) and TUG_SHAKE.spring
+        or string.find(z.section, "mincer", 1, true) and TUG_SHAKE.whirl or TUG_SHAKE
+    if v > 1 then
+        if last <= 1 then anim = set.pull end
+    elseif last > 1 then
+        if last > 1.8 then
+            anim = set.burst
+        else
+            level.remove_cam_effector(TUG_CAM_ID) -- broken off: the pull would go on for up to 6 s
+        end
+    elseif v > last + 0.2 and (last > 0 or set ~= TUG_SHAKE.whirl) then -- a swarm is armed again in the middle of a lap
+        anim = set.tug
+    end
+    local power = clamp01(proximity * intensity_mult * 1.4) * (TUG_SHAKE[z.tier_name] or 0.65)
+    if anim and power > 0.03 then
+        level.remove_cam_effector(TUG_CAM_ID)
+        level.nlc_add_cam_effector(anim, TUG_CAM_ID, power)
+    end
+    return true
+end
+
 local function is_gravity_anomaly_shake_enabled()
     return not game_options or game_options.GravityAnomalyShake ~= false
+end
+
+-- The engine at the burst of a Whirligig ( CMincer::nlc_whirl_end ): a hard blow up to twice its radius, less and less up to reach. Metres
+local WHIRL_BURST = {
+    weak    = { power = 0.45, reach = 15 },
+    average = { power = 0.80, reach = 20 },
+    strong  = { power = 1.00, reach = 25 },
+}
+function whirl_burst(id, distance, radius)
+    if not whirl_view() then return end
+    local z = gravity_cache[id]
+    local tier = z and WHIRL_BURST[z.tier_name] or WHIRL_BURST.average
+    local near = 2 * radius
+    local k = distance <= near and 1 or clamp01(1 - (distance - near) / math.max(tier.reach - near, 1)) ^ 2
+    local power = clamp01(k * tier.power * intensity_mult)
+    if power < 0.02 then return end
+    if TUG_SHAKE.last_id == id then TUG_SHAKE.last = 0 end -- else the next update would take the blow for the pull and end it
+    level.remove_cam_effector(TUG_CAM_ID)
+    level.nlc_add_cam_effector("camera_effects\\nlc_whirl_slam.anm", TUG_CAM_ID, power)
+end
+
+-- and whether the view may lean and turn while it carries him round
+function whirl_view()
+    return enabled and intensity_mult > 0 and is_gravity_anomaly_shake_enabled()
 end
 
 local function stop_thermal_ppe(reason)
@@ -918,6 +1141,7 @@ end
 local function clear_effects(reason)
     reset_artifact_aura_cache()
     stop_gravity_effect()
+    stop_tug_shake()
     stop_thermal_ppe(reason)
     stop_buzz_ppe(reason)
     stop_buzz_intox(reason)
@@ -933,6 +1157,7 @@ local function clear_effects(reason)
             buzz_best.section, buzz_best.tier_name, tostring(reason or "cleanup")
         )
     end
+    COLD.smooth, COLD.best = 0, nil
     gravity_smooth = 0
     thermal_smooth = 0
     buzz_smooth = 0
@@ -969,7 +1194,7 @@ local function update_thermal_state(best, dt)
         return
     end
 
-    local target = best and best.proximity or 0
+    local target = best and math.min(1, best.proximity * (1 + (THERMAL_FIRE_SCREEN - 1) * best.fire)) or 0
     local rate = (target > thermal_smooth) and SMOOTH_IN or SMOOTH_OUT
     local k = math.min(1, dt * rate)
     thermal_smooth = thermal_smooth + (target - thermal_smooth) * k
@@ -1092,7 +1317,7 @@ function get_thermal_thirst_multiplier()
     local protection_factor = clamp01(
         1 - protection / THERMAL_PROTECTION_THRESHOLD
     )
-    local multiplier = 1 + thermal_best.extra * protection_factor
+    local multiplier = 1 + thermal_best.extra * protection_factor * (1 + (THERMAL_FIRE_THIRST - 1) * thermal_best.fire)
 
     local now = time_global()
     if PERIODIC_DIAGNOSTIC_LOGGING
@@ -1126,6 +1351,11 @@ local function apply_thermal_burn_tick(best, now)
         last_burn_tick = now
         return
     end
+    -- in the pillar the fire itself burns ( CMosquitoBald::nlc_fire_update ): do not pay twice
+    if best.fire > 0.5 and best.distance <= 0 then
+        last_burn_tick = now
+        return
+    end
     if now - last_burn_tick < THERMAL_BURN_TICK_MS then return end
     last_burn_tick = now
 
@@ -1143,12 +1373,14 @@ local function apply_thermal_burn_tick(best, now)
     end
     local power = THERMAL_BURN_PER_EXTRA_PER_SEC * best.extra
         * (THERMAL_BURN_TICK_MS / 1000) * damage_multiplier
+    local fire_k = 1 + (THERMAL_FIRE_BURN - 1) * best.fire
+    power = power * fire_k
 
     -- Cap per-tick damage for unarmored players so it remains dangerous but
     -- avoids the "3-tick kill" spike. Checked after power is computed and after
     -- the tick timer, so taking armor off/on mid-aura never causes a catch-up spike.
     if not actor:item_in_slot(6) then
-        power = math.min(power, THERMAL_BURN_MAX_POWER_NO_ARMOR)
+        power = math.min(power, THERMAL_BURN_MAX_POWER_NO_ARMOR * fire_k)
     end
 
     if power <= 0.0005 then
@@ -1223,6 +1455,14 @@ local function apply_buzz_acid_tick(best, now)
                 best.section, best.tier_name, best.extra, damage_multiplier, power
             )
         end
+        return
+    end
+
+    if not best.gas_rate then
+        local share = best.breath * best.proximity * (BUZZ_ACID_TICK_MS / 1000)
+        if vergas_masks and vergas_masks.get_flag_mask and vergas_masks.get_flag_mask() then share = share * BUZZ_BREATH_MASK end
+        if not actor:item_in_slot(6) then share = share * BUZZ_BREATH_NO_ARMOR end
+        level.nlc_acid_breath(share, power) -- power: what wears the suit, as before
         return
     end
 
@@ -1319,6 +1559,10 @@ local function check_anomaly_proximity()
     local actor = db.actor
     if not enabled then
         clear_effects("disabled")
+        if psi_mask_next > 0 then
+            psi_mask_next = 0
+            level.nlc_matrix_mask(1)
+        end
         return
     end
     if not actor or not actor:alive() then
@@ -1331,7 +1575,7 @@ local function check_anomaly_proximity()
     last_time = now
     if dt > 1 or dt < 0 then dt = 0 end -- guard against load/pause spikes
 
-    local raw, tier, best_thermal, best_buzz = get_best_proximities()
+    local raw, tier, best_thermal, best_buzz, gravity_id = get_best_proximities()
     best_thermal = apply_los_gate(best_thermal, "thermal")
     best_buzz = apply_los_gate(best_buzz, "buzz")
 
@@ -1348,6 +1592,13 @@ local function check_anomaly_proximity()
         end
     end
 
+    if next(psi_cache) and (now >= psi_mask_next or psi_mask_next - now > 1000) then
+        psi_mask_next = now + 300
+        level.nlc_matrix_mask(sivol.get_mask_psy_k())
+    end
+
+    update_cold(actor:position(), dt)
+
     update_thermal_state(best_thermal, dt)
     apply_thermal_burn_tick(best_thermal, now)
 
@@ -1358,6 +1609,13 @@ local function check_anomaly_proximity()
     update_buzz_intoxication(best_buzz, dt)
 
     if not is_gravity_anomaly_shake_enabled() then
+        gravity_smooth = 0
+        stop_gravity_effect()
+        stop_tug_shake()
+        return
+    end
+
+    if update_tug_shake(gravity_id, raw) then
         gravity_smooth = 0
         stop_gravity_effect()
         return
@@ -1436,4 +1694,235 @@ function attach(sm)
         signal = "on_drop_after_all",
         fun = invalidate_actor_protection_caches
     })
+end
+
+-- condition of a mutant's part that falls out of a torn body: from, to
+local TORN_PART_CONDITION = { 0.25, 0.45 }
+
+-- What must not be lost with a body: quest things and, of a mutant, one part of each kind ( in a table, with its condition )
+local function things_to_save(body, part_condition)
+    local things, kinds = {}, {}
+    local mutant = body:is_monster()
+    body:iterate_inventory(function(_, item)
+        local sect = item:section()
+        if amk_offline_alife.is_quest_thing(sect) then
+            table.insert(things, { item = item })
+        elseif part_condition and mutant and not kinds[sect] and parts_decay.is_decayable(sect) and string.find(sect, "^mutant_") then
+            kinds[sect] = true
+            local cond
+            if type(part_condition) == "function" then -- as with the knife, monster_parts.process_monster_loot
+                cond = olr_reactive.carrion_spoil(body:id(), part_condition(body, sect))
+            else
+                cond = part_condition[1] + math.random() * (part_condition[2] - part_condition[1])
+            end
+            table.insert(things, { item = item, condition = math.min(cond, (monster_parts.corpse_age_spoil(body, sect, cond))) }) -- it returns two values
+        end
+    end, body)
+    return things
+end
+
+-- The engine calls this right before a Vortex or a Whirligig tears a body ( CTeleWhirlwindObject::destroy_object ): whatever the body
+-- carries is deleted with it, so quest things and a mutant's parts are put on walkable ground beside the zone first
+function before_tear(body, zone)
+    if not body:nlc_frozen() then
+        put_beside(body, zone, things_to_save(body, TORN_PART_CONDITION), "torn")
+    elseif IsStalker(body) then -- it breaks like any frozen body (5.12j), so it leaves the same
+        spill_body(body, zone)
+    else
+        put_beside(body, zone, things_to_save(body, monster_parts.frozen_part_condition), "broken")
+    end
+end
+
+-- The engine asks before a frozen body breaks to pieces ( CCharacterPhysicsSupport::nlc_statue_break ): why not, "" = it may, "later" = it asks again
+function why_not_shattered(body)
+    if monster_parts.is_harvesting(body:id()) then return "later" end
+    if IsStalker(body) then return why_not_eaten(body) end
+    local sid = body:story_id()
+    if sid and sid >= 0 and sid < 4294967295 then return "a story needs it" end
+    return ""
+end
+
+-- ... and calls this right before: whatever must not be lost lies round about it afterwards. Of a mutant one part of each kind, as good as the knife
+-- would have cut it from the frozen body; of a stalker everything he carries
+function before_shatter(body)
+    local things
+    if IsStalker(body) then
+        things = {}
+        body:iterate_inventory(function(_, item)
+            if not death_manager.is_always_off_item(item:section()) or amk_offline_alife.is_quest_thing(item:section()) then
+                table.insert(things, { item = item })
+            end
+        end, body)
+    else
+        things = things_to_save(body, monster_parts.frozen_part_condition)
+    end
+    local at, lv, from = body:position(), body:level_vertex_id(), math.random() * 2 * math.pi
+    for i, thing in ipairs(things) do
+        local row = math.floor((i - 1) / 8)
+        local a = from + (i - 1) * math.pi / 4 + row * 0.4
+        local p, r = nil, 0.7 + 0.45 * row
+        if level.valid_vertex_id(lv) then
+            local v = level.vertex_in_direction(lv, vector():set(math.cos(a), 0, math.sin(a)), r)
+            if v and v < 4294967295 then p = level.vertex_position(v) end
+        end
+        if not p or math.abs(p.y - at.y) > 1.5 then p = at end -- off the map, on a roof
+        if thing.condition then thing.item:set_condition(thing.condition) end
+        log2("[sivol_anom_effects] %s breaks: %s falls out%s", body:name(), thing.item:section(), thing.condition and string.format(" at %.0f %%", thing.condition * 100) or "")
+        body:drop_item_and_teleport(thing.item, vector():set(p.x, math.max(p.y, at.y) + 0.3 + 0.03 * i, p.z))
+    end
+end
+
+-- the three scientists captain Kalinin wants gone ( Marsh ): story bodies, but the quest only waits until they are
+local DISPOSABLE = { mar_ecolog_corpse_1 = true, mar_ecolog_corpse_2 = true, mar_ecolog_corpse_3 = true }
+
+-- Kisel and the fruit punch ask before they dissolve a body ( CMosquitoBald::nlc_feed_look ): why not, "" = they may.
+-- The engine itself leaves the living, carried bodies and a story's mutants alone
+function why_not_eaten(obj)
+    if monster_parts.is_harvesting(obj:id()) then return "the player is cutting it up" end
+    if not IsStalker(obj) then
+        return #things_to_save(obj) == 0 and "" or "a quest needs what it carries"
+    end
+    local name = obj:name()
+    if DISPOSABLE[name] then return "" end
+    local reinforced = xr_motivator.reinforced_npcs
+    if reinforced[name] or reinforced[obj:profile_name()] then return "a protected stalker" end
+    local sid = obj:story_id()
+    if sid and sid >= 0 and sid < 4294967295 then return "a story needs it" end
+    if nlc_corpse_guard.guarded(obj) then return "nobody has searched it yet" end
+    local id = obj:id()
+    for _, target in pairs(task_manager.amk_kill_targets()) do
+        if target.id == id then return "a task needs it" end
+    end
+    if news_encounters.keeps_corpse(id) then return "the news has sent the player to it" end
+    return ""
+end
+
+-- Snezhnaya asks before it freezes somebody to death ( CMosquitoBald::nlc_ice_freeze ): why not, "" = it may. Then it only slows him
+function why_not_frozen(obj)
+    local sid = obj:story_id()
+    if sid and sid >= 0 and sid < 4294967295 then return "a story needs it alive" end
+    if IsStalker(obj) then
+        local reinforced = xr_motivator.reinforced_npcs
+        if reinforced[obj:name()] or reinforced[obj:profile_name()] then return "a protected stalker" end
+    end
+    local id = obj:id()
+    for _, target in pairs(task_manager.amk_kill_targets()) do
+        if target.id == id then return "a task needs it" end
+    end
+    return ""
+end
+
+-- Halfway through a stalker's body everything he carries comes out ( CMosquitoBald::nlc_feed_spill ): loose, beside the film, on the
+-- player's side. What death_manager would have taken from him ( knife, bolts ... ) stays
+function spill_body(body, zone)
+    local things = {}
+    body:iterate_inventory(function(_, item)
+        if not death_manager.is_always_off_item(item:section()) or amk_offline_alife.is_quest_thing(item:section()) then
+            table.insert(things, item)
+        end
+    end, body)
+    if #things == 0 then return end
+
+    local center, from = zone:position(), body:position()
+    local ok, radius = pcall(zone.get_shape_radius, zone)
+    radius = ok and tonumber(radius) or 3
+    local lv = body:level_vertex_id()
+    local spots, bad = {}, {} -- bad: in the next pool, only if there is nothing else
+    if level.valid_vertex_id(lv) then
+        local a = math.atan2(db.actor:position().z - center.z, db.actor:position().x - center.x)
+        local out = radius + 1.3
+        local step = 0.6 / out
+        -- from the player's side to both sides, as far round as there are things ( at least once round if there is little room )
+        for i = 0, math.floor(math.pi / step) do
+            for side = 1, i == 0 and 1 or 2 do
+                local b = a + (side == 1 and i or -i) * step
+                local dir = vector():set(center.x + math.cos(b) * out - from.x, 0, center.z + math.sin(b) * out - from.z)
+                local far = dir:magnitude()
+                if far > 0.1 and #spots < #things then
+                    local v = level.vertex_in_direction(lv, dir:normalize(), far)
+                    if v and v < 4294967295 then
+                        local p = level.vertex_position(v)
+                        local x, z = p.x - center.x, p.z - center.z
+                        if x * x + z * z > (radius + 0.6) * (radius + 0.6) then
+                            table.insert(in_a_pool(p) and bad or spots, p)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if #spots == 0 then spots = bad end
+    if #spots == 0 then -- walls all round
+        local list = {}
+        for _, item in ipairs(things) do table.insert(list, { item = item }) end
+        put_beside(body, zone, list, "dissolved")
+        return
+    end
+    for i, item in ipairs(things) do
+        local p = spots[(i - 1) % #spots + 1]
+        local row = math.floor((i - 1) / #spots)
+        body:drop_item_and_teleport(item, vector():set(p.x, p.y + 0.25 + 0.2 * math.min(row, 8), p.z))
+    end
+    log2("[sivol_anom_effects] dissolved body %s: %d things come out on %d spots", body:name(), #things, #spots)
+end
+
+-- After how many seconds in Kisel or the fruit punch a loose thing dissolves ( an explosive goes off ), -1 = never. CMosquitoBald::nlc_items_update
+-- asks once per thing; it has already left out artifacts, story things and what lay on the level from the beginning. The times and the
+-- exceptions: [nlc_dissolve], [nlc_dissolve_groups] in misc\zone_sakbuzz.ltx
+local DISSOLVE_CLASS = { II_FOOD = "food", II_BOTTL = "food", II_MEDKI = "medicine", II_BANDG = "medicine" }
+local dissolve_cache = {}
+
+local function dissolve_section_time(sect)
+    local ini = system_ini()
+    if string.find(sect, "^mutant_") or string.find(sect, "^af_") or amk_offline_alife.is_quest_thing(sect) then return -1 end
+    local class = ini:line_exist(sect, "class") and ini:r_string(sect, "class") or ""
+    local group
+    if ini:line_exist("nlc_dissolve_groups", sect) then
+        group = ini:r_string("nlc_dissolve_groups", sect)
+    elseif string.find(sect, "^ammo_") then
+        group = "ammo"
+    elseif string.find(sect, "^grenade_") and not string.find(sect, "_fake$") then
+        group = "explosive"
+    elseif string.find(sect, "^wpn_") and string.find(class, "^W") and not string.find(sect, "^wpn_addon_") then -- not rockets
+        group = "weapon"
+    else
+        group = class == "E_STLK" and "outfit" or DISSOLVE_CLASS[class]
+    end
+    if not group or not ini:line_exist("nlc_dissolve", group) then return -1 end
+    return ini:r_float("nlc_dissolve", group)
+end
+
+function dissolve_time(obj)
+    if sivol_placements.is_placed(obj:id()) then return -1 end
+    local sect = obj:section()
+    if not dissolve_cache[sect] then dissolve_cache[sect] = dissolve_section_time(sect) end
+    return dissolve_cache[sect]
+end
+
+function put_beside(body, zone, things, why)
+    if #things == 0 then return end
+
+    local center = zone:position()
+    local ok, radius = pcall(zone.get_shape_radius, zone)
+    radius = (ok and tonumber(radius) or 3) + 1.5
+    local lv = body:level_vertex_id()
+    local best_pos, best_dist
+    for i = 0, level.valid_vertex_id(lv) and 7 or -1 do
+        local a = i * math.pi / 4
+        local v = level.vertex_in_direction(lv, vector():set(math.cos(a), 0, math.sin(a)), radius)
+        if v and v < 4294967295 then
+            local p = level.vertex_position(v)
+            local d = p:distance_to(center)
+            if not best_dist or d > best_dist then best_pos, best_dist = p, d end
+        end
+    end
+    if not best_pos then best_pos = body:position() end
+    for i, thing in ipairs(things) do
+        local item = thing.item
+        local p = vector():set(best_pos.x, best_pos.y + 0.2 + 0.25 * i, best_pos.z)
+        if thing.condition then item:set_condition(thing.condition) end
+        log2("[sivol_anom_effects] %s body %s: %s falls out%s, %.1f m from the zone", why, body:name(), item:section(),
+            thing.condition and string.format(" at %.0f %%", thing.condition * 100) or "", best_dist or 0)
+        body:drop_item_and_teleport(item, p)
+    end
 end

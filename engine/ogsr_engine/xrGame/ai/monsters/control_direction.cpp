@@ -32,6 +32,7 @@ void CControlDirection::reinit()
 void CControlDirection::update_frame()
 {
     pitch_correction();
+    const float dt = m_object->client_update_fdelta() * m_object->nlc_cold_time_k(); // NLC: what freezes to death does not turn round any more
 
     SRotationEventData event_data;
     event_data.angle = 0;
@@ -57,7 +58,7 @@ void CControlDirection::update_frame()
 
     if (fsimilar(m_heading.current_angle, m_data.heading.target_angle))
         heading_similar = true;
-    angle_lerp(m_heading.current_angle, m_data.heading.target_angle, m_heading.current_speed, m_object->client_update_fdelta());
+    angle_lerp(m_heading.current_angle, m_data.heading.target_angle, m_heading.current_speed, dt);
     if (!heading_similar && fsimilar(m_heading.current_angle, m_data.heading.target_angle))
     {
         event_data.angle |= SRotationEventData::eHeading;
@@ -71,7 +72,7 @@ void CControlDirection::update_frame()
 
     if (fsimilar(m_pitch.current_angle, m_data.pitch.target_angle))
         pitch_similar = true;
-    angle_lerp(m_pitch.current_angle, m_data.pitch.target_angle, m_pitch.current_speed, m_object->client_update_fdelta());
+    angle_lerp(m_pitch.current_angle, m_data.pitch.target_angle, m_pitch.current_speed, dt);
     if (!pitch_similar && fsimilar(m_pitch.current_angle, m_data.pitch.target_angle))
     {
         event_data.angle |= SRotationEventData::ePitch;

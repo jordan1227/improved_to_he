@@ -79,6 +79,7 @@ private:
         vis_data vis; //
         SlotPart G[dm_obj_in_slot]; //
         bool hidden;
+        bool nlc_anew{}; // NLC: rebuilt in place while it was on the screen ( nlc_eaten_update ): its blades do not fade in again
         float lod_cover{}; // NLC ( grass thinning ): sum of ( scale x R )^2 of the slot's blades
         Fvector lod_ground{0.f, 1.f, 0.f}; // NLC: mean ground normal of the slot
 
@@ -199,6 +200,20 @@ private:
     void cache_Update(int sx, int sz, const Fvector& view);
     void cache_Task(int gx, int gz, Slot* D);
     void cache_Decompress(Slot* D);
+
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.15 ): places where the grass is eaten away ( nlc_grass_eat ). A blade's share is worked out when its slot is
+    // unpacked: the middle stays bare, further out short brown stumps. Only the slots around a new or a gone place are unpacked again
+    struct SEaten
+    {
+        u32 id;
+        Fvector at;
+        float radius, strength;
+        bool near_slot(const Slot& S) const;
+    };
+    static xr_vector<SEaten> nlc_eaten_places; // outlives a reload of the grass ( vid_restart ); changed by cache_Update only
+    void nlc_eaten_update();
+    static float nlc_eaten(const Fvector& at); // 0 = untouched .. 1 = bare
+    static float nlc_frost(const Fvector& at, float q); // 0 = no ice zone near, else 0.02 + how white at rest; q: 0 .. 1, the blade's own
 
     // cache grid to world
     int cg2w_X(int x) const { return cache_cx - dm_size + x; }

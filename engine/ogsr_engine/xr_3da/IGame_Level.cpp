@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "nlc_lens.h" // NLC
+#include "nlc_tendrils.h" // NLC
 #include "igame_level.h"
 #include "igame_persistent.h"
 
@@ -57,6 +59,8 @@ IGame_Level::~IGame_Level()
 
     nlc_silence_clear(); // NLC: the silence zones of the next level register again
     nlc_haze_clear(); // NLC: anomaly haze zones ( Environment.h, igame_persistent.h includes it )
+    nlc_tendrils_clear(); // NLC: the Greedy
+    nlc_lens_clear(); // NLC: Flytrap and Matrix
     nlc_impact_clear(); // NLC .218: puddle ripple events
 
     xr_delete(g_hud);

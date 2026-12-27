@@ -19,6 +19,9 @@
 --   sivol_hand_status.nudge("x", 0.005)                move/rotate the anchor: x y z (m), h p b (deg)
 --   sivol_hand_status.tune("forearm", x, y, z, h, p, b) set the anchor offset directly
 --   sivol_hand_status.flip("y")                        mirror the anchor plane along x or y
+--   sivol_hand_status.print_look(false)                the look before the redesign (docs/WATCH_DISPLAY_DESIGN.md 8)
+--   sivol_hand_status.print_move(-2, 0)                move all pods beside the watch (mm); print_pos(pod, x, y) = one
+--   sivol_hand_status.print_set("bend", 0.5)           bend lift weave wear shade light halo unlit size num
 --   sivol_hand_status.dump()                           log state and the values to paste into the ltx
 
 local MAIN = "hand_status"
@@ -28,6 +31,13 @@ local XML_ICONS = {
 	icon_satiety = true, icon_thirst = true, icon_sleep = true, icon_power = true,
 	icon_radiation = true, icon_health = true, icon_pain = true, icon_bleeding = true, icon_battery = true,
 }
+
+-- ring gauge nodes (print look) and their value's slot in m_hand_gauge_1 / _2
+local GAUGE_SLOT = { satiety = 1, thirst = 2, power = 3, bleeding = 4, battery = 5, sleep = 6, health = 7, radiation = 8 }
+
+-- print look: icon size and lift inside its ring (shares of the pod); the tall icons would touch the scale above them
+local ICON_FIT = { thirst = { 0.80, 0.035 }, power = { 0.80, 0.035 } }
+local ICON_FIT_DEF = { 0.86, 0.07 }
 
 local DEBUG = true -- [hand_status] log lines; keep on until the feature is accepted (docs/HAND_STATUS_DESIGN.md 2.8)
 
@@ -162,6 +172,20 @@ local function load_config()
 		hint_icon_colour = r_nums(MAIN, "hint_icon_colour", { 220, 225, 215 }),
 		hint_fade = r_num(MAIN, "hint_fade", 0.2),
 		glitch_from = math.min(r_num(MAIN, "glitch_from", 0.3), 0.99),
+		-- docs/WATCH_DISPLAY_DESIGN.md 8: the print / ink look
+		print = r_bool(MAIN, "print", true),
+		ink = {
+			size = r_num(MAIN, "print_size", 16),
+			bend = r_num(MAIN, "print_bend", 1),
+			lift = r_num(MAIN, "print_lift", 8),
+			weave = r_num(MAIN, "print_weave", 0.35),
+			wear = r_num(MAIN, "print_wear", 0.55),
+			shade = r_num(MAIN, "print_shade", 0.4),
+			light = r_num(MAIN, "print_light", 0.8),
+			halo = r_num(MAIN, "print_halo", 0.2),
+			unlit = r_num(MAIN, "print_unlit", 0.3),
+			num = r_num(MAIN, "print_num", 4.6),
+		},
 		palette = {
 			perception = {
 				read_colour(MAIN, "perception_fine", DEFAULT_PALETTE.perception[1]),
@@ -174,6 +198,12 @@ local function load_config()
 				read_colour(MAIN, "watch_noticeable", DEFAULT_PALETTE.watch[2]),
 				read_colour(MAIN, "watch_bad", DEFAULT_PALETTE.watch[3]),
 				read_colour(MAIN, "watch_critical", DEFAULT_PALETTE.watch[4]),
+			},
+			print = {
+				read_colour(MAIN, "print_fine", DEFAULT_PALETTE.perception[1]),
+				read_colour(MAIN, "print_noticeable", DEFAULT_PALETTE.perception[2]),
+				read_colour(MAIN, "print_bad", DEFAULT_PALETTE.perception[3]),
+				read_colour(MAIN, "print_critical", DEFAULT_PALETTE.perception[4]),
 			},
 		},
 	}
@@ -230,6 +260,8 @@ local function load_config()
 						-- placement overrides (nil = the group layout); *_watch for the watch look, nil = same as perception
 						pos = r_nums(ps, "pos", nil), pos_watch = r_nums(ps, "pos_watch", nil),
 						offset = r_nums(ps, "offset", nil), offset_watch = r_nums(ps, "offset_watch", nil),
+						print_watch = r_nums("hand_status_print_watch", pname, nil),
+						print_exo = r_nums("hand_status_print_exo", pname, nil),
 						-- runtime
 						band = 0, value = nil,
 						alpha = 0, target = 0, rate = 0, delay_until = 0,
@@ -263,12 +295,18 @@ end
 
 local fakes = {}
 
+-- as the bar on the watch: 0 = dead, the head is that at 10 % already ( CActorBodyHealth::DisplayHealth )
+local function shown_health()
+	if body_health and body_health.enabled and body_health.enabled() then return body_health.display() end
+	return db.actor.health
+end
+
 local sources = {
 	satiety = function() return db.actor.satiety end,
 	hydration = function() return 1 - thirst.get_thirst() end,
 	alertness = function() return 1 - sleep_manager.get_sleepiness(108) / 250 end,
 	power = function() return db.actor.power end,
-	health = function() return db.actor.health end,
+	health = shown_health,
 	radiation = function() return db.actor.radiation end,
 	-- 7.10: the bleed film's log level L 0..1 (dose: higher is worse); the number is HP lost per minute
 	bleeding = function()
@@ -343,12 +381,17 @@ local function watch_page()
 	return he_watch_display ~= nil and he_watch_display.current_page ~= nil and he_watch_display.current_page() or 0
 end
 
+local function new_face()
+	return sivol_watch_face ~= nil and sivol_watch_face.enabled()
+end
+
 local twin_shown = {
 	satiety = function() return true end,
 	hydration = function() return true end,
 	alertness = function() return watch_page() == 0 end,
-	power = function() return true end,
-	health = function() return true end,
+	-- the redesigned face: stamina and health on page 1, the body page has neither
+	power = function() return new_face() and watch_page() == 0 end,
+	health = function() return not new_face() or watch_page() == 0 end,
 	-- 7.10: the row shows the number only with a detector; without one it shows a "no sensor" icon and the pod stays
 	radiation = function()
 		return watch_page() == 0 and ogsr_shaders_control ~= nil and ogsr_shaders_control.radiation_ring_available ~= nil
@@ -371,8 +414,42 @@ local look = 0         -- eased 0 perception .. 1 watch
 local place_k = 0      -- eased 0 bare arm .. 1 watch worn: placement follows the watch on the arm, not its display (7.17)
 local forced_look = nil -- force_look(): 0 or 1, nil = automatic
 
+-- the sleeve under the pods (hand_status_sleeve.ltx, engine/nlc_tools/make_hand_sleeve_table.py): coefficients per
+-- hand model, one set for the bare arm and one for the anchor turned with the watch
+local sleeve_ini = nil
+local sleeves = {}
+local sleeve_visual = nil
+local exo_arm = false
+
+local function sleeve_of(visual)
+	local s = sleeves[visual]
+	if s then return s end
+	sleeve_ini = sleeve_ini or ini_file("misc\\hand_status_sleeve.ltx")
+	local sect = sleeve_ini:section_exist(visual) and visual or "default"
+	s = {}
+	for _, key in ipairs({ "bare", "watch" }) do
+		s[key] = {}
+		for n in string.gmatch(sleeve_ini:r_string(sect, key), "[^,%s]+") do table.insert(s[key], tonumber(n) or 0) end
+	end
+	sleeves[visual] = s
+	return s
+end
+
+-- the hand model worn now; true = it changed (the exoskeletons place the pods elsewhere)
+local function check_arm()
+	local visual = watch_gate ~= nil and watch_gate.watch_meshes() or nil
+	if not visual or visual == sleeve_visual then return false end
+	sleeve_visual = visual
+	exo_arm = string.find(visual, "exo", 1, true) ~= nil
+	return true
+end
+
 -- watch: placement for the watch look (true) or the perception look (false)
 local function pod_centre(p, watch)
+	if watch and cfg.print then
+		local at = (exo_arm and p.print_exo) or p.print_watch
+		if at then return at[1] or 0, at[2] or 0 end
+	end
 	local ap = (watch and p.pos_watch) or p.pos
 	if ap then return ap[1] or 0, ap[2] or 0 end
 	local g = p.group
@@ -403,11 +480,23 @@ local function place_pod(p, k)
 	local x0, y0 = pod_centre(p, false)
 	local x1, y1 = pod_centre(p, true)
 	local cx, cy = lerp(x0, x1, k), lerp(y0, y1, k)
-	local s = cfg.pod_size
+	local s = cfg.print and cfg.ink.size or cfg.pod_size
 	place(ui.glow, cx, cy, s * 1.6)
 	for _, st in ipairs(ui.segs) do place(st, cx, cy, s) end
-	place(ui.icon, cx, cy, s)
 	ui.placed_k = k
+	if cfg.print then
+		-- with the ring gauge the icon gives way to the number in the ring's gap
+		local lk = ui.look_k or 0
+		local fit = ICON_FIT[p.name] or ICON_FIT_DEF
+		local iy, is = cy - s * fit[2] * lk, s * lerp(1, fit[1], lk)
+		place(ui.icon, cx, iy, is)
+		if ui.fill then place(ui.fill, cx, iy, is) end
+		if ui.gauge then place(ui.gauge, cx, cy, s) end
+		ui.num_cx, ui.num_cy = cx, cy + s * 0.42
+		ui.num_layout = nil
+		return
+	end
+	place(ui.icon, cx, cy, s)
 	-- numbers centre under the icon (7.10); laid out by draw_number when the text or the placement changes
 	ui.num_cx, ui.num_cy = cx, cy + s / 2 + cfg.num_gap + cfg.num_height / 2
 	ui.num_layout = nil
@@ -463,6 +552,14 @@ local function build_ui()
 						xml:InitStatic(prefix .. "seg_3", root),
 					}
 					ui.icon = xml:InitStatic(prefix .. p.icon, root)
+					if cfg.print and GAUGE_SLOT[p.name] then
+						ui.gauge = xml:InitStatic(prefix .. "gauge_" .. p.name, root)
+						ui.gauge:SetColor(GetARGB(0, 255, 255, 255))
+						if p.name == "thirst" then
+							ui.fill = xml:InitStatic(prefix .. "gauge_flask", root)
+							ui.fill:SetColor(GetARGB(0, 255, 255, 255))
+						end
+					end
 					if p.number then
 						ui.digits = {}
 						for i = 1, 4 do ui.digits[i] = xml:InitStatic(prefix .. "digit", root) end
@@ -505,7 +602,22 @@ local shader_zeroed = false
 
 local function set_shader(alpha, bright, lk, age)
 	shader_set_custom_param("m_hand_status", alpha, bright, lk, age)
-	shader_set_custom_param("m_hand_status_2", cfg.facing[1] or 0.15, cfg.facing[2] or 0.45, cfg.breathe, 0)
+	shader_set_custom_param("m_hand_status_2", cfg.facing[1] or 0.15, cfg.facing[2] or 0.45, cfg.breathe, cfg.print and 1 or 0)
+	if not cfg.print then return end
+	local ink = cfg.ink
+	local s = sleeve_of(sleeve_visual or "default")
+	local c = {}
+	for i = 1, 6 do c[i] = lerp(s.bare[i] or 0, s.watch[i] or 0, place_k) end
+	shader_set_custom_param("m_hand_bend", c[1], c[2], c[3], ink.bend)
+	shader_set_custom_param("m_hand_bend_2", c[4], c[5], c[6], ink.lift)
+	shader_set_custom_param("m_hand_cloth", ink.weave, ink.wear, ink.shade, ink.unlit)
+	local v = { 0, 0, 0, 0, 0, 0, 0, 0 }
+	for name, slot in pairs(GAUGE_SLOT) do
+		local p = pods_by_name[name]
+		if p and p.value then v[slot] = clamp(p.value, 0, 1) end
+	end
+	shader_set_custom_param("m_hand_gauge_1", v[1], v[2], v[3], v[4])
+	shader_set_custom_param("m_hand_gauge_2", v[5], v[6], v[7], v[8])
 end
 
 local function zero_shader()
@@ -609,7 +721,7 @@ local function draw_number(p, text, a, r, g, b, num_k)
 	local na = n > 0 and a * num_k or 0
 	if n > 0 and ui.num_layout ~= n then
 		ui.num_layout = n
-		local h = cfg.num_height
+		local h = cfg.print and cfg.ink.num or cfg.num_height
 		local w = h * 0.5
 		local adv = h * cfg.num_advance
 		local x0 = ui.num_cx - (adv * (n - 1) + w) / 2
@@ -637,7 +749,7 @@ end
 
 -- 7.15: lub-dub 0..1 from the shared heart (psy vision's clock while it runs, else an own one at a similar rate;
 -- as sivol_bleed_fx heart_pulse). nil = pulse_heart off: the old sine at pulse_hz.
-local heart = { phase = 0, frame = -1, v = 0 }
+local heart = { phase = 0, frame = -1, v = 0, ph = 0, bpm = 70 }
 
 local function heart_pulse(dt, now)
 	if not cfg.pulse_heart then return nil end
@@ -645,19 +757,26 @@ local function heart_pulse(dt, now)
 	heart.frame = now
 	local ph
 	if sivol_psy_vision and sivol_psy_vision.heart then
-		local p, _, t = sivol_psy_vision.heart()
-		if p and t and now - t < 250 then ph = p end
+		local p, rate, t = sivol_psy_vision.heart()
+		if p and t and now - t < 250 then ph, heart.bpm = p, rate or heart.bpm end
 	end
 	if not ph then
 		local a = db.actor
 		local bpm = clamp(65 + 30 * (1 - clamp(a.power or 1, 0, 1)) + 25 * (1 - clamp(a.health or 1, 0, 1)), 40, 180)
 		heart.phase = heart.phase + dt * bpm / 60
-		ph = heart.phase
+		ph, heart.bpm = heart.phase, bpm
 	end
 	ph = ph - math.floor(ph)
+	heart.ph = ph
 	local function g(x, c) return math.exp(-((x - c) / 0.07) ^ 2) end
 	heart.v = clamp(g(ph, 0) + 0.6 * g(ph, 0.28) + g(ph, 1), 0, 1)
 	return heart.v
+end
+
+-- for the pulse trace on the watch (sivol_watch_face): phase 0..1 and beats per second, nil = not beating here
+function heart_clock()
+	if time_global() - heart.frame > 250 then return nil end
+	return heart.ph, heart.bpm / 60
 end
 
 local function draw_pod(p, dt, now, pal, look_k)
@@ -694,8 +813,9 @@ local function draw_pod(p, dt, now, pal, look_k)
 	local num_k = num_k_now * look_k
 	local text = (ui.digits and num_k > 0.001) and number_text(p) or nil
 	local seg_k = text and (1 - num_k) or 1
+	if ui.gauge then seg_k = 1 - look_k end -- print look: the watch turns the three segments into the ring gauge
 	-- while the pod fades out (holster, abort) the number fades too; the segments must not come back for that moment
-	if p.target < p.alpha and ui.seg_k then seg_k = math.min(seg_k, ui.seg_k) end
+	if not ui.gauge and p.target < p.alpha and ui.seg_k then seg_k = math.min(seg_k, ui.seg_k) end
 	ui.seg_k = seg_k
 	-- segments in proportion to the value: each is a third; the top lit one blinks once the value is below its middle
 	-- (reserve: running out) or above it (dose: rising toward the next third)
@@ -708,13 +828,23 @@ local function draw_pod(p, dt, now, pal, look_k)
 		if i <= top and not (i == top and blink and not blink_on) then sa = a end
 		st:SetColor(GetARGB(math.floor(clamp(sa * seg_k, 0, 1) * 255), r, g, b))
 	end
-	ui.icon:SetColor(GetARGB(math.floor(clamp(a, 0, 1) * 255), r, g, b))
+	if ui.gauge then
+		if math.abs((ui.look_k or 0) - look_k) > 0.01 then
+			ui.look_k = look_k
+			place_pod(p, ui.placed_k or place_k)
+		end
+		ui.gauge:SetColor(GetARGB(math.floor(clamp(a * look_k, 0, 1) * 255), r, g, b))
+	end
+	local icon_a = ui.fill and a * (1 - look_k) or a
+	if ui.fill then ui.fill:SetColor(GetARGB(math.floor(clamp(a * look_k, 0, 1) * 255), r, g, b)) end
+	ui.icon:SetColor(GetARGB(math.floor(clamp(icon_a, 0, 1) * 255), r, g, b))
 	-- glow disc: dark halo in the perception look, light glow in the watch look
 	local gk = lerp(cfg.halo_alpha, cfg.glow_alpha, look_k)
 	local h = cfg.halo
 	local gr = math.floor(lerp(h[1] or 20, r, look_k) + 0.5)
 	local gg = math.floor(lerp(h[2] or 18, g, look_k) + 0.5)
 	local gb = math.floor(lerp(h[3] or 16, b, look_k) + 0.5)
+	if cfg.print then gk, gr, gg, gb = cfg.ink.halo, h[1] or 20, h[2] or 18, h[3] or 16 end
 	ui.glow:SetColor(GetARGB(math.floor(clamp(p.alpha * gk, 0, 1) * 255), gr, gg, gb))
 	draw_number(p, text, p.alpha * c.a, r, g, b, num_k)
 end
@@ -900,6 +1030,11 @@ local function on_update()
 	if now - last_tick >= 200 then
 		last_tick = now
 		update_values()
+		if check_arm() then
+			for _, p in ipairs(pods) do
+				if p.ui then p.ui.placed_k = nil end
+			end
+		end
 	end
 
 	local has_watch = watch_gate ~= nil and watch_gate.has_watch()
@@ -928,7 +1063,7 @@ local function on_update()
 
 	-- light: unlit strokes must not glow in the dark
 	local lum = level.nlc_view_luminocity and level.nlc_view_luminocity() or 1
-	local lmin = lerp(cfg.light_min, cfg.light_min_watch, look)
+	local lmin = cfg.print and cfg.ink.light or lerp(cfg.light_min, cfg.light_min_watch, look)
 	local want = clamp(lmin + (1 - lmin) * clamp(lum * cfg.light_gain, 0, 1), lmin, 1)
 	light = lerp(light, want, 1 - math.exp(-dt / 0.5))
 
@@ -958,7 +1093,7 @@ local function on_update()
 	local aborted = view_was_live and not check and not moving
 	view_was_live = check
 
-	local pal = look > 0.5 and cfg.palette.watch or cfg.palette.perception
+	local pal = look > 0.5 and (cfg.print and cfg.palette.print or cfg.palette.watch) or cfg.palette.perception
 
 	-- 7.10: numbers in the check view (the hand raised to the watch), optionally on passive warnings too
 	local num_target = (tuning or check or (cfg.numbers_passive and not moving)) and not hidden and 1 or 0
@@ -1146,6 +1281,46 @@ function force_look(which)
 	log2("[hand_status] look %s", which and ("forced: " .. tostring(which)) or "automatic")
 end
 
+-- docs/WATCH_DISPLAY_DESIGN.md 8: true = print / ink on the sleeve, false = the look before
+function print_look(on)
+	cfg.print = on ~= false
+	rebuild()
+	log2("[hand_status] look: %s (session; config/misc/hand_status.ltx print = ...)", cfg.print and "print / ink" or "old")
+end
+
+function print_set(name, v)
+	if not (name and cfg.ink[name] and tonumber(v)) then
+		log2("[hand_status] print_set(name, value): bend lift weave wear shade light halo unlit size num")
+		return
+	end
+	cfg.ink[name] = tonumber(v)
+	rebuild()
+	log2("[hand_status] print_%s = %s (session; config/misc/hand_status.ltx)", name, tostring(cfg.ink[name]))
+end
+
+-- place of one pod beside the watch in the print look; exoskeletons have their own
+function print_pos(name, x, y)
+	local p = pods_by_name[name or ""]
+	if not (p and tonumber(x) and tonumber(y)) then log2("[hand_status] print_pos(pod, x, y)") return end
+	p[exo_arm and "print_exo" or "print_watch"] = { tonumber(x), tonumber(y) }
+	rebuild()
+	log2("[hand_status] [hand_status_print_%s] %s = %s,%s", exo_arm and "exo" or "watch", name, tostring(x), tostring(y))
+end
+
+-- all pods beside the watch together, mm: +x toward the hand, y across the arm; exoskeletons have their own places
+function print_move(dx, dy)
+	dx, dy = tonumber(dx) or 0, tonumber(dy) or 0
+	local key = exo_arm and "print_exo" or "print_watch"
+	log2("[hand_status] [hand_status_%s] (session; config/misc/hand_status.ltx)", key)
+	for _, p in ipairs(pods) do
+		if p[key] then
+			p[key] = { p[key][1] + dx, p[key][2] + dy }
+			log2("%s = %s,%s", p.name, tostring(p[key][1]), tostring(p[key][2]))
+		end
+	end
+	rebuild()
+end
+
 function fake(source, v)
 	fakes[source] = tonumber(v)
 	log2("[hand_status] fake %s = %s", tostring(source), tostring(fakes[source]))
@@ -1273,6 +1448,8 @@ function dump()
 		log2("[hand_status]   %-10s on=%s src=%s v=%s band=%d alpha=%.2f target=%.2f", p.name, tostring(p.enabled), p.source,
 			p.value and string.format("%.3f", p.value) or "nil", p.band, p.alpha, p.target)
 	end
+	log2("[hand_status]   print=%s arm=%s exo=%s", tostring(cfg.print), tostring(sleeve_visual), tostring(exo_arm))
+	for name, v in pairs(cfg.ink) do log2("[hand_status]   print_%s = %s", name, tostring(v)) end
 	for name in pairs(anchors) do
 		log2("[hand_status]   %s drawn=%s", anchor_line(name), tostring(level.nlc_hud_anchor_drawn and level.nlc_hud_anchor_drawn(name)))
 	end

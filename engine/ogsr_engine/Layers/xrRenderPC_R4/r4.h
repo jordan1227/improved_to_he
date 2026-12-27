@@ -103,6 +103,7 @@ public:
     // Global vertex-buffer container
     xr_vector<FSlideWindowItem> SWIs;
     xr_vector<ref_shader> Shaders;
+    xr_vector<ref_ps> nlc_ready_ps; // NLC: compiled with the level, not in the middle of a fight
     typedef svector<D3DVERTEXELEMENT9, MAXD3DDECLLENGTH + 1> VertexDeclarator;
     xr_vector<VertexDeclarator> nDC, xDC;
     xr_vector<ID3DVertexBuffer*> nVB, xVB;
@@ -268,10 +269,13 @@ public:
 
     ICF void apply_object(CBackend& cmd_list, IRenderable* O, bool main_pass)
     {
+        float &nlc_share = cmd_list.hemi.nlc_eaten_share, &nlc_ground = cmd_list.hemi.nlc_eaten_ground; // NLC: nlc_eaten.h
+        nlc_share = nlc_ground = 0.f;
         if (!O)
             return;
 
-        cmd_list.hemi.set_hotness(O->GetHotness(), O->GetTransparency(), 0.f, 0.f);
+        O->nlc_eaten(nlc_share, nlc_ground);
+        cmd_list.hemi.set_hotness(O->GetHotness(), O->GetTransparency(), nlc_share, nlc_ground);
 
         // 3D models in UI (CUIModels): no lighting environment of the level, the tile is lit by its own rig (ui3d_light); fixed values instead
         if (O->renderable_UI())

@@ -311,6 +311,11 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(IRenderable* root, dxRender_V
 
         if (sh->flags.bStrictB2F && (sh->flags.iScopePass || !Is3dssZoomed))
         {
+            // NLC: the glass of the watch lies over all pieces of its display, but the sorting goes by the middle of each mesh in the pose it was modelled in: some
+            // came after the glass, so its frost would have covered only a part of them
+            static const shared_str nlc_watch_glass("model_hud_glass");
+            if (pVisual->nlc_is(nlc_watch_glass))
+                dist_sqr *= 0.85f;
             mapHUDSorted.insert_anyway(dist_sqr, _MatrixItemS({.ssa= SSA, .pObject= root, .pVisual= pVisual, .Matrix= xform, .se= sh}));
             return;
         }
@@ -522,7 +527,7 @@ void R_dsgraph_structure::add_leafs_dynamic(IRenderable* root, dxRender_Visual* 
     case MT_SKELETON_RIGID: {
         const auto pV = smart_cast<CKinematics*>(pVisual);
         BOOL _use_lod = FALSE;
-        if (pV->m_lod)
+        if (pV->m_lod && !pV->nlc_eaten_on)
         {
             Fvector Tpos;
             float dist_sqr;

@@ -1,0 +1,260 @@
+// NLC: Flytrap and Matrix ( docs/ANOMALY_VISUALS_DESIGN.md 5.32 ). One draw per zone over the finished picture ( display size, after the anti-aliasing ), CRenderTarget::phase_nlc_lens.
+// Neither has a colour of its own: the threads of a Flytrap part what is behind them into red and blue, in a Matrix the picture remembers itself wrongly.
+// The user chose the looks from the drafts of docs/anomaly_visuals_assets/flymatrix_post.ps
+
+#include "common.h"
+
+uniform float4 lens_res;   // xy: size of the picture, z: focal length in half heights, w: time, s
+uniform float4 lens_right; // the camera; right and top reach the edges of the picture
+uniform float4 lens_top;
+uniform float4 lens_fwd;
+uniform float4 lens_zone;  // xyz: middle, w: radius, m
+uniform float4 lens_kind;  // x: 0 Flytrap 1 Matrix, y: look, z: strength, w: 0 .. 1 how much of it is there
+uniform float4 lens_touch; // xyz: what flew in, w: s since then, below 0 = nothing. Matrix: x its own number, y 0 weak 1 average 2 strong
+uniform float4 lens_man;   // xyz: feet of the figure, w: 0 .. 1 how much of him is there
+uniform float4 lens_far;   // x: m from where it is not seen, y: the newest of the older pictures, z: 0 .. 1 how old that one is, w: 0 .. 1 how long the figure has been there
+uniform float4x4 lens_vp0; // the cameras of the older pictures
+uniform float4x4 lens_vp1;
+uniform float4x4 lens_vp2;
+
+Texture2D s_old0; // half the size, a: depth
+Texture2D s_old1;
+Texture2D s_old2;
+
+float h3(float3 p) { p = frac(p * 0.1031f); p += dot(p, p.zyx + 31.32f); return frac((p.x + p.y) * p.z); }
+float n3(float3 p)
+{
+    const float3 i = floor(p), e = p - i, f = e * e * e * (e * (e * 6 - 15) + 10);
+    const float2 o = float2(0, 1);
+    return lerp(lerp(lerp(h3(i), h3(i + o.yxx), f.x), lerp(h3(i + o.xyx), h3(i + o.yyx), f.x), f.y),
+                lerp(lerp(h3(i + o.xxy), h3(i + o.yxy), f.x), lerp(h3(i + o.xyy), h3(i + 1), f.x), f.y), f.z);
+}
+float ss(float a, float b, float x) { const float t = saturate((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+
+float3 ray(float2 px)
+{
+    const float2 q = px / lens_res.xy * 2 - 1;
+    return normalize(lens_right.xyz * q.x - lens_top.xyz * q.y + lens_fwd.xyz);
+}
+float3 pic(float2 px) { return s_image.SampleLevel(smp_rtlinear, px / lens_res.xy, 0).rgb; }
+
+// ------------------------------------------------------------------------------------------------ Flytrap
+
+// the lines are where this is n + 0.5
+float field(float3 p, int sh)
+{
+    const float3 d = p - lens_zone.xyz;
+    const float t = lens_res.w;
+    float a = 0;
+    if (lens_touch.w >= 0)
+    {
+        const float r = length(p - lens_touch.xyz);
+        a = 0.16f * exp(-lens_touch.w * 0.9f) * exp(-r * 0.55f) * sin(r * 7 - lens_touch.w * 13);
+    }
+    if (lens_kind.y < 0.5f) // curves, like the lines of a map
+        return n3(d * (1.9f / lens_zone.w) + float3(sh * 7.1f, t * 0.035f, sh * 3.3f - t * 0.02f)) * (5.5f + 2.5f * lens_kind.z) + a * 2.2f;
+    // threads that hang nearly straight, each sways a little for itself. A whole number of them goes round
+    const float an = atan2(d.z, d.x) / 6.28318f, w = n3(float3(d.x * 0.45f, d.y * 0.55f, d.z * 0.45f) + float3(sh * 5, t * 0.05f, 0)) - 0.5f;
+    return an * round((sh == 0 ? 17 : sh == 1 ? 13 : 7) * (0.75f + 0.35f * lens_kind.z)) + w * 0.55f + t * 0.010f * (sh - 1) + a * 1.4f;
+}
+
+// where the ray meets one of the three skins the lines lie on: balls for the curves, upright tubes for the threads
+bool skin(float3 rd, float R, float side, out float3 p, out float t)
+{
+    const float3 o = eye_position - lens_zone.xyz;
+    const float3 m = lens_kind.y < 0.5f ? 1 : float3(1, 0, 1);
+    const float a = dot(rd * m, rd), b = dot(o * m, rd), c = dot(o * m, o) - R * R, h = b * b - a * c;
+    p = 0;
+    t = 0;
+    if (h <= 0 || a < 1e-5f)
+        return false;
+    t = (-b + side * sqrt(h)) / a;
+    p = eye_position + rd * t;
+    return t > 0.3f;
+}
+
+float3 flytrap(float2 px, float depth, float3 now)
+{
+    const float3 rd = ray(px), rx = ray(px + float2(1, 0)), ry = ray(px + float2(0, 1));
+    const float big = lens_res.y / 540, solid = depth / dot(rd, lens_fwd.xyz);
+    float2 o = 0;
+    float y = 0;
+    [loop] for (int i = 0; i < 6; ++i)
+    {
+        const int sh = i / 2;
+        const bool balls = lens_kind.y < 0.5f;
+        const float R = lens_zone.w * (balls ? (sh == 0 ? 0.97f : sh == 1 ? 0.74f : 0.48f) : (sh == 0 ? 0.86f : sh == 1 ? 0.58f : 0.27f)), side = (i & 1) ? 1 : -1;
+        float3 p, p1, p2;
+        float t, u;
+        if (!skin(rd, R, side, p, t) || t > lens_far.x + lens_zone.w * 2 || t > solid || !skin(rx, R, side, p1, u) || !skin(ry, R, side, p2, u))
+            continue;
+        const float3 d = p - lens_zone.xyz;
+        const float f = field(p, sh);
+        float2 gr = float2(field(p1, sh) - f, field(p2, sh) - f);
+        if (!balls)
+            gr -= round(gr); // the seam behind atan2
+        const float gl = max(length(gr), 1e-5f);
+        const float w = clamp(0.034f * lens_res.z * lens_res.y * 0.5f / t, 1.6f * big, 9 * big), x = (frac(f) - 0.5f) / gl / w; // 3 cm to each side
+        if (abs(x) > 1)
+            continue;
+        float k = lens_kind.w * ss(0, 0.5f, solid - t) * ss(0.4f, 1.6f, t) * ss(lens_far.x, lens_far.x * 0.46f, t);
+        k *= ss(0.10f, 0.38f, abs(dot(rd, balls ? d / R : float3(d.x, 0, d.z) / R))) * (balls ? 1 : 1.4f * ss(1, 0.72f, length(d) / lens_zone.w));
+        k *= ss(0.30f, 0.62f, n3(p * float3(1.1f, balls ? 1.1f : 0.45f, 1.1f) + sh * 9 + lens_res.w * 0.07f)) * ss(0.16f, 0.05f, gl * big);
+        if (lens_touch.w >= 0)
+            k *= 1 + 1.3f * exp(-lens_touch.w * 0.8f) * exp(-length(p - lens_touch.xyz) * 0.5f);
+        const float q = 1 - x * x;
+        o += gr / gl * (k * q * q * w * (0.75f + 0.45f * lens_kind.z));
+        y += x * q * 2.6f * k * (0.035f + 0.025f * lens_kind.z); // a trace of colour, or it would not show at all before a plain sky
+    }
+    if (dot(o, o) == 0 && y == 0)
+        return now;
+    return float3(pic(px + o).r, pic(px + o * 0.15f).g, pic(px - o).b) * (1 + float3(y, 0, -y));
+}
+
+// ------------------------------------------------------------------------------------------------ Matrix
+
+// an older picture where it showed this direction; the weapon in it and what lay beyond its edge: the picture of now
+float3 past(int age, float3 rd, float2 off, float3 now)
+{
+    const int i = ((int)lens_far.y + 3 - age) % 3;
+    const float4 c = i == 0 ? mul(lens_vp0, float4(rd, 0)) : i == 1 ? mul(lens_vp1, float4(rd, 0)) : mul(lens_vp2, float4(rd, 0));
+    if (c.w <= 0.01f)
+        return now;
+    const float2 uv = c.xy / c.w * float2(0.5f, -0.5f) + 0.5f + off / lens_res.xy;
+    const float4 s = i == 0 ? s_old0.SampleLevel(smp_rtlinear, uv, 0) : i == 1 ? s_old1.SampleLevel(smp_rtlinear, uv, 0) : s_old2.SampleLevel(smp_rtlinear, uv, 0);
+    const float2 e = 0.5f - abs(uv - 0.5f);
+    return lerp(now, s.rgb, ss(0, 0.02f, min(e.x, e.y)) * step(1.1f, s.a));
+}
+
+float3 grey(float3 c, float k) { return lerp(c, dot(c, 0.333f), k); }
+
+// m from the ray to a capsule
+float cap(float3 rd, float3 a, float3 b, float r)
+{
+    const float3 ba = b - a, oa = eye_position - a;
+    const float bb = dot(ba, ba), bd = dot(ba, rd), bo = dot(ba, oa), od = dot(oa, rd);
+    float s = saturate((bo - bd * od) / max(bb - bd * bd, 1e-5f)), t = bd * s - od;
+    s = saturate((bo + bd * t) / bb);
+    t = bd * s - od;
+    return length(oa + rd * t - ba * s) - r;
+}
+float mn(float a, float b, float k) { const float h = saturate(0.5f + 0.5f * (b - a) / k); return lerp(b, a, h) - k * h * (1 - h); }
+
+// somebody in a long coat with a hood, who stands there and looks this way: m to his outline
+float figure(float3 rd)
+{
+    const float3 f = lens_man.xyz, x = normalize(cross(float3(0, 1, 0), eye_position - f));
+    float d = cap(rd, f + x * 0.02f + float3(0, 1.62f, 0), f + x * 0.02f + float3(0, 1.70f, 0), 0.115f);
+    d = mn(d, cap(rd, f - x * 0.17f + float3(0, 1.40f, 0), f + x * 0.17f + float3(0, 1.41f, 0), 0.085f), 0.10f);
+    d = mn(d, cap(rd, f + float3(0, 0.95f, 0), f + float3(0, 1.34f, 0), 0.20f), 0.06f);
+    d = mn(d, cap(rd, f + x * 0.06f + float3(0, 0.50f, 0), f + float3(0, 0.95f, 0), 0.23f), 0.08f);
+    d = mn(d, cap(rd, f - x * 0.27f + float3(0, 0.84f, 0), f - x * 0.22f + float3(0, 1.36f, 0), 0.062f), 0.05f);
+    d = mn(d, cap(rd, f + x * 0.29f + float3(0, 0.80f, 0), f + x * 0.22f + float3(0, 1.36f, 0), 0.062f), 0.05f);
+    d = min(d, cap(rd, f - x * 0.11f + float3(0, 0.03f, 0), f - x * 0.09f + float3(0, 0.5f, 0), 0.078f));
+    return min(d, cap(rd, f + x * 0.13f + float3(0, 0.03f, 0), f + x * 0.09f + float3(0, 0.5f, 0), 0.078f));
+}
+
+// one soft lump: how much of it lies between the eye and what is behind it. c: its middle, s: its size, both in radii of the zone
+float lump(float3 eye, float3 rd, float solid, float3 c, float s, float R)
+{
+    const float3 o = eye - c * R;
+    const float r = s * R, b = -dot(o, rd), d2 = dot(o, o) - b * b;
+    return exp(-d2 / (r * r)) * (saturate(0.5f + 0.55f * (solid - b) / r) - saturate(0.5f - 0.55f * b / r));
+}
+
+// lumps that run into each other, others in every Matrix: a weak one is one, an average one four, a strong one has two loose ones besides
+float shape(float3 eye, float3 rd, float solid, float R)
+{
+    const float n = lens_touch.x, tier = lens_touch.y, t = lens_res.w, a = n * 2.4f;
+    const float h1 = h3(float3(n, 1.3f, 7)), h2 = h3(float3(n, 5.1f, 3)), h_ = h3(float3(n, 9.7f, 1));
+    float k = 1.05f * lump(eye, rd, solid, float3(0.12f * cos(a), 0.02f + 0.12f * h1, 0.12f * sin(a)), (tier > 0.5f ? 0.62f : 0.80f) + 0.06f * h2, R);
+    [branch] if (tier > 0.5f)
+    {
+        k += 0.8f * lump(eye, rd, solid, float3(0.62f * cos(a + 0.8f), -0.05f + 0.15f * h2, 0.62f * sin(a + 0.8f)), 0.36f + 0.08f * h1, R);
+        k += 0.8f * lump(eye, rd, solid, float3(0.40f * cos(a + 3.0f), 0.42f + 0.15f * h_, 0.40f * sin(a + 3.0f)), 0.33f + 0.07f * h2, R);
+        k += 0.7f * lump(eye, rd, solid, float3(0.66f * cos(a + 4.7f), 0.05f + 0.25f * h1, 0.66f * sin(a + 4.7f)), 0.30f + 0.08f * h_, R);
+    }
+    [branch] if (tier > 1.5f) // they drift off and come back
+    {
+        const float u = 0.5f + 0.5f * sin(t * 0.23f + n), v = 0.5f + 0.5f * sin(t * 0.17f + n * 3);
+        k += 0.85f * lump(eye, rd, solid, float3((0.66f + 0.24f * u) * cos(a + 1.9f + 0.3f * v), 0.62f + 0.14f * v, (0.66f + 0.24f * u) * sin(a + 1.9f + 0.3f * v)), 0.16f, R);
+        k += 0.85f * lump(eye, rd, solid, float3((0.78f + 0.20f * v) * cos(a + 5.7f - 0.3f * u), 0.40f + 0.20f * u, (0.78f + 0.20f * v) * sin(a + 5.7f - 0.3f * u)), 0.14f, R);
+    }
+    [branch] if (k < 0.02f)
+        return 0;
+    // the edge is torn, slowly another way
+    const float3 p = (eye + rd * clamp(-dot(eye, rd), 0.8f, solid)) / R;
+    const float w = (n3(p * 3.1f + float3(n, -t * 0.09f, t * 0.05f)) - 0.5f) * 0.42f + (n3(p * 8 + float3(t * 0.13f, n, 0)) - 0.5f) * 0.20f;
+    return ss(0.20f, 0.62f, k + w * ss(0, 0.35f, k)) * ss(1.2f, 1.02f, length(cross(eye, rd)) / R);
+}
+
+float3 matrix_(float2 px, float depth, float3 now)
+{
+    const float3 rd = ray(px), eye = eye_position - lens_zone.xyz;
+    const float solid = depth / dot(rd, lens_fwd.xyz), t = lens_res.w, H = lens_res.y, R = lens_zone.w, S = lens_kind.z;
+    const float b = dot(eye, rd), h = b * b - dot(eye, eye) + R * R;
+    float3 c = now;
+    [branch] if (h > -0.44f * R * R)
+    {
+        // m: how much of the zone lies between the eye and what is behind it
+        const float m = shape(eye, rd, solid, R) * lens_kind.w * ss(lens_far.x, lens_far.x * 0.7f, max(length(eye) - R, 0));
+        [branch] if (m > 0.002f && lens_kind.y < 0.5f) // the same picture once more, older and beside itself
+        {
+            float2 o = H * (0.012f + 0.012f * S) * float2(cos(t * 0.31f), 0.35f * sin(t * 0.47f));
+            o *= 1 + 0.6f * sin(t * 0.9f) * sin(t * 2.3f);
+            const float3 a = past(1, rd, o * m, now), a1 = past(0, rd, o * m, now), e = past(2, rd, -o * 1.7f * m, now), e1 = past(1, rd, -o * 1.7f * m, now);
+            c = lerp(now, now * 0.40f + grey(lerp(a, a1, lens_far.z), 0.35f) * 0.38f + lerp(e, e1, lens_far.z) * 0.22f, m * saturate(0.45f + 0.45f * S));
+        }
+        else if (m > 0.002f) // pieces of the picture stand still and are renewed late, each in its own time
+        {
+            const float n = -b - sqrt(max(h - R * R * 0.1536f, 0)); // the front of a ball 0.92 of its size
+            const float3 p = eye + rd * (h > R * R * 0.1536f && n > 0.3f ? n : 1.2f);
+            float3 g = p * (1.9f + 0.8f * S);
+            g += 0.35f * (n3(g * 0.7f) - 0.5f);
+            const float3 id = floor(g), e = abs(frac(g) - 0.5f);
+            const float h1 = h3(id + 3.7f), h2 = h3(id + 41.3f), life = frac(t * (0.35f + 0.3f * h1) + h2);
+            const float on = step(h2, 0.30f + 0.35f * S) * ss(0, 0.04f, life) * ss(0.72f, 0.66f, life) * m, edge = ss(0.5f, 0.46f, max(e.x, max(e.y, e.z)));
+            const float2 o = H * 0.020f * float2(h1 - 0.5f, h2 - 0.15f);
+            [branch] if (on > 0)
+                c = lerp(now, grey(h1 > 0.5f ? past(2, rd, o, now) : past(1, rd, -o, now), 0.4f), on * (0.55f + 0.45f * edge) * 0.9f);
+        }
+    }
+    [branch] if (lens_man.w > 0) // a dark memory of somebody: he comes softly, wavers like behind hot air and goes out in patches, like a phantom ( nlc_ghost.ps )
+    {
+        const float3 to = lens_man.xyz + float3(0, 1, 0) - eye_position;
+        const float deep = dot(to, lens_fwd.xyz);
+        [branch] if (deep > 0.3f && deep < depth + 0.9f)
+        {
+            const float a = lens_far.w, gone = ss(0.30f, 1, a), me = lens_res.z * H * 0.5f / deep; // pixels in 1 m
+            const float2 mid = float2(dot(to, lens_right.xyz) / dot(lens_right.xyz, lens_right.xyz), -dot(to, lens_top.xyz) / dot(lens_top.xyz, lens_top.xyz)) / deep;
+            const float2 p = (px - (mid * 0.5f + 0.5f) * lens_res.xy) / me; // m from his middle
+            [branch] if (dot(p, p) < 3)
+            {
+                const float2 air = float2(n3(float3(p * float2(2.2f, 3.0f), t * 0.9f)) * 0.65f + n3(float3(p * 5.6f, t * 1.3f + 5)) * 0.35f,
+                    n3(float3(p * float2(2.0f, 2.8f), t * 0.8f + 11)) * 0.65f + n3(float3(p * 5.1f, t * 1.2f + 17)) * 0.35f) - 0.5f;
+                const float d = figure(ray(px + air * me * (0.07f + 0.42f * gone)));
+                const float body = ss(0.03f + 0.12f * gone, -0.06f - 0.03f * gone, d);
+                const float patch_ = n3(float3(p * 2.6f, t * 0.25f + 3)) * 0.7f + n3(float3(p * 5.5f, 7)) * 0.3f;
+                const float seen = ss(0.9f, 0.1f, deep - depth); // the ground before his feet hides them softly
+                const float left = body * seen * ss(0, 0.18f, a) * ss(0, 0.75f, body * 0.45f + patch_ * 0.8f - 1.0f * ss(0.25f, 1, a) + 0.30f) * ss(1, 0.72f, a);
+                const float stain = seen * ss(0.30f, -0.10f, d) * ss(0.25f, 0.6f, a) * ss(1, 0.7f, a) * 0.30f; // the air stays dark a little longer
+                c = lerp(c * (1 - stain * lens_man.w), dot(past(1, rd, 0, now), 0.333f) * float3(0.22f, 0.21f, 0.22f), left * lens_man.w * 0.90f);
+            }
+        }
+    }
+    return c;
+}
+
+float4 main(p_screen I) : SV_Target
+{
+    const float2 px = I.hpos.xy;
+    const float3 now = s_image.Load(int3(px, 0)).rgb;
+    float depth = s_position.SampleLevel(smp_nofilter, px / lens_res.xy, 0).z;
+    depth = depth > 0.001f ? depth : 100000;
+    float3 c;
+    [branch] if (lens_kind.x < 0.5f)
+        c = flytrap(px, depth, now);
+    else
+        c = matrix_(px, depth, now);
+    return float4(c, 1);
+}

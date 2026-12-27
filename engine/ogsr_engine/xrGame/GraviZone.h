@@ -43,6 +43,7 @@ public:
 
     virtual float RelativePower(float dist);
     virtual float BlowoutRadiusPercent(CPhysicsShellHolder* /*GO*/) { return m_fBlowoutRadiusPercent; }
+    virtual bool nlc_skip_tele(CObject* O) const { return false; } // NLC: not weightless while the zone rests
 
 protected:
     virtual CTelekinesis& Telekinesis() = 0;
@@ -62,6 +63,7 @@ protected:
     u32 m_dwTimeToTele;
     u32 m_dwTelePause;
     u32 m_dwTeleTime;
+    bool m_nlc_pull_ends_at_blast{}; // NLC: section key nlc_pull_ends_at_blast
 
     //имя партиклов телекинеза
     void PlayTeleParticles(CGameObject* pObject);

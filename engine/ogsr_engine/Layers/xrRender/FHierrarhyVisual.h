@@ -20,4 +20,5 @@ public:
     virtual void Copy(dxRender_Visual* pFrom);
     virtual void Release();
     virtual void MarkAsHot(bool is_hot);
+    void nlc_set_eaten(u32 kind) override; // NLC
 };

@@ -513,6 +513,8 @@ void CControlManagerCustom::check_attack_jump()
 
         jump(m_jump->setup_data());
     }
+    else
+        m_jump->nlc_forget_risk();
 }
 
 bool CControlManagerCustom::check_if_jump_possible(Fvector const& target, bool const full_check)
@@ -792,6 +794,48 @@ void CControlManagerCustom::critical_wound(LPCSTR anim, float speed_k)
     m_man->activate(ControlCom::eComCriticalWound);
 }
 //////////////////////////////////////////////////////////////////////////
+
+// NLC: the same end as with eventJumpEnd
+void CControlManagerCustom::nlc_jump_cut()
+{
+    if (is_jumping() && m_man->check_capturer(this, ControlCom::eControlJump))
+        m_man->release(this, ControlCom::eControlJump);
+}
+
+bool CControlManagerCustom::nlc_charges() { return m_run_attack && m_run_attack->is_active() && m_man->check_capturer(this, ControlCom::eControlRunAttack); }
+
+void CControlManagerCustom::nlc_charge_cut()
+{
+    if (nlc_charges())
+        m_man->release(this, ControlCom::eControlRunAttack);
+}
+
+// NLC: the running critical wound: another clip ( the time it takes in s, 0 = not played ), the end before the clip's own
+float CControlManagerCustom::nlc_critical_clip(LPCSTR anim, float speed_k)
+{
+    return m_critical_wound && m_critical_wound->is_active() ? m_critical_wound->nlc_switch(anim, speed_k) : 0.f;
+}
+
+float CControlManagerCustom::nlc_critical_run_out(const Fvector& dir, float far_m, float near_m, float time)
+{
+    if (!m_jump || !m_critical_wound || !m_critical_wound->is_active())
+        return 0.f;
+    return m_critical_wound->nlc_run_out(dir, far_m, near_m, m_jump->setup_data().state_ground.velocity_mask, time); // the speeds of the landing of its own leaps
+}
+
+bool CControlManagerCustom::nlc_critical_run_lost() { return m_critical_wound && m_critical_wound->nlc_run_lost(); }
+
+void CControlManagerCustom::nlc_critical_held(const Fvector& to, float pace)
+{
+    if (m_critical_wound)
+        m_critical_wound->nlc_held(to, pace);
+}
+
+void CControlManagerCustom::nlc_critical_end()
+{
+    if (m_critical_wound && m_critical_wound->is_active())
+        m_man->release(this, ControlCom::eComCriticalWound);
+}
 
 void CControlManagerCustom::remove_links(CObject* object)
 {

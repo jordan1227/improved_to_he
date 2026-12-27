@@ -45,6 +45,7 @@ extern u32 blr_added;
 void register_console_commands();
 // NLC: builds the blood pool wallmark arrays (24 textures) during level load; the first bpm used to do it in a Lua tick
 void bp_prewarm();
+bool blood_pool(const Fvector& from, float reach, float size, float life, float grow); // on the ground below, as the bpm command
 void script_register(lua_State* L);
 
 // escape_bridge_zone exception for the two bridge NPCs

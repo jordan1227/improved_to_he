@@ -77,6 +77,7 @@ void CPHShell::DisableObject()
         DisableCharacterCollision();
 }
 void CPHShell::DisableCharacterCollision() { CPHCollideValidator::SetCharacterClassNotCollide(*this); }
+bool CPHShell::nlc_pass_characters(bool on) { return CPHCollideValidator::nlc_pass_characters(*this, on); }
 void CPHShell::Disable()
 {
     ELEMENT_I i, e;
@@ -302,7 +303,7 @@ CPhysicsElement* CPHShell::get_Element(u16 bone_id)
     if (m_pKinematics && isActive())
     {
         CBoneInstance& instance = m_pKinematics->LL_GetBoneInstance(bone_id);
-        if (instance.callback() == BonesCallback || instance.callback() == StataticRootBonesCallBack)
+        if (instance.callback() == BonesCallback || instance.callback() == StataticRootBonesCallBack || instance.callback() == nlc_StatueCallback)
         {
             return (instance.callback_type() == bctPhysics) ? (CPhysicsElement*)instance.callback_param() : NULL;
         }
@@ -574,6 +575,86 @@ void CPHShell::ClearBreakInfo()
     xr_delete(m_spliter_holder);
 }
 ICF bool no_physics_shape(const SBoneShape& shape) { return shape.type == SBoneShape::stNone || shape.flags.test(SBoneShape::sfNoPhysics); }
+
+// thinner than 1 mm: such a shape has no usable moment of inertia ( add_Mass would end the game )
+static bool nlc_shape_flat(const SBoneShape& s)
+{
+    switch (s.type)
+    {
+    case SBoneShape::stBox: return std::min({s.box.m_halfsize.x, s.box.m_halfsize.y, s.box.m_halfsize.z}) < 0.001f;
+    case SBoneShape::stSphere: return s.sphere.R < 0.001f;
+    case SBoneShape::stCylinder: return std::min(s.cylinder.m_radius, s.cylinder.m_height) < 0.001f;
+    default: return true;
+    }
+}
+
+// NLC: see PHShell.h. What AddElementRecursive does with a rigid bone, but for every bone and in the given pose instead of the bind pose.
+// The pelvis of most people and of the rats has no body of its own: the element still follows that bone, its weight comes from the others
+bool CPHShell::nlc_build_statue(IKinematics* K, const xr_vector<Fmatrix>& pose)
+{
+    const u16 root = K->LL_GetBoneRoot(), n = K->LL_BoneCount();
+    VisMask visible = K->LL_GetBonesVisible();
+    const auto solid = [&](u16 i) {
+        const CBoneData& bone = K->LL_GetData(i);
+        return visible.is(i) && !no_physics_shape(bone.shape) && !nlc_shape_flat(bone.shape) && bone.mass > 0.f;
+    };
+    u16 first = root;
+    if (!solid(root))
+        for (first = 0; first < n && !solid(first);)
+            ++first;
+    if (!elements.empty() || pose.size() != n || first >= n)
+        return false;
+    m_nlc_pose = pose;
+
+    CPhysicsElement* E = P_create_Element();
+    E->m_SelfID = root;
+    E->mXFORM.set(pose[root]);
+    E->SetMaterial(K->LL_GetData(first).game_mtl_idx);
+    E->set_ParentElement(nullptr);
+    if (first == root)
+    {
+        CBoneData& base = K->LL_GetData(root);
+        E->add_Shape(base.shape);
+        E->setMassMC(base.mass, base.center_of_mass);
+        E->last_geom()->set_bone_id(root);
+        E->last_geom()->set_shape_flags(base.shape.flags);
+    }
+
+    Fmatrix to_root;
+    to_root.invert(pose[root]);
+    for (u16 i = 0; i < n; ++i)
+    {
+        CBoneData& bone = K->LL_GetData(i);
+        if (i == root || !visible.is(i) || no_physics_shape(bone.shape) || nlc_shape_flat(bone.shape))
+            continue;
+        Fmatrix offset;
+        offset.mul_43(to_root, pose[i]);
+        E->add_Shape(bone.shape, offset);
+        if (bone.mass > 0.f)
+            E->add_Mass(bone.shape, offset, bone.center_of_mass, bone.mass);
+        E->last_geom()->set_bone_id(i);
+        E->last_geom()->set_shape_flags(bone.shape.flags);
+    }
+    add_Element(E);
+    return true;
+}
+
+void CPHShell::nlc_statue_callbacks()
+{
+    for (u16 i = 0, n = m_pKinematics->LL_BoneCount(); i < n; ++i)
+        m_pKinematics->LL_GetBoneInstance(i).set_callback(bctPhysics, nlc_StatueCallback, cast_PhysicsElement(elements.front()), TRUE);
+}
+
+// The object moves with the element, so in model space no bone ever moves. The first call puts the element where its bone is ( BonesCallBack )
+void CPHShell::nlc_StatueCallback(CBoneInstance* B)
+{
+    CPHElement* E = cast_PHElement(B->callback_param());
+    CPHShell* shell = E->PHShell();
+    const u16 id = u16(B - &shell->m_pKinematics->LL_GetBoneInstance(0));
+    B->mTransform.set(shell->m_nlc_pose[id]);
+    if (id == E->m_SelfID && !E->isFullActive())
+        E->BonesCallBack(B);
+}
 void CPHShell::AddElementRecursive(CPhysicsElement* root_e, u16 id, Fmatrix global_parent, u16 element_number, bool* vis_check)
 {
     // CBoneInstance& B	= m_pKinematics->LL_GetBoneInstance(u16(id));

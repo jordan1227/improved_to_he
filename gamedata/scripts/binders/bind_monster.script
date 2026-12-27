@@ -2098,6 +2098,13 @@ function generic_object_binder:death_callback(victim, who)
 	self:clear_callbacks()	
 
 	if (self.object==nil) then return end
+	-- sivol: a psy phantom only seems to die: no parts, news, statistics, corpse care ( docs/ANOMALY_VISUALS_DESIGN.md 5.33 )
+	if sivol_psy_phantoms.is_phantom(victim) then
+		for _, vv in pairs(self.particles) do vv:on_death() end
+		smart_terrain.on_death(victim:id())
+		sivol_psy_phantoms.on_death(victim)
+		return
+	end
 	local section = victim:section()
 	if section == "zombie_blow" then
 		amk_mod.zomby_blow(victim)
@@ -2185,6 +2192,7 @@ local function trigger_electro_chimera_discharge(obj)
 end
 
 function generic_object_binder:hit_callback(obj, amount, local_direction, who, bone_index)
+	if sivol_psy_phantoms.is_falling(obj) then return end -- sivol: a psy phantom that only seems to die
 	monster_parts.note_hit(obj, amount, who) -- [HE-PORT] above the 0.015 gate, so pellets count (docs/PART_LOOT_DESIGN.md)
 	if obj:clsid() == CLID_CHIMERA then
 		trigger_electro_chimera_discharge(obj)

@@ -1,0 +1,37 @@
+// NLC: the picture a phantom is in when it goes ( docs/ANOMALY_VISUALS_DESIGN.md 5.35 ); a: depth of the world. What the weapon covers is made up from the colours
+// the world had there before it was drawn and the light of the places above it that are free. Once per picture
+
+#include "common.h"
+#include "nlc_ghost_world.h"
+
+Texture2D s_albedo;
+
+float4 main(p_screen I) : SV_Target
+{
+    const float2 uv = I.tc0;
+    const float z = world_z(uv);
+    const float3 image = s_image.SampleLevel(smp_nofilter, uv, 0).rgb;
+    [branch] if (!hidden(uv, z))
+        return float4(image, z);
+    if (ghost_world.y < 0.5f || z > 900)
+        return float4(image, ghost_world.x > 0.5f && z > 900 ? 1000 : 0.5f); // not known: nlc_ghost.ps leaves it out
+    float3 lit = 0, own = 0;
+    float n = 0;
+    [loop] for (int i = 0; i < 90; ++i) // all it can find, the near ones count more: no blotches
+    {
+        const float up = floor(i / 3.f) + 1;
+        const float2 q = uv + float2((i - 3 * (up - 1) - 1) * 0.004f * up, -0.02f * up);
+        if (q.y < 0)
+            break;
+        const float z1 = world_z(q);
+        const float k = (saturate(1.5f - abs(z1 - z)) + (z1 < 900 ? 0.003f : 0)) / (up + 6); // nothing of the same body is free: what stands round it
+        [branch] if (k > 0 && !hidden(q, z1))
+        {
+            lit += s_image.SampleLevel(smp_nofilter, q, 0).rgb * k;
+            own += s_albedo.SampleLevel(smp_nofilter, q, 0).rgb * k;
+            n += k;
+        }
+    }
+    const float3 light = n > 0 ? clamp(lit / max(own, 0.02f * n), 0.03f, 3) : 0.6f;
+    return float4(s_albedo.SampleLevel(smp_nofilter, uv, 0).rgb * light, z);
+}

@@ -52,6 +52,47 @@ function age_hours(id, sect)
 	return m and math.max(0, now_minute() - m) / 60 or nil
 end
 
+-- Snezhnaya froze it to death ( docs/ANOMALY_VISUALS_DESIGN.md 5.12h E ): its parts are nearly perfect, and they age from the thaw.
+-- id -> "the same record as above|minute it was last seen frozen", so a reused id does not count
+local FROZEN = "nlc_corpse_frozen"
+local function note_frozen(victim)
+	if not (victim.nlc_frozen and victim:nlc_frozen()) then return end
+	local id = tostring(victim:id())
+	local t = get_value(FROZEN, {})
+	for key, rec in pairs(t) do
+		if load()[key] ~= string.match(rec, "^(.+)|") then t[key] = nil end -- that body is gone
+	end
+	t[id] = load()[id] .. "|" .. now_minute()
+	set_value(FROZEN, t)
+end
+
+-- a body that lies in the zone stays frozen as long as it lies there
+local function on_update_6sec()
+	local t = get_value(FROZEN, {})
+	local changed = false
+	for key, rec in pairs(t) do
+		local body = level.object_by_id(tonumber(key))
+		if body and body.nlc_frozen and body:nlc_frozen() then
+			local now = string.match(rec, "^(.+)|") .. "|" .. now_minute()
+			if now ~= rec then t[key], changed = now, true end
+		end
+	end
+	if changed then set_value(FROZEN, t) end
+end
+
+-- the minute a body that froze to death was last frozen; nil = it did not
+function froze_to_death(id)
+	local rec, m = string.match(get_value(FROZEN, {})[tostring(id)] or "", "^(.+)|(%d+)$")
+	return rec and rec == load()[tostring(id)] and tonumber(m) or nil
+end
+
+-- age of its parts
+function part_age_hours(id, sect)
+	local h = age_hours(id, sect)
+	local m = h and froze_to_death(id)
+	return m and math.max(0, now_minute() - m) / 60 or h
+end
+
 -- nlc_corpse_census: records in the ledger
 function size()
 	local n = 0
@@ -83,6 +124,7 @@ end
 local function on_monster_death(victim)
 	if victim then
 		note(victim:id(), victim:section())
+		note_frozen(victim)
 	end
 end
 
@@ -94,4 +136,5 @@ function attach(sm)
 	sm:subscribe({ signal = "on_npc_death", fun = on_npc_death })
 	sm:subscribe({ signal = "on_monster_death", fun = on_monster_death })
 	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_update_6sec", fun = on_update_6sec })
 end

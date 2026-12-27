@@ -997,9 +997,9 @@ static class ssfx_torch final : public R_constant_setup
 
 // NLC .52: particle lighting ( nlc_particle_ps.h, docs/PARTICLE_LIGHTING_DESIGN.md A2 - A5 ). Config from
 // particle_light.ltx ( nlc_ptcl_cfg ), session overrides from the ssfx_ptcl_* console variables ( < 0 = config ).
-// env: x ambient + hemi luminance / ref_ambient, y sun luminance / ref_sun ( 0 underground ), z floor, w strength
+// env: x ambient + hemi x sky cube luminance / ref_ambient, y sun luminance / ref_sun ( 0 underground ), z floor, w strength
 // ( 0 = off, also under ssfx_compare ); env2: x rain map valid, y camera sky openness, z fog fix, w debug view;
-// env3: x curve
+// env3: x curve, y share of the sky ( hemi ) in env.x; nlc_ptcl_class.y takes it away in rooms; z the sky cube factor ( ssfx_ptcl_info )
 void nlc_ptcl_env_values(Fvector4& env, Fvector4& env2, Fvector4& env3)
 {
     const SNlcPtclCfg& cfg = nlc_ptcl_cfg();
@@ -1012,7 +1012,10 @@ void nlc_ptcl_env_values(Fvector4& env, Fvector4& env2, Fvector4& env3)
         return;
     }
     const auto lum = [](const Fvector& c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; };
-    const Fvector amb{E->hemi_color.x + E->ambient.x, E->hemi_color.y + E->ambient.y, E->hemi_color.z + E->ambient.z};
+    // the ground gets hemi x sky picture ( ssfx_hmodel.h ): before dawn hemi is already up while the picture is still black
+    const float cube = cfg.ref_sky > 0.f && E->nlc_sky_ambient >= 0.f ? std::min(E->nlc_sky_ambient / cfg.ref_sky, 1.f) : 1.f; // < 0: not measured, see the [env] log
+    const Fvector sky{E->hemi_color.x * cube, E->hemi_color.y * cube, E->hemi_color.z * cube};
+    const Fvector amb{sky.x + E->ambient.x, sky.y + E->ambient.y, sky.z + E->ambient.z};
     const float floor_k = ps_ssfx_ptcl_floor >= 0.f ? ps_ssfx_ptcl_floor : cfg.floor;
     const float strength = ps_ssfx_compare ? 0.f : cfg.strength * ps_ssfx_ptcl_env;
     env.set(lum(amb) / cfg.ref_ambient, ps_ssfx_is_underground ? 0.f : lum(E->sun_color) / cfg.ref_sun, floor_k, strength);
@@ -1020,7 +1023,7 @@ void nlc_ptcl_env_values(Fvector4& env, Fvector4& env2, Fvector4& env3)
     const bool fog_fix = (ps_ssfx_ptcl_fog_fix >= 0 ? ps_ssfx_ptcl_fog_fix > 0 : cfg.fog_fix) && strength > 0.f;
     env2.set(ps_ssfx_fog_map_params.w > 0.5f ? 1.f : 0.f, ps_ssfx_is_underground ? 0.f : g_pGamePersistent->Environment().fog_sky_open, fog_fix ? 1.f : 0.f,
              float(ps_ssfx_ptcl_debug));
-    env3.set(ps_ssfx_ptcl_curve > 0.f ? ps_ssfx_ptcl_curve : cfg.curve, 0.f, 0.f, 0.f);
+    env3.set(ps_ssfx_ptcl_curve > 0.f ? ps_ssfx_ptcl_curve : cfg.curve, lum(amb) > 0.0001f ? lum(sky) / lum(amb) : 0.f, cube, 0.f);
 }
 
 // per-draw emissive class: CParticleEffect::Render overrides it after this binder ran; any other draw with a lit particle
@@ -1029,6 +1032,50 @@ static class nlc_ptcl_class_default final : public R_constant_setup
 {
     void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, 1.f, 0.f, 0.f, 0.f); }
 } nlc_ptcl_class_default;
+
+// NLC Snezhnaya: frost in the grass ( DetailManager_CACHE.cpp, deffer_grass.vs )
+extern void nlc_frost_values(Fvector4 (&at)[4], Fvector4 (&state)[4]);
+static class nlc_frost_at final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        Fvector4 at[4], state[4];
+        nlc_frost_values(at, state);
+        for (u32 i = 0; i < 4; ++i)
+            cmd_list.set_ca(C, i, at[i]);
+    }
+} nlc_frost_at;
+static class nlc_frost_state final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        Fvector4 at[4], state[4];
+        nlc_frost_values(at, state);
+        for (u32 i = 0; i < 4; ++i)
+            cmd_list.set_ca(C, i, state[i]);
+    }
+} nlc_frost_state;
+
+// per draw as well ( nlc_film.h, nlc_bubble.ps )
+static class nlc_ptcl_at_default final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, 0.f, -10000.f, 0.f, 1.f); }
+} nlc_ptcl_at_default;
+
+static class nlc_ptcl_up_default final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, 0.f, 1.f, 0.f, 0.f); }
+} nlc_ptcl_up_default;
+
+static class nlc_ptcl_touch_default final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, 0.f, 0.f, 100.f, 0.f); }
+} nlc_ptcl_touch_default;
+
+static class nlc_ptcl_out_default final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, 0.f, 0.f, 0.f, 0.f); }
+} nlc_ptcl_out_default;
 
 static class nlc_ptcl_env final : public R_constant_setup
 {
@@ -1492,8 +1539,15 @@ void CBlender_Compile::SetMapping() const
     r_Constant("ssfx_terrain_atlas", &ssfx_terrain_atlas);
     r_Constant("nlc_wind_int_old", &nlc_wind_int_old);
     r_Constant("ssfx_torch", &ssfx_torch); // NLC
+    r_Constant("nlc_frost_at", &nlc_frost_at);
+    r_Constant("nlc_frost_state", &nlc_frost_state);
     r_Constant("nlc_ptcl_env", &nlc_ptcl_env); // NLC .52: particle lighting
     r_Constant("nlc_ptcl_class", &nlc_ptcl_class_default);
+    r_Constant("nlc_ptcl_at", &nlc_ptcl_at_default);
+    r_Constant("nlc_ptcl_up", &nlc_ptcl_up_default);
+    r_Constant("nlc_ptcl_touch", &nlc_ptcl_touch_default);
+    r_Constant("nlc_ptcl_out", &nlc_ptcl_out_default);
+    r_Constant("nlc_ptcl_out2", &nlc_ptcl_out_default);
     r_Constant("nlc_ptcl_env2", &nlc_ptcl_env2);
     r_Constant("nlc_ptcl_env3", &nlc_ptcl_env3);
     r_Constant("nlc_ptcl_torch0", &nlc_ptcl_torch0);

@@ -71,6 +71,8 @@ void CBaseMonster::nlc_blend_fix_load(LPCSTR section)
 
 float CBaseMonster::nlc_blend_fix_rate(MotionID motion)
 {
+    if (m_nlc_fly.at && m_nlc_fly.blend > 0.f && motion.valid()) // thrown by the Springboard
+        return m_nlc_fly.blend;
     if (m_nlc_blend_fix_names.empty() || !motion.valid())
         return 0.f;
     if (!m_nlc_blend_fix_resolved)

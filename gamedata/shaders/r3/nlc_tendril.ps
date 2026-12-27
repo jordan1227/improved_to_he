@@ -1,0 +1,88 @@
+#include "common.h"
+#include "nlc_tendril.h"
+
+// NLC: a tendril of the Greedy. The root is solid, the rest passes into something like hot air: it bends the scene behind it, and slow uneven waves
+// run along it. How much light falls here is read off the ground beside it: lit scene / its colour, so it can never shine in the dark. Only the cracks of a strand that holds something glow ( I.hot )
+
+Texture2D s_scene; // the scene before the forward pass
+uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio ( 0 underground )
+uniform float4 nlc_ptcl_torch0; // xyz: the torch, w: 1 / range^2 ( 0 = off )
+uniform float4 nlc_ptcl_torch1; // xyz: its direction, w: cos of the half cone
+
+float3 light_here(int2 at, float z, float rad)
+{
+    static const float2 K[8] = {float2(1, 0.2), float2(-1, -0.3), float2(0.3, 1), float2(-0.2, -1), float2(1.9, 1.6), float2(-1.8, 1.5), float2(1.6, -1.9), float2(-1.5, -1.8)};
+    float3 lit = 0.0f, col = 0.0f;
+    [unroll] for (int i = 0; i < 8; ++i)
+    {
+        int3 p = int3(at + int2(K[i] * rad), 0);
+        float g = s_position.Load(p).z;
+        float w = g > 0.05f && s_ssfx_zbuffer.Load(p).x > 0.0199f ? saturate(1.5f - abs(g - z)) : 0.0f; // not the sky, the hands or what is far behind
+        float3 c = SRGBToLinear(s_diffuse.Load(p).rgb);
+        w *= saturate(dot(c, 0.333f) * 40.0f); // the hole tells nothing
+        lit += w * SRGBToLinear(max(s_scene.Load(p).rgb, 0.0f));
+        col += w * c;
+    }
+    float all = dot(col, 0.333f);
+    float3 guess = saturate(nlc_ptcl_env.x) * 0.35f;
+    return lerp(guess, min(lit / max(col, 0.004f), 4.0f), saturate(all * 60.0f));
+}
+
+float4 main(v2p_nlc_tendril I) : SV_Target
+{
+    const float u = I.a.x, seed = I.a.y, t = nlc_tnd_t.x, r = I.b.w;
+
+    // is it there at all ( distance ), and how solid
+    float n = tnd_n(float2(u * 9.0f, seed * 7.3f + 2.0f));
+    float g = tnd_ss(n - 0.2f, n + 0.2f, nlc_tnd_k.z * 1.4f - 0.2f) * I.a.w;
+    clip(g - 0.02f);
+    float w = tnd_n(float2(u * 4.5f - t * 0.34f, seed * 13.7f));
+    float s = saturate(1.12f - 1.22f * tnd_ss(0.08f, 0.78f, u) + (w - 0.5f) * 1.5f);
+    float op = lerp(0.07f, 1.0f, tnd_ss(0.18f, 0.80f, lerp(s, 1.0f, I.a.z)));
+
+    float3 V = normalize(eye_position - I.Pw.xyz), N = normalize(I.N);
+    N *= dot(N, V) < 0.0f ? -1.0f : 1.0f;
+
+    // drawn out in fibres
+    float3 q = float3(I.b.x * 16.8f, normalize(I.b.yz) * r * 120.0f) + seed * 31.0f;
+    float f = tnd_n3(q), f2 = tnd_n3(q * 0.38f + 5.0f), kn = tnd_n3(float3(I.b.x * 21.0f, I.b.yz * r * 21.0f) + seed * 7.0f);
+    float close = saturate(nlc_tnd_k.w * r / max(I.Pw.w, 0.1f) / 5.0f); // far away the grain would only flicker
+    float3 Nf = normalize(N + ((float3(f, f2, tnd_n3(q + 40.0f)) - 0.5f) * lerp(1.1f, 0.6f, nlc_tnd_t.y) + (kn - 0.5f) * N * lerp(0.9f, 0.5f, nlc_tnd_t.y)) * close);
+
+    int2 at = int2(I.hpos.xy);
+    float3 E = light_here(at, I.Pw.w, clamp(nlc_tnd_k.w * 0.05f / max(I.Pw.w, 0.1f), 3.0f, 40.0f));
+
+    // where it comes from: the torch when it shines here, else the sun
+    float3 T = nlc_ptcl_torch0.xyz - I.Pw.xyz;
+    float Td = max(length(T), 0.01f);
+    T /= Td;
+    float torch = nlc_ptcl_torch0.w > 0.0f ? saturate(1.0f - Td * Td * nlc_ptcl_torch0.w) * tnd_ss(nlc_ptcl_torch1.w, lerp(nlc_ptcl_torch1.w, 1.0f, 0.3f), dot(-T, nlc_ptcl_torch1.xyz)) : 0.0f;
+    float sun = saturate(nlc_ptcl_env.y);
+    float3 L = normalize(T * torch * 2.0f - normalize(L_sun_dir_w) * sun + float3(0.0f, 0.02f, 0.0f));
+    float key = saturate(torch * 2.0f + sun);
+    float nl = saturate(dot(Nf, L));
+
+    float3 alb = lerp(nlc_tnd_dark.xyz, nlc_tnd_light.xyz, saturate(f2 * 0.6f + 0.55f * f - 0.15f));
+    float3 c = E * alb * lerp(0.8f, 0.45f + 0.9f * nl, key);
+    c += E * (0.37f * nlc_tnd_t.y * key * nl * pow(saturate(dot(Nf, normalize(L + V))), 22.0f)); // wet
+    c += E * (lerp(0.018f, 0.17f, nlc_tnd_t.y) * (0.12f + 0.88f * pow(1.0f - saturate(dot(Nf, V)), 4.0f)) * (0.35f + 0.35f * saturate(Nf.y)));
+
+    // dark where it comes out of the hole
+    float3 d = I.Pw.xyz - nlc_tnd_at.xyz;
+    float out_ = length(tnd_plane(d)) / max(max(nlc_tnd_k.x, nlc_tnd_k.y), 0.01f);
+    c *= lerp(0.1f, 1.0f, tnd_ss(0.85f, 1.35f, out_ + saturate(dot(d, nlc_tnd_up.xyz)) * 4.0f));
+
+    c += nlc_tnd_glow.xyz * (I.hot * (1.0f - tnd_ss(0.0f, 0.075f, abs(f2 - 0.5f))) * (0.3f + 0.7f * saturate(dot(N, V))));
+
+    // the scene behind, bent; never a pixel of something nearer
+    float3 Nv = mul((float3x3)m_V, N);
+    float bend = (0.6f * r + 0.004f) * nlc_tnd_k.w / max(I.Pw.w, 0.1f) * g * (1.0f - op);
+    int2 to = at + int2(round(float2(-Nv.x, Nv.y) * min(bend, 24.0f)));
+    if (s_position.Load(int3(to, 0)).z < I.Pw.w - 0.05f)
+        to = at;
+    float3 behind = SRGBToLinear(max(s_scene.Load(int3(to, 0)).rgb, 0.0f));
+    float edge = 1.0f - saturate(abs(dot(N, V)));
+    behind *= 1.0f - 0.22f * g * (0.35f + edge * edge);
+
+    return float4(LinearTosRGB(lerp(behind, c, op * g)), 1.0f);
+}

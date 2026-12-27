@@ -79,9 +79,11 @@ public:
     u32 m_nlc_last_strike_kind{}; // 1 slash, 2 stab
     float m_nlc_last_strike_k{1.f};
     u32 m_nlc_last_strike_time{};
+    u32 m_nlc_strand_cut{}; // a strand of a Greedy
 
 protected:
     bool NlcStrikeProfileFor(u32 state, NlcStrikeProfile& p) const;
+    void NlcStrikeWay(u32 state, const Fvector& dir, xr_vector<Fvector>& way) const; // directions the blade goes through
     void NlcResolveStrike(u32 state, const Fvector& pos, const Fvector& dir, NlcStrikeResult& res);
     bool NlcBufferPress(u32 state);
     bool NlcConsumeBuffer();

@@ -75,8 +75,11 @@ void CLevel::IR_OnMouseWheel(int direction)
     if (game && Game().IR_OnMouseWheel(direction))
         return;
 
+    m_nlc_consume_wheel = false; // NLC
     if (Actor())
         Actor()->callback(GameObject::eOnMouseWheel)(direction);
+    if (std::exchange(m_nlc_consume_wheel, false)) // NLC
+        return;
 
     if (HUD().GetUI()->MainInputReceiver())
         return;

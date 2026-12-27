@@ -501,6 +501,9 @@ float CRender::GetParticlesTimeLimit(LPCSTR name)
     return group->m_fTimeLimit;
 }
 
+// NLC: is there such an effect or group? CModelPool stops the game on a name that does not exist
+bool nlc_particles_exist(LPCSTR name) { return RImplementation.PSLibrary.FindPED(name) || RImplementation.PSLibrary.FindPGD(name); }
+
 
 u32 CRender::GetCacheStatPolys()
 {

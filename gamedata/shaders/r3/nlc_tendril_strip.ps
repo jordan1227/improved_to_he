@@ -1,0 +1,25 @@
+#include "common.h"
+#include "nlc_tendril.h"
+
+// NLC: the dark under a tendril and the fine veins beside it, on the ground or the wall it creeps over. Output as nlc_tendril_hole.ps
+
+float4 main(v2p_nlc_tendril I) : SV_Target
+{
+    float3 N;
+    float4 d = tnd_scene(I, N);
+    float3 up = normalize(I.b.xyz), side = normalize(I.N);
+    float3 off = d.xyz + nlc_tnd_at.xyz - I.Pw.xyz; // from the strip to what is really there
+    float s = I.a.x + dot(off, side), h = dot(off, up);
+    float keep = d.w * nlc_tnd_k.z * tnd_ss(0.0f, 1.0f, I.a.w) * tnd_ss(0.16f, 0.08f, abs(h)) * tnd_ss(0.25f, 0.6f, dot(N, up)) * tnd_ss(I.a.y + 0.07f, I.a.y + 0.045f, abs(s));
+    clip(keep - 0.01f);
+
+    float air = max(I.b.w - I.a.y, 0.0f) * 1.5f, m = max(length(float2(s, air)) - I.a.y, 0.0f);
+    float body = tnd_ss(0.0f, 0.004f, I.a.y); // a hair casts next to nothing
+    float dark = 1.0f - (1.0f - 0.34f * exp(-m / 0.016f)) * (1.0f - 0.45f * exp(-m / 0.018f));
+    float3 p = d.xyz;
+    float2 x = abs(up.y) > 0.5f ? p.xz : abs(up.x) > abs(up.z) ? p.zy : p.xy;
+    float v = tnd_vein(x) * exp(-m / 0.016f) * 0.9f * (1.0f - I.a.z);
+    dark = 1.0f - (1.0f - dark * lerp(0.35f, 1.0f, body)) * (1.0f - v);
+    dark *= 1.0f - 0.45f * I.a.z; // the tips are half glass
+    return float4(0.0f, 0.0f, 0.0f, dark * keep);
+}

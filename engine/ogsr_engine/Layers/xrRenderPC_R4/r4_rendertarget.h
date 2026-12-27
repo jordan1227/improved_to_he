@@ -260,6 +260,7 @@ private:
 
     ref_shader s_rain_drops;
     ref_shader s_gasmask_dudv;
+    ref_shader s_nlc_frost;
     ref_shader s_fakescope; //crookr
     ref_shader s_nightvision;
     ref_shader s_heatvision;
@@ -342,6 +343,9 @@ public:
     void phase_dof(CBackend& cmd_list);
     void phase_lut(CBackend& cmd_list);
     void phase_gasmask_dudv(CBackend& cmd_list);
+    void phase_nlc_frost(CBackend& cmd_list); // NLC: Snezhnaya
+    void nlc_find_lens(R_dsgraph_structure& dsgraph);
+    Fvector4 m_nlc_lens{}; // the 3D lens on the screen of this frame
     void phase_nightvision(CBackend& cmd_list);
     void phase_heatvision(CBackend& cmd_list); //--DSR-- HeatVision
     void phase_heatvision_overlay(CBackend& cmd_list);
@@ -386,6 +390,31 @@ public:
     void phase_ssfx_fog_scattering(CBackend& cmd_list); // HDR, after volumetrics, before bloom
     ref_shader s_ssfx_haze; // NLC anomaly haze ( docs/ANOMALY_HAZE_DESIGN.md )
     bool phase_ssfx_haze(CBackend& cmd_list); // into rt_Generic_0; true when something was drawn ( render targets changed )
+    ref_shader s_nlc_tendril, s_nlc_tendril_ground; // NLC: the Greedy ( r4_rendertarget_phase_nlc_tendrils.cpp )
+    ref_geom g_nlc_tendril;
+    void nlc_tendrils_create();
+    void phase_nlc_tendrils_ground(CBackend& cmd_list);
+    bool phase_nlc_tendrils(CBackend& cmd_list); // true = drawn, targets have to be set again
+    ref_shader s_nlc_lens; // NLC: Flytrap and Matrix ( r4_rendertarget_phase_nlc_lens.cpp )
+    ref_rt rt_nlc_lens[3]; // older pictures of half the size, depth in alpha
+    Fmatrix nlc_lens_vp[3]{}; // the camera then
+    float nlc_lens_kept[3]{}; // Device.fTimeGlobal then
+    u32 nlc_lens_last{}; // the newest of them
+    static constexpr u32 NLC_GHOSTS = 4; // pictures of the whole size for afterimages
+    ref_rt rt_nlc_ghost[NLC_GHOSTS];
+    ref_rt rt_nlc_ghost_albedo; // the colours of the world before the weapon was drawn over them, for the frame a picture is kept
+    u32 nlc_ghost_albedo_frame{};
+    ref_shader s_nlc_ghost;
+    void nlc_ghost_world(CBackend& cmd_list); // before the HUD
+    void nlc_tells_draw(CBackend& cmd_list, float W, float H, float now);
+    struct
+    {
+        Fvector eye, right, top, fwd; // right and top reach the edges
+        float at{-1000.f};
+    } nlc_ghost_cam[NLC_GHOSTS];
+    void nlc_ghosts_draw(CBackend& cmd_list, float W, float H, float now);
+    void nlc_lens_create(u32 w, u32 h);
+    void phase_nlc_lens(CBackend& cmd_list); // rt_Postprocess_0, after the anti-aliasing
     ref_shader s_nlc_rain_far; // NLC: distant rain ( docs/RAIN_CLOUDS_DESIGN.md D1 / D2 / G3 )
     bool phase_nlc_rain_far(CBackend& cmd_list); // into rt_Generic_0 after the forward pass; true when drawn
     ref_shader s_nlc_sky_bg; // NLC .237: fog colour from the sky behind the scene ( docs/RAIN_CLOUDS_DESIGN.md 4.5 )

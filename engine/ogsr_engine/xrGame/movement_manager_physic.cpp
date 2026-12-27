@@ -253,11 +253,19 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
         velocity.y = -0.8f;
     velocity.normalize_safe(); //как не странно, mdir - не нормирован
     velocity.mul(desirable_speed); //*1.25f
+    const bool pulled = movement_control->nlc_pulled(); // NLC: a Whirligig draws it in, the physics have to move it then
+    if (pulled)
+    {
+        Fvector now;
+        movement_control->GetCharacterVelocity(now);
+        velocity.add(movement_control->m_nlc_pull);
+        velocity.y = now.y; // it goes another way than its path: the ground decides, not the slope of the path
+    }
 
     if (!movement_control->PhysicsOnlyMode())
         movement_control->SetCharacterVelocity(velocity);
 
-    if (DBG_PH_MOVE_CONDITIONS(ph_dbg_draw_mask.test(phDbgNeverUseAiPhMove) || !ph_dbg_draw_mask.test(phDbgAlwaysUseAiPhMove) &&) !(m_nearest_objects.empty()))
+    if (DBG_PH_MOVE_CONDITIONS(ph_dbg_draw_mask.test(phDbgNeverUseAiPhMove) || !ph_dbg_draw_mask.test(phDbgAlwaysUseAiPhMove) &&) (pulled || !m_nearest_objects.empty()))
     { //  физ. объект
 
         if (DBG_PH_MOVE_CONDITIONS(!ph_dbg_draw_mask.test(phDbgNeverUseAiPhMove) &&) !movement_control->TryPosition(dest_position))

@@ -50,12 +50,7 @@ void CCameraFirstEye::Update(Fvector& point, Fvector& noise_dangle)
 void CCameraFirstEye::Move(int cmd, float val, float factor)
 {
     if (bClampPitch)
-    {
-        while (pitch < lim_pitch[0])
-            pitch += PI_MUL_2;
-        while (pitch > lim_pitch[1])
-            pitch -= PI_MUL_2;
-    };
+        nlc_unwind_pitch();
     switch (cmd)
     {
     case kDOWN: pitch -= val ? val : (rot_speed.y * Device.fTimeDelta / factor); break;

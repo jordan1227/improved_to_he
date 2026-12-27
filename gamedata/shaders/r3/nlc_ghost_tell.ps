@@ -1,0 +1,57 @@
+// NLC: a phantom slips out of its own shape for a moment: two pale copies part from it and come back ( docs/ANOMALY_VISUALS_DESIGN.md 5.35 ),
+// CRenderTarget::nlc_tells_draw. Seen through a good psy mask only
+
+#include "common.h"
+#include "nlc_ghost_world.h"
+
+uniform float4 lens_res;   // xy: size of the picture, z: focal length in half heights, w: its own number
+uniform float4 lens_right; // right and top reach the edges of the picture
+uniform float4 lens_top;
+uniform float4 lens_fwd;
+uniform float4 ghost_zone; // xyz: its middle, from the eye; w: radius, m
+uniform float4 ghost_tell; // x: 0 .. 1 how old, y: how clearly, z: its feet, w: its top, m above the eye
+uniform float4 ghost_side; // its box: xyz to its right, w: half of its width
+uniform float4 ghost_ahead; // ... and ahead, half of its length
+uniform float4 ghost_mid; // the middle of the box, from the eye
+
+float ss(float a, float b, float x) { const float t = saturate((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+
+// what stands in this pixel is it: 0 .. 1
+float body(float2 px, float z)
+{
+    const float2 q = px / lens_res.xy * 2 - 1;
+    const float3 p = (lens_right.xyz * q.x - lens_top.xyz * q.y + lens_fwd.xyz) * z;
+    const float3 d = p - ghost_mid.xyz;
+    return ss(0.06f, 0.16f, p.y - ghost_tell.z) * ss(0.15f, 0.05f, p.y - ghost_tell.w) * ss(0.08f, 0, abs(dot(d, ghost_side.xyz)) - ghost_side.w) *
+        ss(0.08f, 0, abs(dot(d, ghost_ahead.xyz)) - ghost_ahead.w);
+}
+
+float4 main(p_screen I) : SV_Target
+{
+    const float2 px = I.hpos.xy;
+    const float3 now = s_image.Load(int3(px, 0)).rgb;
+    const float z = world_z(px / lens_res.xy);
+    [branch] if (hidden(px / lens_res.xy, z))
+        return float4(now, 1);
+    const float mid = max(dot(ghost_zone.xyz, lens_fwd.xyz), 0.5f), size = ghost_zone.w * lens_res.z / mid * lens_res.y * 0.5f; // its radius, pixels
+    const float a = ghost_tell.x, e = ss(0, 0.3f, a) * ss(1, 0.5f, a);
+    // it is drained of its colour
+    float3 c = lerp(now, dot(now, 0.333f) * 0.85f, body(px, z) * saturate(e * ghost_tell.y * 0.8f));
+    [unroll] for (int i = 0; i < 2; ++i)
+    {
+        const float way = i ? 1 : -1;
+        const float2 off = float2(way * (0.20f + 0.03f * sin(px.y / size * 5 + a * 7 + lens_res.w)), -0.05f - 0.03f * i) * size * e;
+        float4 sum = 0;
+        [unroll] for (int k = 0; k < 5; ++k)
+        {
+            const float2 q = px - off + (k == 0 ? float2(0, 0) : float2(k < 3 ? (k - 1.5f) * 2 : 0, k < 3 ? 0 : (k - 3.5f) * 2)) * size * 0.025f;
+            const float2 uv = q / lens_res.xy;
+            const float z1 = world_z(uv);
+            const float m = all(uv > 0) && all(uv < 1) && z1 < z + 0.35f && !hidden(uv, z1) ? body(q, z1) : 0; // not over what is nearer
+            sum += float4(s_image.SampleLevel(smp_rtlinear, uv, 0).rgb * m, m);
+        }
+        const float3 pale = sum.rgb / max(sum.a, 0.001f);
+        c = lerp(c, lerp(pale, dot(pale, 0.333f) * 1.05f + 0.03f, 0.85f), sum.a / 5 * saturate(e * ghost_tell.y * (i ? 0.38f : 0.52f)));
+    }
+    return float4(c, 1);
+}

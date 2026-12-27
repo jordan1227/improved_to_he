@@ -44,12 +44,7 @@ void CCameraShotEffectorX::UpdateActorCamera(float dPitch, float dYaw)
         return;
 
     if (pACam->bClampPitch)
-    {
-        while (pACam->pitch < pACam->lim_pitch[0])
-            pACam->pitch += PI_MUL_2;
-        while (pACam->pitch > pACam->lim_pitch[1])
-            pACam->pitch -= PI_MUL_2;
-    };
+        pACam->nlc_unwind_pitch();
 
     pACam->pitch += dPitch;
     pACam->yaw += dYaw;

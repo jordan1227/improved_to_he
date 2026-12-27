@@ -2,6 +2,7 @@
 #include "base_monster.h"
 #include "../../../PhysicsShell.h"
 #include "../../../hit.h"
+#include "../../../CustomZone.h" // NLC
 #include "../../../PHDestroyable.h"
 #include "../../../CharacterPhysicsSupport.h"
 #include "../../stalker/ai_stalker.h" // NLC mutant aim hit counter
@@ -347,6 +348,8 @@ void CBaseMonster::UpdateCL()
     m_pPhysics_support->in_UpdateCL();
 
     nlc_anim_test_update(); // NLC clip debug view (E8): idle unless nlc_anim_test was called
+    nlc_fly_update(); // NLC: thrown by the Springboard
+    nlc_grip_update(); // NLC: held by a Greedy
     nlc_pos_update(); // NLC positioning jumps, jump logs, sniff (docs/CHIMERA_SNORK_HOP_DESIGN.md)
 }
 
@@ -405,13 +408,15 @@ void CBaseMonster::Die(CObject* who)
     inherited::Die(who);
     sound().clear_playing_sounds();
 
-    if (is_special_killer(who))
+    if (m_pPhysics_support && (m_pPhysics_support->nlc_statue_wanted() || m_pPhysics_support->nlc_statue()))
+        ; // NLC: frozen through in one moment, not a sound
+    else if (is_special_killer(who))
         sound().play(MonsterSound::eMonsterSoundDieInAnomaly);
     else
         sound().play(MonsterSound::eMonsterSoundDie);
 
     // NLC: squad mates under fire feel the loss (suppression); NLC pass 3: the siege loss count is in nlc_pack_loss_notify
-    if (CMonsterSquad* squad = monster_squad().get_squad(this))
+    if (CMonsterSquad* squad = nlc_phantom() ? nullptr : monster_squad().get_squad(this))
     {
         xr_vector<CEntity*> mates;
         squad->nlc_members(mates);
@@ -425,7 +430,8 @@ void CBaseMonster::Die(CObject* who)
 
     monster_squad().remove_member((u8)g_Team(), (u8)g_Squad(), (u8)g_Group(), this);
 
-    nlc_stealth::on_monster_death(this); // NLC M3: pack mates check the corpse (nlc_stealth corpse_check)
+    if (!nlc_phantom())
+        nlc_stealth::on_monster_death(this); // NLC M3: pack mates check the corpse (nlc_stealth corpse_check)
 
     if (m_grouping_behaviour)
     {
@@ -449,6 +455,8 @@ void CBaseMonster::Hit(SHit* pHDS)
     callback(GameObject::entity_alive_before_hit)(&HDS);
     if (HDS.ignore_flag)
         return;
+
+    HDS.power *= nlc_cold_brittle(HDS); // NLC
 
     if (g_Alive())
         if (!critically_wounded())
@@ -885,6 +893,9 @@ void CBaseMonster::load_effector(LPCSTR section, LPCSTR line, SAttackEffector& e
 
 bool CBaseMonster::check_start_conditions(ControlCom::EControlType type)
 {
+    if ((type == ControlCom::eControlJump || type == ControlCom::eControlMeleeJump || type == ControlCom::eControlRotationJump) && nlc_cold_time_k() < 0.7f)
+        return false; // NLC: the ice has it, only the gravity of the Flytrap is slowed with a leap
+
     if (!StateMan->check_control_start_conditions(type))
     {
         return false;

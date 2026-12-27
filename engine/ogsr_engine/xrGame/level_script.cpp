@@ -764,6 +764,9 @@ void iterate_sounds2(LPCSTR prefix, u32 max_count, const luabind::object& object
 }
 
 #include "actoreffector.h"
+#include "customzone.h" // NLC
+#include "ai/monsters/basemonster/base_monster.h" // NLC
+#include "ai/monsters/anomaly_detector.h" // NLC
 float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func)
 {
     CAnimatorCamEffectorScriptCB* e = xr_new<CAnimatorCamEffectorScriptCB>(cb_func);
@@ -783,6 +786,96 @@ float add_cam_effector2(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func)
     e->Start(fn);
     Actor()->Cameras().AddCamEffector(e);
     return e->GetAnimatorLength();
+}
+
+// NLC: a camera animation played once at a share of its strength ( 0 .. 1 )
+static float nlc_add_cam_effector(LPCSTR fn, int id, float power)
+{
+    CAnimatorCamLerpEffectorConst* e = xr_new<CAnimatorCamLerpEffectorConst>();
+    e->SetFactor(power);
+    e->SetType((ECamEffectorType)id);
+    e->SetCyclic(false);
+    e->Start(fn);
+    Actor()->Cameras().AddCamEffector(e);
+    return e->GetAnimatorLength();
+}
+
+// NLC: CCustomZone::nlc_tug_state of the zone with this id, -1 = none
+static float nlc_zone_tug(u16 id)
+{
+    const CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(id));
+    return zone ? zone->nlc_tug_state() : -1.f;
+}
+
+// NLC: CCustomZone::nlc_fire_state of the zone with this id, -1 = none
+static float nlc_zone_fire(u16 id)
+{
+    const CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(id));
+    return zone ? zone->nlc_fire_state() : -1.f;
+}
+
+// NLC: CCustomZone::nlc_quiet of the zone with this id: it eats a body or is sated, and harms nobody
+static bool nlc_zone_quiet(u16 id)
+{
+    const CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(id));
+    return zone && zone->nlc_quiet();
+}
+
+// NLC: a Greedy of the waiting set shows neither tendrils nor dead ground
+static void nlc_tendrils_hide(u16 id, bool hide)
+{
+    if (CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(id)))
+        zone->nlc_tendrils_hide(hide);
+}
+
+#include "NlcGreedy.h"
+// NLC: the grab of a Greedy, see NlcGreedy.h. Without tendrils ( nlc_tendrils 0 ) it grabs nobody
+static CNlcGreedy* nlc_greedy_of(u16 id)
+{
+    CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(id));
+    return zone ? zone->nlc_greedy() : nullptr;
+}
+static int nlc_greedy_grip(u16 id)
+{
+    const CNlcGreedy* G = nlc_greedy_of(id);
+    return G ? G->grip() : 0;
+}
+static float nlc_greedy_middle(u16 id)
+{
+    const CNlcGreedy* G = nlc_greedy_of(id);
+    return G ? G->middle() : 0.f;
+}
+static bool nlc_greedy_offer(u16 id, u16 thing, bool whole, bool keep)
+{
+    CNlcGreedy* G = nlc_greedy_of(id);
+    return G && G->offer(thing, whole, keep);
+}
+static u16 nlc_greedy_eaten(u16 id)
+{
+    CNlcGreedy* G = nlc_greedy_of(id);
+    return G ? G->eaten() : u16(-1);
+}
+// what the last body was worth, share of a full meal; 0 = none was eaten since
+static float nlc_greedy_meal(u16 id)
+{
+    CNlcGreedy* G = nlc_greedy_of(id);
+    return G ? G->meal() : 0.f;
+}
+static bool nlc_greedy_sound(u16 id, LPCSTR what)
+{
+    CNlcGreedy* G = nlc_greedy_of(id);
+    return G && G->say(what);
+}
+static void nlc_greedy_calm(bool calm) { g_nlc_greedy_calm = calm; }
+
+// NLC: every mutant around forgets the Springboards ( and only them ); returns how many knew one
+static int nlc_forget_springs()
+{
+    int mutants = 0;
+    for (u32 i = 0; i < Level().Objects.o_count(); ++i)
+        if (CBaseMonster* M = smart_cast<CBaseMonster*>(Level().Objects.o_get_by_iterator(i)); M && M->g_Alive() && M->anomaly_detector().nlc_forget_springs())
+            ++mutants;
+    return mutants;
 }
 
 void remove_cam_effector(int id) { Actor()->Cameras().RemoveCamEffector((ECamEffectorType)id); }
@@ -851,7 +944,35 @@ void set_pp_effector_factor2(int id, float f)
 #include "relation_registry.h"
 #include "nlc_mutant_aim.h" // NLC
 #include "nlc_view_lock.h" // NLC
+#include "nlc_acid.h" // NLC
+#include "nlc_whirl.h" // NLC
 #include "nlc_locomotion.h" // NLC: locomotion setters
+#include "NlcTendrils.h" // NLC
+bool nlc_lens_reload(); // NLC: CustomZone.cpp
+void nlc_lens_start(); // NLC: the same
+#include "../xr_3da/nlc_lens.h" // NLC
+
+// NLC: the renderer keeps the picture this one is in now; when it is gone, its shape stays there and fades ( docs/ANOMALY_VISUALS_DESIGN.md 5.35 )
+static void nlc_afterimage(CScriptGameObject* O)
+{
+    if (!O)
+        return;
+    const CGameObject& G = O->object();
+    if (!G.Visual())
+        return;
+    nlc_lens_start(); // the config, when no zone has read it yet
+    Fvector C;
+    G.Center(C);
+    nlc_ghost_ask(G.ID(), C, std::clamp(G.Radius() * 1.05f, 0.5f, 3.5f));
+}
+// the one with a good psy mask sees it slip out of its own shape. mask_k: sivol.get_mask_psy_k
+static void nlc_phantom_tell(CScriptGameObject* O, float k)
+{
+    nlc_lens_start();
+    if (O && O->object().Visual())
+        nlc_tell_ask(O->object().ID(), std::clamp(k, 0.f, 1.f) * nlc_lens_cfg().tell);
+}
+static bool nlc_afterimage_kept(u16 id) { return nlc_ghost_kept(id); } // or it is of no use to wait for it
 #include "ai/monsters/burer/burer_fx.h" // NLC: effect demo
 
 int g_community_goodwill(LPCSTR _community, int _entity_id)
@@ -1352,6 +1473,17 @@ void CLevel::script_register(lua_State* L)
             def("iterate_sounds", &iterate_sounds1), def("iterate_sounds", &iterate_sounds2), def("physics_world", &physics_world), def("get_snd_volume", &get_snd_volume),
             def("set_snd_volume", &set_snd_volume), def("set_music_volume", &set_music_volume), def("get_music_volume", &get_music_volume),
             def("add_cam_effector", &add_cam_effector), def("add_cam_effector2", &add_cam_effector2),
+            def("nlc_add_cam_effector", &nlc_add_cam_effector), def("nlc_zone_tug", &nlc_zone_tug), def("nlc_zone_fire", &nlc_zone_fire), // NLC
+            def("nlc_forget_springs", &nlc_forget_springs), def("nlc_zone_quiet", &nlc_zone_quiet), // NLC
+            def("nlc_lens_reload", &nlc_lens_reload), // NLC Flytrap and Matrix: misc\\nlc_lens.ltx again
+            def("nlc_phantom_tell", &nlc_phantom_tell), def("nlc_matrix_mask", [](float k) { if (CActor* A = Actor()) A->m_nlc_psy_mask = std::clamp(k, 0.f, 1.f); }), // NLC
+            def("nlc_afterimage", &nlc_afterimage), def("nlc_afterimage_kept", &nlc_afterimage_kept), // NLC: sivol_psy_phantoms.script
+            def("nlc_whirls_reload", &nlc_whirls_reload), // NLC Whirligig: misc\\nlc_whirl.ltx again
+            def("nlc_tendrils_reload", &nlc_tendrils_reload), def("nlc_tendrils_hide", &nlc_tendrils_hide), // NLC Greedy: misc\\nlc_greedy.ltx again
+            def("nlc_greedy_grip", &nlc_greedy_grip), def("nlc_greedy_middle", &nlc_greedy_middle), def("nlc_greedy_offer", &nlc_greedy_offer), // NLC Greedy: bind_greedy.script
+            def("nlc_greedy_eaten", &nlc_greedy_eaten), def("nlc_greedy_meal", &nlc_greedy_meal), def("nlc_greedy_calm", &nlc_greedy_calm), def("nlc_greedy_sound", &nlc_greedy_sound),
+            def("nlc_acids_reload", &nlc_acids_reload), def("nlc_acid_blast_test", &nlc_acid_blast_test), // NLC acids: misc\\nlc_acids.ltx again; as if a grenade went off in the nearest fruit punch
+            def("nlc_film", [] { return Actor() ? Actor()->nlc_film() : 0.f; }), def("nlc_film_clean", [](float share) { if (Actor()) Actor()->nlc_film_clean(share); }), // NLC Kisel's film on the player, 0 .. 1
             def("remove_cam_effector", &remove_cam_effector), def("add_pp_effector", &add_pp_effector), def("set_pp_effector_factor", &set_pp_effector_factor),
             def("set_pp_effector_factor", &set_pp_effector_factor2), def("remove_pp_effector", &remove_pp_effector),
 
@@ -1416,11 +1548,15 @@ void CLevel::script_register(lua_State* L)
             def("nlc_get_draw_speed_k", [] { return nlc_hud_speed_k(NLC_SPEED_DRAW); }),
             def("nlc_set_field_speed_factor", [](LPCSTR name, float k) { nlc_set_hud_speed_factor(NLC_SPEED_FIELD, name, k); }), // every motion of the actor's item
             def("nlc_set_ads_speed_factor", [](LPCSTR name, float k) { nlc_set_hud_speed_factor(NLC_SPEED_ADS, name, k); }), // aim-in / aim-out speed
+            def("nlc_actor_rime", [](float share, bool melts) { if (Actor()) Actor()->nlc_rime(share, melts); }), // NLC Snezhnaya: rime on his hands and his visible body, 0 .. 1
+            def("nlc_acid_breath", [](float burn, float wear) { return Actor() ? Actor()->nlc_acid_hit(nullptr, burn, 0.f, wear) : 0.f; }), // NLC one dose of acid from the air, before the suit; no wound. Returns the health it cost
+            def("nlc_actor_chill", [](float k) { if (Actor()) Actor()->nlc_film_slow(k); }), // NLC Snezhnaya: share of his speed, renewed every update; the strongest counts
             def("nlc_set_actor_field_speed", [](float k) { g_nlc_actor_field_speed_k = std::clamp(k, 0.1f, 1.f); }), // NLC flytrap: actor movement factor
             // NLC locomotion (docs/LOCOMOTION_DESIGN.md): exo servo assist 0..1 and a drive multiplier 0.3..1.5
             def("nlc_set_actor_loco_assist", [](float k) { g_nlc_loco_assist = _valid(k) ? std::clamp(k, 0.f, 1.f) : 0.f; }),
             def("nlc_set_actor_loco_mod", [](float k) { g_nlc_loco_drive_k = _valid(k) ? std::clamp(k, 0.3f, 1.5f) : 1.f; }),
-            def("nlc_set_look_factor", [](float k) { g_nlc_actor_look_k = std::clamp(k, 0.1f, 1.f); }), // NLC flytrap: mouse look factor
+            def("nlc_set_look_factor", [](float k) { nlc_set_look_factor("field", k); }), // NLC flytrap: mouse look factor
+            def("nlc_set_look_factor_by", [](LPCSTR name, float k) { nlc_set_look_factor(name, k); }), // the lowest of all names counts
             // NLC animation view lock (nlc_view_lock.cpp, docs/ANIM_VIEW_LOCK_DESIGN.md)
             def("nlc_view_lock_begin", [](LPCSTR profile) { return nlc_view_lock::begin(profile); }),
             def("nlc_view_lock_look_at", [](const Fvector& point, u32 ms, float pitch_offset_deg) { nlc_view_lock::look_at(point, ms, pitch_offset_deg); }),
@@ -1460,6 +1596,7 @@ void CLevel::script_register(lua_State* L)
             def("block_action", [](EGameActions action) { Level().block_action(action); }),
             def("unblock_action", [](EGameActions action) { Level().unblock_action(action); }),
             def("consume_key_press", [] { Level().nlc_consume_key_press(); }), // NLC
+            def("consume_wheel", [] { Level().nlc_consume_wheel(); }), // NLC
             def("nlc_scramble_input", [](int group, u32 duration_ms) { Level().nlc_scramble_input(group, duration_ms); }), // NLC
             def("nlc_clear_input_scramble", [] { Level().nlc_clear_input_scramble(); }), // NLC
             def("nlc_mut_aim_param", [](LPCSTR name, float value) { return nlc_mutant_aim_param(name, value); }), // NLC: nlc_mutant_aim.h

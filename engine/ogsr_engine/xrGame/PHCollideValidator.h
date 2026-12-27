@@ -54,6 +54,7 @@ public:
 
     static void SetCharacterClass(CPHObject& obj);
     static void SetCharacterClassNotCollide(CPHObject& obj);
+    static bool nlc_pass_characters(CPHObject& obj, bool on); // NLC: returns what it was
 
     static void SetRagDollClass(CPHObject& obj);
     static void SetRagDollClassNotCollide(CPHObject& obj);

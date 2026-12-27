@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "entity_alive.h"
+#include "CustomMonster.h" // NLC
 #include "inventoryowner.h"
 #include "inventory.h"
 #include "physicsshell.h"
@@ -20,6 +21,7 @@
 #include "game_object_space.h"
 #include "material_manager.h"
 #include "game_base_space.h"
+#include "CustomZone.h"
 
 #define SMALL_ENTITY_RADIUS 0.6f
 #define BLOOD_MARKS_SECT "bloody_marks"
@@ -242,6 +244,13 @@ BOOL CEntityAlive::net_Spawn(CSE_Abstract* DC)
 
 void CEntityAlive::net_Destroy() { inherited::net_Destroy(); }
 
+// NLC: a phantom of sivol_psy_phantoms.script
+static bool nlc_is_phantom(CEntityAlive* E)
+{
+    const CCustomMonster* M = smart_cast<CCustomMonster*>(E);
+    return M && M->nlc_phantom();
+}
+
 void CEntityAlive::Hit(SHit* pHDS)
 {
     SHit HDS = *pHDS;
@@ -253,7 +262,17 @@ void CEntityAlive::Hit(SHit* pHDS)
     CDamageManager::HitScale(HDS.boneID, conditions().hit_bone_scale(), conditions().wound_bone_scale(), HDS.aim_bullet);
 
     //изменить состояние, перед тем как родительский класс обработает хит
+    // NLC Snezhnaya burns with cold: no wound, so nobody catches fire of it or bleeds
+    bool nlc_cold = false;
+    if (HDS.hit_type == ALife::eHitTypeBurn)
+        if (const CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(HDS.weaponID)); zone && zone->nlc_is_ice())
+        {
+            nlc_cold = true;
+            conditions().nlc_no_wound(true);
+        }
     CWound* pWound = conditions().ConditionHit(&HDS);
+    if (nlc_cold)
+        conditions().nlc_no_wound(false); // with god mode nobody took it
 
     if (pWound)
     {
@@ -263,7 +282,7 @@ void CEntityAlive::Hit(SHit* pHDS)
             StartBloodDrops(pWound);
     }
 
-    if (HDS.hit_type != ALife::eHitTypeTelepatic)
+    if (HDS.hit_type != ALife::eHitTypeTelepatic && !nlc_cold)
     {
         //добавить кровь на стены
         if (!use_simplified_visual())
@@ -278,7 +297,7 @@ void CEntityAlive::Hit(SHit* pHDS)
     if (g_Alive())
     {
         CEntityAlive* EA = smart_cast<CEntityAlive*>(HDS.who);
-        if (EA && EA->g_Alive() && EA->ID() != ID())
+        if (EA && EA->g_Alive() && EA->ID() != ID() && !nlc_is_phantom(this))
         {
             RELATION_REGISTRY().FightRegister(EA->ID(), ID(), this->tfGetRelationType(EA), HDS.damage());
             RELATION_REGISTRY().Action(EA, this, RELATION_REGISTRY::ATTACK);
@@ -288,7 +307,8 @@ void CEntityAlive::Hit(SHit* pHDS)
 
 void CEntityAlive::Die(CObject* who)
 {
-    RELATION_REGISTRY().Action(smart_cast<CEntityAlive*>(who), this, RELATION_REGISTRY::KILL);
+    if (!nlc_is_phantom(this)) // NLC: nobody died
+        RELATION_REGISTRY().Action(smart_cast<CEntityAlive*>(who), this, RELATION_REGISTRY::KILL);
     inherited::Die(who);
 
     const CGameObject* who_object = smart_cast<const CGameObject*>(who);

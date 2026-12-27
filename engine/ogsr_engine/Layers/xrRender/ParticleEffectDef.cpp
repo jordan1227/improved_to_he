@@ -135,6 +135,13 @@ void CPEDef::ExecuteCollision(PAPI::Particle* particles, u32 p_cnt, float dt, CP
     {
         Particle& m = particles[i];
 
+        if (m_nlc_collide_rest && m.flags.is(Particle::NLC_REST)) // NLC: gravity and the move action have shifted it: back to where it lies
+        {
+            m.pos = m.posB;
+            m.vel.set(0.f, 0.f, 0.f);
+            continue;
+        }
+
         bool pick_needed;
         int pick_cnt = 0;
         do
@@ -188,6 +195,13 @@ void CPEDef::ExecuteCollision(PAPI::Particle* particles, u32 p_cnt, float dt, CP
                         }
                         m.pos = m.posB + m.vel * dt;
                         pick_needed = true;
+                        if (m_nlc_collide_rest && n.y > 0.5f && m.vel.length2() < 0.0625f) // NLC: 0.25 m/s, a hop of 3 mm
+                        {
+                            m.flags.set(Particle::NLC_REST, TRUE);
+                            m.pos = m.posB;
+                            m.vel.set(0.f, 0.f, 0.f);
+                            pick_needed = false;
+                        }
                     }
                 }
             }
@@ -332,6 +346,83 @@ BOOL CPEDef::Load2(CInifile& ini)
         m_Frame.m_iFrameDimX = ini.r_s32("frame", "dim_x");
         m_Frame.m_iFrameCount = ini.r_s32("frame", "frame_count");
         m_Frame.m_fSpeed = ini.r_float("frame", "speed");
+        m_nlc_frame_block = ini.line_exist("frame", "nlc_block") ? std::clamp(int(ini.r_s32("frame", "nlc_block")), 1, std::max(m_Frame.m_iFrameCount, 1)) : 1;
+    }
+
+    if (ini.section_exist("nlc_litter")) // NLC
+    {
+        auto val = [&](LPCSTR key, float def) { return ini.line_exist("nlc_litter", key) ? ini.r_float("nlc_litter", key) : def; };
+        SNlcLitter& L = m_nlc_litter;
+        L.on = true;
+        L.gravity = std::max(val("gravity", L.gravity), 0.1f);
+        L.damping = std::clamp(val("damping", L.damping), 0.01f, 20.f);
+        L.height = val("height", L.height);
+        L.flutter = val("flutter", L.flutter);
+        L.bounce = std::clamp(val("bounce", L.bounce), 0.f, 0.9f);
+        L.rest = val("rest", L.rest);
+        L.rest_frame = int(val("rest_frame", float(L.rest_frame)));
+    }
+
+    if (ini.section_exist("nlc_bubbles")) // NLC
+    {
+        auto val = [&](LPCSTR key, float def) { return ini.line_exist("nlc_bubbles", key) ? ini.r_float("nlc_bubbles", key) : def; };
+        SNlcBubbles& B = m_nlc_bubbles;
+        B.on = true;
+        B.up = std::max(val("up", B.up), 0.05f);
+        B.hold = std::max(val("hold", B.hold), 0.f);
+        B.down = std::max(val("down", B.down), 0.05f);
+        B.burst = std::clamp(val("burst", B.burst), 0.f, 1.f);
+        B.heap = std::clamp(val("heap", B.heap), 0.f, 1.f);
+        B.snap = std::clamp(val("snap", B.snap), 0.f, 3.f);
+    }
+
+    if (ini.section_exist("nlc_needles")) // NLC
+    {
+        auto val = [&](LPCSTR key, float def) { return ini.line_exist("nlc_needles", key) ? ini.r_float("nlc_needles", key) : def; };
+        SNlcNeedles& N = m_nlc_needles;
+        N.on = true;
+        N.up = std::max(val("up", N.up), 0.02f);
+        N.hold = std::max(val("hold", N.hold), 0.f);
+        N.down = std::max(val("down", N.down), 0.02f);
+        N.snap = std::clamp(val("snap", N.snap), 0.f, 3.f);
+    }
+
+    if (ini.line_exist("nlc_fade_out", "time")) // NLC
+        m_nlc_fade_out = std::clamp(ini.r_float("nlc_fade_out", "time"), 0.f, 10.f);
+
+    if (ini.section_exist("nlc_fumes")) // NLC
+    {
+        auto val = [&](LPCSTR key, float def) { return ini.line_exist("nlc_fumes", key) ? ini.r_float("nlc_fumes", key) : def; };
+        m_nlc_wind_lean = std::clamp(val("lean", 0.f), 0.f, 3.f);
+        m_nlc_wind_carry = std::clamp(val("carry", 0.f), 0.f, 3.f);
+        m_nlc_pool = std::clamp(val("pool", 0.f), 0.f, 4.f);
+        m_nlc_pool_radius = std::max(val("pool_radius", m_nlc_pool_radius), 0.1f);
+    }
+
+    if (ini.section_exist("nlc_swarm")) // NLC
+    {
+        auto val = [&](LPCSTR key, float def) { return ini.line_exist("nlc_swarm", key) ? ini.r_float("nlc_swarm", key) : def; };
+        SNlcSwarm& W = m_nlc_swarm;
+        W.on = true;
+        W.count = std::clamp(int(val("count", float(W.count))), 0, m_MaxParticles);
+        W.radius = std::max(val("radius", W.radius), 0.05f);
+        W.force = std::max(val("force", W.force), 0.f);
+        W.noise = std::max(val("noise", W.noise), 0.f);
+        W.speed = std::max(val("speed", W.speed), 0.1f);
+        W.turn = val("turn", W.turn);
+        W.tear = val("tear", W.tear);
+        W.tear_radius = val("tear_radius", W.tear_radius);
+        W.fall = std::max(val("fall", W.fall), 0.f);
+        W.lie = std::max(int(val("lie", float(W.lie))), 0);
+        W.rise = std::max(val("rise", W.rise), 0.f);
+        W.rise_radius = std::max(val("rise_radius", W.rise_radius), 0.f);
+        W.burst_min = val("burst_min", W.burst_min);
+        W.burst_max = std::max(val("burst_max", W.burst_max), W.burst_min);
+        W.gravity = std::max(val("gravity", W.gravity), 0.1f);
+        W.damping = std::clamp(val("damping", W.damping), 0.f, 20.f);
+        W.flutter = val("flutter", W.flutter);
+        W.rest = val("rest", W.rest);
+        W.rest_frame = int(val("rest_frame", float(W.rest_frame)));
     }
 
     if (m_Flags.is(dfTimeLimit))
@@ -344,6 +435,7 @@ BOOL CPEDef::Load2(CInifile& ini)
         m_fCollideOneMinusFriction = ini.r_float("collision", "one_minus_friction");
         m_fCollideResilience = ini.r_float("collision", "collide_resilence");
         m_fCollideSqrCutoff = ini.r_float("collision", "collide_sqr_cutoff");
+        m_nlc_collide_rest = ini.line_exist("collision", "nlc_rest") && ini.r_bool("collision", "nlc_rest"); // NLC
     }
 
     if (m_Flags.is(dfVelocityScale))
@@ -392,6 +484,72 @@ void CPEDef::Save2(CInifile& ini)
         ini.w_s32("frame", "dim_x", m_Frame.m_iFrameDimX);
         ini.w_s32("frame", "frame_count", m_Frame.m_iFrameCount);
         ini.w_float("frame", "speed", m_Frame.m_fSpeed);
+        if (m_nlc_frame_block > 1)
+            ini.w_s32("frame", "nlc_block", m_nlc_frame_block);
+    }
+
+    if (m_nlc_litter.on) // NLC
+    {
+        ini.w_float("nlc_litter", "gravity", m_nlc_litter.gravity);
+        ini.w_float("nlc_litter", "damping", m_nlc_litter.damping);
+        ini.w_float("nlc_litter", "height", m_nlc_litter.height);
+        ini.w_float("nlc_litter", "flutter", m_nlc_litter.flutter);
+        ini.w_float("nlc_litter", "bounce", m_nlc_litter.bounce);
+        ini.w_float("nlc_litter", "rest", m_nlc_litter.rest);
+        ini.w_float("nlc_litter", "rest_frame", float(m_nlc_litter.rest_frame));
+    }
+
+    if (m_nlc_bubbles.on) // NLC
+    {
+        ini.w_float("nlc_bubbles", "up", m_nlc_bubbles.up);
+        ini.w_float("nlc_bubbles", "hold", m_nlc_bubbles.hold);
+        ini.w_float("nlc_bubbles", "down", m_nlc_bubbles.down);
+        ini.w_float("nlc_bubbles", "burst", m_nlc_bubbles.burst);
+        ini.w_float("nlc_bubbles", "heap", m_nlc_bubbles.heap);
+        ini.w_float("nlc_bubbles", "snap", m_nlc_bubbles.snap);
+    }
+
+    if (m_nlc_needles.on) // NLC
+    {
+        ini.w_float("nlc_needles", "up", m_nlc_needles.up);
+        ini.w_float("nlc_needles", "hold", m_nlc_needles.hold);
+        ini.w_float("nlc_needles", "down", m_nlc_needles.down);
+        ini.w_float("nlc_needles", "snap", m_nlc_needles.snap);
+    }
+
+    if (m_nlc_fade_out > 0.f) // NLC
+        ini.w_float("nlc_fade_out", "time", m_nlc_fade_out);
+
+    if (m_nlc_wind_lean > 0.f || m_nlc_wind_carry > 0.f || m_nlc_pool > 0.f) // NLC
+    {
+        ini.w_float("nlc_fumes", "lean", m_nlc_wind_lean);
+        ini.w_float("nlc_fumes", "carry", m_nlc_wind_carry);
+        ini.w_float("nlc_fumes", "pool", m_nlc_pool);
+        ini.w_float("nlc_fumes", "pool_radius", m_nlc_pool_radius);
+    }
+
+    if (m_nlc_swarm.on) // NLC
+    {
+        const SNlcSwarm& W = m_nlc_swarm;
+        ini.w_float("nlc_swarm", "count", float(W.count));
+        ini.w_float("nlc_swarm", "radius", W.radius);
+        ini.w_float("nlc_swarm", "force", W.force);
+        ini.w_float("nlc_swarm", "noise", W.noise);
+        ini.w_float("nlc_swarm", "speed", W.speed);
+        ini.w_float("nlc_swarm", "turn", W.turn);
+        ini.w_float("nlc_swarm", "tear", W.tear);
+        ini.w_float("nlc_swarm", "tear_radius", W.tear_radius);
+        ini.w_float("nlc_swarm", "fall", W.fall);
+        ini.w_float("nlc_swarm", "lie", float(W.lie));
+        ini.w_float("nlc_swarm", "rise", W.rise);
+        ini.w_float("nlc_swarm", "rise_radius", W.rise_radius);
+        ini.w_float("nlc_swarm", "burst_min", W.burst_min);
+        ini.w_float("nlc_swarm", "burst_max", W.burst_max);
+        ini.w_float("nlc_swarm", "gravity", W.gravity);
+        ini.w_float("nlc_swarm", "damping", W.damping);
+        ini.w_float("nlc_swarm", "flutter", W.flutter);
+        ini.w_float("nlc_swarm", "rest", W.rest);
+        ini.w_float("nlc_swarm", "rest_frame", float(W.rest_frame));
     }
 
     if (m_Flags.is(dfTimeLimit))
@@ -404,6 +562,8 @@ void CPEDef::Save2(CInifile& ini)
         ini.w_float("collision", "one_minus_friction", m_fCollideOneMinusFriction);
         ini.w_float("collision", "collide_resilence", m_fCollideResilience);
         ini.w_float("collision", "collide_sqr_cutoff", m_fCollideSqrCutoff);
+        if (m_nlc_collide_rest) // NLC
+            ini.w_bool("collision", "nlc_rest", true);
     }
 
     if (m_Flags.is(dfVelocityScale))

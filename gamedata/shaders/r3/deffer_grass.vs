@@ -19,9 +19,43 @@ cbuffer dynamic_inter_grass
 #include "ssfx_flora_variation.h" // NLC: grass colour variation
 #include "screenspace_benders.h"
 
+// NLC Snezhnaya ( docs/ANOMALY_VISUALS_DESIGN.md 5.12b ): v.tnorm.w below 0 = the blade stands in or near such a zone, -( 0.02 + how white it is at rest ).
+// The four nearest zones: x, z, radius, strength; the fuse, how much is gone after the burst, how far it has grown back, height
+uniform float4 nlc_frost_at[4];
+uniform float4 nlc_frost_state[4];
+
+float3 nlc_blade_frost(float rest, float3 at) // x: frost now, y: wet; as nlc_ice.h, only about half of the blades. z: how stiff the wind finds it, that goes for all of them
+{
+    const float q = frac(abs(sin(at.x * 12.9898f + at.z * 78.233f)) * 43758.547f);
+    float f = rest, wet = 0.0f, stiff = 0.0f;
+    const float some = 1.0f - smoothstep(0.40f, 0.62f, q);
+    [unroll] for (int i = 0; i < 4; ++i)
+    {
+        const float4 Z = nlc_frost_at[i], S = nlc_frost_state[i];
+        const float d0 = distance(at.xz, Z.xy);
+        if (Z.z <= 0.0f || d0 > Z.z * 1.4f || abs(at.y - S.w) > 2.5f)
+            continue;
+        const float d = d0 + (q - 0.5f) * 0.9f;
+        const float front = Z.z * 0.95f * pow(max(S.x, 0.0f), 1.9f);
+        const float k = saturate(Z.w), edge = 1.0f - smoothstep(Z.z * (k < 0.5f ? lerp(0.40f, 0.60f, k * 2.0f) : lerp(0.60f, 0.80f, k * 2.0f - 1.0f)), Z.z * 0.96f, d); // the outline at rest
+        f = max(f, S.x > 0.0f ? (1.0f - smoothstep(front - 0.45f, front + 0.05f, d + 0.75f * (1.0f - S.x))) * edge * some * (0.45f + 0.4f * q) : 0.0f);
+        // the crust is thrown off from the middle outwards and grows back the same way
+        const float e = (Z.z * (0.80f + 0.20f * k) + 1.6f) * S.y;
+        const float off = S.y >= 1.0f ? 1.0f : S.y > 0.0f ? 1.0f - smoothstep(e - 0.5f, e, d0 + (q - 0.5f) * 1.2f * min(1.0f, e)) : 0.0f;
+        const float b = (Z.z + 4.2f) * S.z - 1.2f;
+        const float grown = S.z >= 0.999f ? 1.0f : S.z > 0.0f ? 1.0f - smoothstep(b - 0.8f, b, d) : 0.0f;
+        f = lerp(f * (1.0f - 0.95f * off), rest, grown);
+        wet = max(wet, off * (1.0f - grown) * edge);
+        // 60 / 85 / 100 % in a weak / average / strong one, less towards its rim; the burst sets it free, the frost that grows back holds it again
+        const float hold = (k < 0.5f ? lerp(0.60f, 0.85f, k * 2.0f) : lerp(0.85f, 1.0f, k * 2.0f - 1.0f)) * (1.0f - smoothstep(Z.z * 0.70f, Z.z * 1.05f, d));
+        stiff = max(stiff, hold * lerp(1.0f - 0.95f * off, 1.0f, grown));
+    }
+    return float3(saturate(f), wet, saturate(max(f, stiff)));
+}
+
 struct v2p_grass
 {
-    float2 tcdh : TEXCOORD0; // Texture coordinates
+    float3 tcdh : TEXCOORD0; // Texture coordinates, NLC: z = eaten away by an anomaly ( docs/ANOMALY_VISUALS_DESIGN.md 5.15 )
     float4 position : TEXCOORD1; // position + hemi
     float4 N : TEXCOORD2; // Eye-space normal(for lighting)
 #ifdef G_FLORA_GRASS_VARIATION
@@ -49,6 +83,21 @@ v2p_grass main(v_detail v)
     // Force grass to go up
     P.xz = P.xz - 0.5f * data.xz * H * grass_align;
 
+    // NLC Snezhnaya: a frozen blade is stiff and a little shorter, a wet one hangs
+    float frost = 0.0f, stiff = 0.0f, eaten = v.tnorm.w;
+    [branch] if (v.tnorm.w < 0.0f)
+    {
+        const float3 root = float3(m_xform._14, m_xform._24, m_xform._34);
+        const float3 f = nlc_blade_frost(saturate(-v.tnorm.w - 0.02f), root);
+        frost = f.x;
+        stiff = f.z;
+        const float turn = root.x * 7.3f + root.z * 11.9f;
+        P.xz += float2(cos(turn), sin(turn)) * H * f.y * 0.30f;
+        H *= (1.0f - 0.12f * frost) * (1.0f - 0.22f * f.y);
+        P.y = m_xform._24 + H;
+        eaten = frost > 0.002f ? -lerp(smoothstep(0.5f, 1.0f, frost) * 0.22f, smoothstep(0.05f, 0.6f, frost) * 0.78f, smoothstep(0.08f, 0.30f, H)) : 0.30f * f.y; // the tips; wet = a little brown
+    }
+
     float4 pos = float4(P.xyz, 1);
     float4 w_pos_previous = pos;
 
@@ -56,14 +105,14 @@ v2p_grass main(v_detail v)
     {
 #ifdef SSFX_WIND
         wind_setup wset = ssfx_wind_setup();
-        float3 wind_result = ssfx_wind_grass(P.xyz, H, wset);
+        float3 wind_result = ssfx_wind_grass(P.xyz, H, wset) * (1.0f - stiff);
         pos = float4(P.xyz + wind_result.xyz, 1);
 
 #ifdef NLC_GRASS_LOD
         w_pos_previous = pos;
 #else
         wind_setup wset_old = ssfx_wind_setup(true);
-        float3 wind_result_old = ssfx_wind_grass(P.xyz, H, wset_old, true);
+        float3 wind_result_old = ssfx_wind_grass(P.xyz, H, wset_old, true) * (1.0f - stiff);
         w_pos_previous = float4(P.xyz + wind_result_old.xyz, 1);
 #endif
 #endif
@@ -93,7 +142,7 @@ v2p_grass main(v_detail v)
     /// hemi = clamp(hemi, 0.05f, 1.0f); // Some spots are bugged ( Full black ), better if we limit the value till a better solution. // Option -> v_hemi(N);
 
     float3 Pe = mul(m_V, pos);
-    O.tcdh = v.misc.xyyy;
+    O.tcdh = float3(v.misc.xy, eaten);
     O.hpos = mul(m_VP, pos);
 
     /////////////

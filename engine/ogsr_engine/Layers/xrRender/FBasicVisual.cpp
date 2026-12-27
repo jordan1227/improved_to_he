@@ -103,6 +103,8 @@ static bool replaceShaders(const char* N, char* fnS, u32 fnS_size)
 
 string_unordered_map<std::string, ref_shader> g_ModelShadersCache;
 
+u32 g_nlc_eaten_loading{}; // NLC: IRenderVisual::nlcEaten* while such a shader is being made ( uber_deffer, CBlender_deffer_model )
+
 static ref_shader& GetCachedModelShader(const char* sh, const char* tex)
 {
     std::string key{sh};
@@ -112,6 +114,8 @@ static ref_shader& GetCachedModelShader(const char* sh, const char* tex)
     key += std::to_string(RImplementation.shader_option_skinning());
     key += "___";
     key += std::to_string(RImplementation.shader_option_hud_loading());
+    if (g_nlc_eaten_loading)
+        key += "___eaten" + std::to_string(g_nlc_eaten_loading);
 
     if (const auto it = g_ModelShadersCache.find(key); it != g_ModelShadersCache.end())
     {
@@ -169,6 +173,7 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32)
         }
         dbg_texture_name = fnT;
         dbg_shader_name = fnS;
+        nlc_skinning = RImplementation.shader_option_skinning();
         shader = GetCachedModelShader(fnS, fnT);
     }
 }
@@ -181,6 +186,49 @@ void dxRender_Visual::Copy(dxRender_Visual* pFrom)
     PCOPY(vis);
     PCOPY(dbg_name);
     PCOPY(IsHudVisual);
+    PCOPY(dbg_shader_name); // NLC
+    PCOPY(dbg_texture_name);
+    PCOPY(nlc_skinning);
+}
+
+// NLC: main thread, a model with its own copy of the shader reference ( every visual from the model pool )
+void dxRender_Visual::nlc_set_eaten(u32 kind)
+{
+    if (kind == nlcWhole)
+    {
+        if (nlc_shader_whole)
+            shader = nlc_shader_whole;
+        nlc_shader_whole.destroy();
+        return;
+    }
+    if (!shader || !dbg_texture_name.size())
+        return;
+    if (kind == nlcFrosted && strstr(dbg_texture_name.c_str(), "act\\watch\\") && xr_strcmp(dbg_texture_name, "act\\watch\\watch") && xr_strcmp(dbg_texture_name, "act\\watch\\watch_exo"))
+        return; // of the watch only the case: the display and its glass have a frost of their own ( ssfx_hud_glass.ps )
+    if (!nlc_shader_whole)
+        nlc_shader_whole = shader;
+
+    const bool frosted = kind >= nlcFrosted; // or wet: a coat, no holes
+    LPCSTR const mark = kind == nlcWet ? "_nlc_wet" : frosted ? "_nlc_frosted" : "_nlc_eaten";
+    auto holes = [mark](const ref_shader& s) {
+        const ShaderElement* e = s ? s->E[0]._get() : nullptr;
+        return e && !e->passes.empty() && strstr(e->passes[0]->ps->cName.c_str(), mark);
+    };
+    const int skinning = RImplementation.shader_option_skinning();
+    RImplementation.shader_option_skinning(nlc_skinning);
+    g_nlc_eaten_loading = kind;
+    ref_shader eaten = GetCachedModelShader(dbg_shader_name.c_str(), dbg_texture_name.c_str());
+    if (!holes(eaten) && !frosted) // a scripted or a forward shader
+        eaten = GetCachedModelShader("models\\model", dbg_texture_name.c_str());
+    else if (!holes(eaten) && !xr_strcmp(dbg_shader_name, "models\\selflight_det_3")) // the player's visible body: a script of its own ( models_selflight_det_3.s )
+        eaten = GetCachedModelShader(kind == nlcWet ? "models\\selflight_det_3_nlc_wet" : "models\\selflight_det_3_nlc_frosted", dbg_texture_name.c_str());
+    g_nlc_eaten_loading = nlcWhole;
+    RImplementation.shader_option_skinning(skinning);
+
+    if (holes(eaten))
+        shader = eaten;
+    else if (!frosted)
+        Msg("! [eaten] no shader with holes for [%s], texture [%s]", dbg_shader_name.c_str(), dbg_texture_name.c_str());
 }
 
 void dxRender_Visual::MarkAsHot(bool is_hot)

@@ -1,4 +1,32 @@
 [zone_sakbuzz]
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.11, 5.15 ): it lies on the slope under the zone; the values here are those of a strong one
+nlc_ground_fit = true
+nlc_ground_tilt = true
+nlc_grass_eaten = 1.0 ; share of the grass that is gone over it
+monster_detect_attention = true ; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.11c H ): calm mutants always notice it ...
+monster_notice_kind = kisel ; a creature's nlc_fight_notice_kisel
+; In a fight ( docs/ANOMALY_VISUALS_DESIGN.md 5.32 ): chance = danger + ( 1 - danger ) x notice_k x the mutant's nlc_fight_attention ( creatures\m_*.ltx ), at most 95 %.
+; notice_k: how well this kind is seen, 0 .. 1. danger: what its strength alone tells them. Zombies never notice it, burers and controllers always
+; ( nlc_fight_notice, nlc_fight_notice_<kind> of a creature: its own chance )
+monster_fight_notice_k = 0.30
+monster_fight_danger = 0.05
+monster_memory_k = 3 ; once bitten it avoids this one for 48-72 s, the second time 144 s, the third time for the rest of the fight; its mates within flytrap_learn_radius ( 25 m ) for 36, 72, 144 s: the more often it has bitten one of them
+nlc_acid = nlc_acid_kisel_strong ; slowness, burn, wounds, wear: misc\nlc_acids.ltx
+nlc_eat_player = 13 ; s the player's own body takes when it has killed him, of any strength
+nlc_feed_time = 26 ; s a mutant's body takes to dissolve, x ( 0.5 + 0.5 x its nlc_eaten_size )
+nlc_feed_sated = 120 ; s it is silent and harmless afterwards, x nlc_eaten_size
+nlc_feed_particles = nlc\kisel_feed
+; NLC ( 5.20 C, D, H ): a touch sends a wave of light through the film; on hard ground the film is glossy ( the _hard and _asph variants of the idle particles )
+nlc_ground_fx = true
+; so many s after it has touched the film a bolt is dissolved ( 0 = never )
+nlc_bolt_melt_time = 0.5
+nlc_bolt_melt_particles = nlc\kisel_bolt_melt
+nlc_bolt_melt_sound = anomaly\nlc_buzz\bolt_melt
+nlc_touch_wave_particles = nlc\kisel_strong_touch_wave
+nlc_touch_particles = nlc\kisel_strong_touch_bubbles
+nlc_touch_light_color = 0.28,0.17,0.47
+nlc_touch_light_range = 1.8
+nlc_dissolve_items = true ; loose things dissolve, see [nlc_dissolve] at the end of this file
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
 actor_hit_profile			= nlc_zone_hit_legs
 ; NLC: SSS interactive grass ( CustomZone, anims 1 push 2 wavy 3 suck 4 blow 5 pulse )
@@ -18,7 +46,6 @@ ef_anomaly_type				= 1
 ef_weapon_type				= 13
 
 sound						= 
-postprocess					= postprocess_flame
 	
 artefacts					= af_ameba_slime, 0.8, af_ameba_slug, 0.2, af_ameba_mica, 0.0
 BirthProbability = 0
@@ -33,30 +60,29 @@ min_artefact_count	= 0
 max_artefact_count	= 0
 
 
-;idle_particles				= anomaly2\studen_idle_bottom
+idle_particles				= nlc\kisel_strong
 ;blowout_particles					= anomaly2\studen_blowout
 
-hit_small_particles					= anomaly2\group_items\studen_idle_bottom_00
-hit_big_particles					= anomaly2\group_items\studen_idle_bottom_00
-idle_small_particles		= anomaly2\group_items\studen_idle_bottom_00
-idle_big_particles					= anomaly2\group_items\studen_idle_bottom_00
 
-idle_sound					= anomaly\buzz_idle; bfuzz_blowout
-blowout_sound				= anomaly\buzz_hit; bfuzz_hit
-hit_sound					= anomaly\buzz_hit; bfuzz_hit
-entrance_sound				= anomaly\buzz_hit; bfuzz_hit
+idle_sound					= anomaly\nlc_kisel\idle_strong ; NLC: sounds of its own, 5.11c G ( docs/anomaly_visuals_assets/kisel_sounds.html )
+; a touch: one of these, never the same twice running; whatever comes in is heard at once, then every 2.5 .. 5 s ( s, from, to )
+nlc_touch_sounds = anomaly\nlc_kisel\touch_1,anomaly\nlc_kisel\touch_2,anomaly\nlc_kisel\touch_3,anomaly\nlc_kisel\touch_4,anomaly\nlc_kisel\touch_5,anomaly\nlc_kisel\touch_6
+nlc_touch_sound_gap = 2.5,5
+blowout_sound				= $no_sound
+hit_sound					= $no_sound
+entrance_sound				= $no_sound
 
 hit_type					= chemical_burn
 							  
 disable_time				= 10000
-disable_time_small			= -1
+disable_time_small			= 9000 ; NLC: was -1; bolts live 27 s now and would set it off all that time
 disable_idle_time			= 50000
 
 ignore_nonalive				= false
 ignore_small				= false
 ignore_artefacts			= false
 
-blowout_light				= on
+blowout_light				= off ; NLC: the wave has its own
 light_color		    		= 1.1,0.7,1.4
 light_animation             = light_green_01
 light_range		    		= 4
@@ -89,6 +115,16 @@ spawn_blowout_artefacts = off
 
 
 [zone_sakbuzz_weak]:zone_sakbuzz
+monster_fight_danger = 0
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.11 )
+idle_particles				= nlc\kisel_weak
+nlc_touch_wave_particles = nlc\kisel_weak_touch_wave
+nlc_touch_particles = nlc\kisel_weak_touch_bubbles
+nlc_grass_eaten = 0.42
+nlc_acid = nlc_acid_kisel_weak
+idle_sound = anomaly\nlc_kisel\idle_weak
+nlc_feed_time = 40
+nlc_feed_sated = 60
 $spawn 						= "zones\sakbuzz weak"
 artefacts					= af_ameba_slime, 0.8, af_ameba_slug, 0.2, af_ameba_mica, 0.0
 BirthProbability = 0
@@ -104,6 +140,15 @@ artefact_spawn_idle	= 24
 artefact_spawn_rnd	= 50
 
 [zone_sakbuzz_average]:zone_sakbuzz
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.11 )
+idle_particles				= nlc\kisel_average
+nlc_touch_wave_particles = nlc\kisel_average_touch_wave
+nlc_touch_particles = nlc\kisel_average_touch_bubbles
+nlc_grass_eaten = 0.80
+nlc_acid = nlc_acid_kisel_average
+idle_sound = anomaly\nlc_kisel\idle_average
+nlc_feed_time = 34
+nlc_feed_sated = 90
 $spawn 						= "zones\sakbuzz average"
 artefacts					= af_ameba_slime, 0.6, af_ameba_slug, 0.4, af_ameba_mica, 0.0
 BirthProbability = 0
@@ -119,6 +164,7 @@ artefact_spawn_idle	= 24
 artefact_spawn_rnd	= 70
 
 [zone_sakbuzz_strong]:zone_sakbuzz
+monster_fight_danger = 0.10
 $spawn 						= "zones\sakbuzz strong"
 artefacts					= af_ameba_slime, 0.2, af_ameba_slug, 0.6, af_ameba_mica, 0.2
 BirthProbability = 0
@@ -167,4 +213,42 @@ min_artefact_count	= 0
 max_artefact_count	= 0
 artefact_spawn_idle	= 24
 
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.20 H ): loose things in Kisel and the fruit punch, read by sivol_anom_effects.dissolve_time.
+; s until a thing of the group dissolves; a group that is not here never does. Quest things, artifacts, parts of mutants, story things and the
+; ones that lay on the level from the beginning never do, whatever stands here. A sated pool takes nothing
+[nlc_dissolve]
+weapon = 60 ; since its condition is gone
+outfit = 60 ; the same
+ammo = 30
+food = 30
+medicine = 30
+junk = 30
+explosive = 4 ; it goes off instead
+bones = 20 ; skeletons and their pieces; the engine reads this one itself
 
+; sections whose class does not tell the group; "never" is allowed
+[nlc_dissolve_groups]
+antirad = medicine
+sleeping_pill = medicine
+morphine = medicine
+dimedrol = medicine
+matches = junk
+flask_army = never
+flask_army_on_belt = never
+wpn_binoc = never
+amk_ballon = explosive
+amk_kanistra = explosive
+explosive_dinamit = explosive
+explosive_fuelcan = explosive
+explosive_tank = explosive
+explosive_barrel_low = explosive
+explosive_barrel = explosive
+explosive_mobiltank = explosive
+; grenades of launchers: the round they are fired as goes off ( fake_grenade_name of the section, else [nlc_dissolve_rounds] )
+ammo_vog-25 = explosive
+ammo_vog-25p = explosive
+ammo_m209 = explosive
+ammo_og-7b = explosive
+
+[nlc_dissolve_rounds]
+ammo_og-7b = wpn_rpg7_missile

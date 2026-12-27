@@ -17,6 +17,7 @@
 #include "PHMovementControl.h"
 #include "CharacterPhysicsSupport.h"
 #include "Actor.h"
+#include "ai/monsters/basemonster/base_monster.h"
 
 CPhysicsShellHolder::CPhysicsShellHolder() { init(); }
 
@@ -461,6 +462,8 @@ bool CPhysicsShellHolder::ActorCanCapture() const
 {
     if (!m_pPhysicsShell || hasFixedBones() || Actor()->is_actor_climb() || Actor()->is_actor_climbing())
         return false;
+    if (const auto M = smart_cast<const CCustomMonster*>(this); M && M->nlc_eat_at() >= 0.f)
+        return false; // NLC: an anomaly dissolves it where it lies
     if (pSettings->line_exist("ph_capture_visuals", cNameVisual().c_str()))
         return true;
     

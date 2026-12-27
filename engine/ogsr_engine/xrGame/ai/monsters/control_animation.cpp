@@ -3,6 +3,7 @@
 #include "BaseMonster/base_monster.h"
 #include "control_manager.h"
 #include "control_animation_base.h" // NLC flytrap
+#include "control_jump.h"
 #include "control_movement.h"
 #include <typeinfo>
 
@@ -108,7 +109,9 @@ void CControlAnimation::play()
         const bool base_owns = capturer && smart_cast<CControlAnimationBase*>(capturer);
         if (m_data.get_speed() > 0)
         {
-            m_nlc_applied_tk = base_owns ? tk : 1.f;
+            // the leap times its clips to the flight and knows the Flytrap itself; roars, wounds and sequences know nothing
+            const bool leaps = !base_owns && capturer && smart_cast<CControlJump*>(capturer);
+            m_nlc_applied_tk = leaps ? m_object->nlc_cold_time_k() : tk;
             m_data.global.blend->speed = m_data.get_speed() * m_nlc_applied_tk; // TODO: make factor
         }
         else
@@ -173,7 +176,7 @@ void CControlAnimation::play_part(SAnimationPart& part, PlayCallback callback)
     ///////////////////////////////////////////////////////////////////////////////
 
     // synchronize prev and current animations
-    if ((pos > 0) && part.blend && !part.blend->stop_at_end)
+    if ((pos > 0) && part.blend && !part.blend->stop_at_end && !m_object->nlc_throw_clips()) // NLC: thrown: every clip from its start
     {
         part.blend->timeCurrent = part.blend->timeTotal * pos;
     }

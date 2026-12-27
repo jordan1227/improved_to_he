@@ -11,13 +11,14 @@
 -- Rules:
 --  * only anomalies of amk_anoms' random sets (custom data dyn_anom.gen, amk_anoms.is_generated: never a scripted
 --    one, even with an amk status) whose amk status is "on" (custom data dyn_anom.status), of the types in
---    cfg.types; never quest / unique ones (amk_anoms unique_sections, anomaly_detector.excluded_anom), teleports, the
+--    cfg.types (not Kisel and the fruit punch: a pool that comes and goes looks wrong); never quest / unique ones (amk_anoms unique_sections, anomaly_detector.excluded_anom), teleports, the
 --    greedy, radioactive fields, flytraps or silence zones;
 --  * amk_anoms owns the status: its "off" / "del" (emission, deletion) always wins, and its "on" hands the anomaly back
 --    to the clock (hook in amk_anoms.set_online_anomaly_status). The tide never writes the custom data;
---  * dormant = obj:disable_anomaly() (no particles, sound, light or hits). It shows a faint flicker of its own idle
---    particles now and then, so a dormant spot is not an invisible trap;
---  * cfg.warn_min game minutes before it wakes, the flicker gets frequent and stronger and its idle sound plays;
+--  * dormant = obj:nlc_anomaly_sleep(0): no hits, no hum, but its traces stay (docs/ANOMALY_VISUALS_DESIGN.md 5.29): litter
+--    lies still, Electra leaves scorched ground and a rare spark, the Burner black ground. The engine draws all of it;
+--  * cfg.warn_min game minutes before it wakes, the life comes back bit by bit: nlc_anomaly_sleep(0 .. 1). At 1 it looks
+--    awake but is still harmless; enable_anomaly arms it;
 --  * it never switches on while the actor, a stalker or a mutant stands in it (plus cfg.occupied_margin): it waits;
 --  * while dormant it is out of amk_anoms' anomaly list and the anomaly scripts' caches (auras, PDA noise): the
 --    signals on_anomaly_net_destroy / on_anomaly_spawn are re-sent with binder = nil and a third argument "tide".
@@ -29,6 +30,8 @@
 --   fl sivol_tide.force_near("off")    the same for the nearest tidal anomaly
 --   fl sivol_tide.set_enabled(false)   master switch (every tidal anomaly wakes at once, occupancy still respected)
 --   fl sivol_tide.set_log(true)
+--   fl sivol_tide.sleep_test()         every anomaly within 40 m (also a spawned one) sleeps 10 s, wakes 30 s, is armed again
+--   fl sivol_tide.sleep_test(20, 60)   the same with other times
 
 local cfg = {
 	enabled = true,
@@ -44,23 +47,14 @@ local cfg = {
 	cycle_min = 75,             -- game minutes, mean length of one awake + dormant cycle
 	cycle_var = 0.35,           -- +- share of the cycle, per anomaly
 	awake_share = 0.6,          -- share of the cycle it is on
-	warn_min = 4,               -- game minutes of telegraphed waking before it switches on (capped at half the dormant time)
+	warn_min = 3,               -- game minutes it takes to wake before it switches on, about 36 s (capped at half the dormant time)
 	occupied_margin = 1.0,      -- m beyond the radius: a live creature this close keeps it dormant
 	poll_ms = 500,
-	tell_range = 40,            -- m: dormant and waking tells play only this close to the actor
-	dormant_gap_ms = { 8000, 14000 },
-	dormant_flash_ms = 350,
-	wake_gap_ms = { 900, 2400 },
-	wake_flash_ms = 900,
-	wake_sound = true,
-	fallback_particle = [[anomaly2\gravity_entrance_small]], -- a type with no idle particles of its own
 	types = {                   -- section prefixes (amk_anoms anom_prefix .. anoms_sections name)
 		"amk_zone_witches_galantine",
 		"amk_zone_mosquito_bald",
 		"amk_zone_mincer",
 		"amk_zone_gravi_zone",
-		"amk_zone_buzz",
-		"amk_zone_sakbuzz",
 		"amk_zone_zharka_static",
 		"amk_zone_breathe",
 	},
@@ -68,7 +62,7 @@ local cfg = {
 }
 
 local zones = {}      -- [id] = { id, sec, pos, r, pick, cycle_s, offset_s, awake_s, applied, forced, member, ... }
-local live_fx = {}    -- { stop_time, particle }
+local tests = {}      -- [id] = { from, sleep, wake }: sleep_test
 local base_time
 local emitting = false
 
@@ -137,15 +131,6 @@ local function game_sec()
 	return game.get_game_time():diffSec(base_time)
 end
 
-local function first_token(s)
-	if type(s) ~= "string" then return nil end
-	s = string.match(s, "^%s*([^;,]+)")
-	if not s then return nil end
-	s = string.gsub(s, "%s+$", "")
-	if s == "" then return nil end
-	return s
-end
-
 local function is_type(sec)
 	for _, p in ipairs(cfg.never) do
 		if string.find(sec, p, 1, true) then return false end
@@ -162,33 +147,24 @@ local function amk_status(id)
 	return amk_anoms.get_anomaly_status(sobj)
 end
 
--- phase of a zone now: "awake", "warn" (dormant, waking soon) or "dormant"; t = seconds into the cycle
+-- phase of a zone now: "awake", "warn" (dormant, waking) or "dormant"; t = seconds into the cycle; how far it has woken, 0 .. 1
 local function phase_of(z, now)
-	if z.forced then return z.forced, 0 end
+	if z.forced then
+		return z.forced, 0, z.forced == "warn" and math.min((time_global() - z.forced_at) / 36000, 1) or 0
+	end
 	if not cfg.enabled then return "awake", 0 end
 	if z.pick >= cur_share then return "awake", 0 end -- not tidal at this stage
 	local t = (now + z.offset_s) % z.cycle_s
 	if t < z.awake_s then return "awake", t end
 	local warn_s = math.min(cfg.warn_min * 60, (z.cycle_s - z.awake_s) * 0.5)
-	if t >= z.cycle_s - warn_s then return "warn", t end
-	return "dormant", t
+	if t >= z.cycle_s - warn_s then return "warn", t, 1 - (z.cycle_s - t) / warn_s end
+	return "dormant", t, 0
 end
 
 local function signal(name, obj)
 	emitting = true
 	ogse_signals.get_mgr():call(name, obj, nil, "tide")
 	emitting = false
-end
-
-local function particle_of(sec)
-	return first_token(get_string(sec, "idle_particles", ""))
-		or first_token(get_string(sec, "blowout_particles", ""))
-		or cfg.fallback_particle
-end
-
-local function sound_of(sec)
-	return first_token(get_string(sec, "idle_sound", ""))
-		or first_token(get_string(sec, "blowout_sound", ""))
 end
 
 local function register(obj, why)
@@ -223,9 +199,6 @@ local function register(obj, why)
 		offset_s = (hash(id, pos, 3) % 100000) / 100000 * cycle_s,
 		awake_s = cycle_s * cfg.awake_share,
 		applied = nil, -- "on" / "off" as last set by the tide; nil = not yet (spawn enabled it)
-		particle = particle_of(sec),
-		sound = sound_of(sec),
-		next_fx = 0,
 	}
 	zones[id] = z
 	log("eligible %s id=%d pick=%d r=%.1f cycle=%.0f min awake=%.0f min (%s)", z.name, id, pick, r, cycle_s / 60, z.awake_s / 60, why)
@@ -256,58 +229,41 @@ local function set_on(z, obj)
 	z.applied = "on"
 end
 
-local function set_off(z, obj)
-	obj:disable_anomaly()
+local function set_off(z, obj, wake)
+	obj:nlc_anomaly_sleep(wake)
 	amk_anoms.remove_anomaly(z.id)
 	signal("on_anomaly_net_destroy", obj)
 	z.applied = "off"
 end
 
-local function flash(z, ms, with_sound)
-	local p = particles_object(z.particle)
-	local pos = vector():set(z.pos.x, z.pos.y, z.pos.z)
-	p:play_at_pos(pos)
-	table.insert(live_fx, { stop_time = time_global() + ms, particle = p })
-	if with_sound and cfg.wake_sound and z.sound then
-		local snd = xr_sound.get_safe_sound_object(z.sound)
-		if snd and not snd:playing() then
-			snd:play_no_feedback(db.actor, sound_object.s3d, 0, pos, 1.0) -- no feedback: the AI does not hear it as the actor
-		end
-	end
+-- sleep_test sends the same signals as the tide ( the auras and detectors ); a zone the tide holds off has had them
+local function test_done(id, obj)
+	if zones[id] and zones[id].applied == "off" then return end -- the tide goes on with it
+	obj:enable_anomaly()
+	signal("on_anomaly_spawn", obj)
 end
 
-local function tells(z, ph, now_ms, apos)
-	if not apos or apos:distance_to(z.pos) > cfg.tell_range then
-		z.next_fx = 0
-		return
-	end
-	if ph == "awake" or z.applied ~= "off" then return end
-	if z.next_fx == 0 then
-		local g = ph == "warn" and cfg.wake_gap_ms or cfg.dormant_gap_ms
-		z.next_fx = now_ms + lua_random(0, g[1])
-		return
-	end
-	if now_ms < z.next_fx then return end
-	if ph == "warn" then
-		flash(z, cfg.wake_flash_ms, true)
-		z.next_fx = now_ms + lua_random(cfg.wake_gap_ms[1], cfg.wake_gap_ms[2])
-	else
-		flash(z, cfg.dormant_flash_ms, false)
-		z.next_fx = now_ms + lua_random(cfg.dormant_gap_ms[1], cfg.dormant_gap_ms[2])
+local function run_tests(now_ms)
+	for id, t in pairs(tests) do
+		local obj = level.object_by_id(id)
+		local s = (now_ms - t.from) / 1000 - t.sleep
+		if not obj then
+			tests[id] = nil
+		elseif s >= t.wake then
+			tests[id] = nil
+			test_done(id, obj)
+			log("test: %s is armed", obj:name())
+		else
+			obj:nlc_anomaly_sleep(math.max(s / t.wake, 0))
+		end
 	end
 end
 
 local function update()
 	ogse_signals.get_mgr():reschedule(cfg.poll_ms)
 	local now_ms = time_global()
-	for n = #live_fx, 1, -1 do
-		if now_ms >= live_fx[n].stop_time then
-			live_fx[n].particle:stop()
-			table.remove(live_fx, n)
-		end
-	end
+	run_tests(now_ms)
 	if not db.actor then return end
-	local apos = db.actor:position()
 	local now = game_sec()
 	local share_was = cur_share
 	refresh_share()
@@ -319,20 +275,20 @@ local function update()
 		local obj = level.object_by_id(id)
 		if not obj then
 			zones[id] = nil
-		else
+		elseif not tests[id] then
 			local member = z.pick < cur_share
 			if member ~= (z.member or false) then
 				log("%s %s the tide", z.name, member and "joins" or "leaves")
 				z.member = member
 			end
-			local ph = phase_of(z, now)
+			local ph, _, wake = phase_of(z, now)
 			if ph == "awake" then
 				if z.applied ~= "on" then
 					local who = z.applied == "off" and occupied(z) or nil
 					if who then
 						if z.held_by ~= who then log("%s stays dormant: %s inside", z.name, who) end
 						z.held_by = who
-						ph = "warn" -- keep the waking tell going
+						obj:nlc_anomaly_sleep(1) -- it looks awake, but does not go off under his feet
 					else
 						if z.applied == "off" then log("%s wakes", z.name) end
 						z.held_by = nil
@@ -341,9 +297,10 @@ local function update()
 				end
 			elseif z.applied ~= "off" then
 				log("%s goes dormant", z.name)
-				set_off(z, obj)
+				set_off(z, obj, wake)
+			else
+				obj:nlc_anomaly_sleep(wake)
 			end
-			tells(z, ph, now_ms, apos)
 		end
 	end
 end
@@ -443,7 +400,7 @@ function force(id, state)
 		return
 	end
 	z.forced = state
-	z.next_fx = 0
+	z.forced_at = time_global()
 	log2("[sivol_tide] %s forced %s", z.name, tostring(state))
 end
 
@@ -462,9 +419,39 @@ function force_near(state)
 	force(best.id, state)
 end
 
+local function is_off(id) -- by amk: it stays off
+	local s = amk_status(id)
+	return s == "off" or s == "del"
+end
+
+function sleep_test(sleep, wake)
+	if not db.actor then return end
+	local apos, now, n = db.actor:position(), time_global(), 0
+	for id = 1, 65534 do
+		local obj = level.object_by_id(id)
+		if obj and string.find(obj:section(), "zone_", 1, true) and apos:distance_to(obj:position()) <= 40 then
+			local sec = obj:section()
+			for _, k in ipairs({ "mincer", "mosquito_bald", "gravi_zone", "witches_galantine", "zharka_static", "breathe" }) do
+				if string.find(sec, k, 1, true) and not is_off(id) and obj:nlc_anomaly_sleep(0) then
+					if not tests[id] and not (zones[id] and zones[id].applied == "off") then signal("on_anomaly_net_destroy", obj) end
+					tests[id] = { from = now, sleep = tonumber(sleep) or 10, wake = math.max(tonumber(wake) or 30, 1) }
+					n = n + 1
+					break
+				end
+			end
+		end
+	end
+	log2("[sivol_tide] test: %d anomalies fall asleep", n)
+end
+
 -- read the emission timer again: a load may be another save, an emission restarts it
 local function reread_emission()
 	emission_read_at = -1
+	for id in pairs(tests) do -- a running test ends here
+		local obj = level.object_by_id(id)
+		if obj and not is_off(id) then test_done(id, obj) end
+	end
+	tests = {}
 end
 
 function attach(sm)

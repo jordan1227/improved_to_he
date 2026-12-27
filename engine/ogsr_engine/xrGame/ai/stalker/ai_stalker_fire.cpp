@@ -722,14 +722,16 @@ void CAI_Stalker::Hit(SHit* pHDS)
         }
     }
 
+    const float nlc_passed = HDS.power; // what the armour let through
+    HDS.power *= nlc_cold_brittle(HDS); // NLC
     inherited::Hit(&HDS);
 
     // NLC: concussion only for hits the stalker survives; inherited::Hit has computed this hit's health
     // loss (applied on the next condition update), so a killing helmet hit does not start a stagger
     if (HDS.hit_type == ALife::eHitTypeFireWound && g_Alive() && !wounded() && conditions().GetHealth() - conditions().GetHealthLost() > 0.f)
     {
-        nlc_check_concussion(HDS.boneID, nlc_raw_power, HDS.power);
-        nlc_check_impact(HDS.boneID, nlc_raw_power, HDS.power);
+        nlc_check_concussion(HDS.boneID, nlc_raw_power, nlc_passed);
+        nlc_check_impact(HDS.boneID, nlc_raw_power, nlc_passed);
     }
 }
 

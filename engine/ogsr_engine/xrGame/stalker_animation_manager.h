@@ -93,6 +93,8 @@ private:
     bool nlc_limp() const;
     // the pace of a limping stalker as a share of the normal one ([nlc_limp] speed_run / speed_walk), 1 when he does not limp on his legs
     float nlc_limp_speed_k() const;
+    void nlc_cold_blends();
+    float m_nlc_legs_k{1.f}; // NLC: what the legs clip has been slowed to
     // damaged torso clips (state 2) for the idle / walk / run poses only; the normal clip when there is none or the mode bit is off
     MotionID nlc_dmg_clip(u32 slot, u32 set, u32 index) const;
     MotionID nlc_torso_calm(u32 slot, const EBodyState& body_state, u32 set, u32 index) const;

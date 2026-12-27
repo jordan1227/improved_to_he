@@ -1,0 +1,16 @@
+#include "common.h"
+#include "nlc_tendril.h"
+
+// NLC: dead ground is dry and nothing shines in the hole: alpha takes that share of the gloss away
+
+float4 main(v2p_nlc_tendril I) : SV_Target
+{
+    float3 N;
+    float4 d = tnd_scene(I, N);
+    float keep = d.w * tnd_flat(d.xyz, N);
+    clip(keep - 0.01f);
+    float2 x = tnd_plane(d.xyz);
+    float a = max(tnd_dead(x) * 0.7f, tnd_ss(1.3f, 0.95f, tnd_edge(x)) * tnd_ss(0.1f, 0.5f, nlc_tnd_k.z)) * keep;
+    clip(a - 0.004f);
+    return float4(0.0f, 0.0f, 0.0f, a);
+}

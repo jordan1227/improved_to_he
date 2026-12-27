@@ -8,9 +8,12 @@ class CSE_ALifePHSkeletonObject;
 class CSE_Abstract;
 class CSE_PHSkeleton;
 class NET_Packet;
+struct SPHNetState;
 class CPHSkeleton : public CPHDestroyableNotificate
 {
     bool b_removing;
+    bool m_nlc_unseen{}; // NLC: nlc_remove_unseen
+    bool nlc_out_of_sight();
     static u32 existence_time;
     u32 m_remove_time;
     PHSHELL_PAIR_VECTOR m_unsplited_shels;
@@ -53,6 +56,10 @@ protected:
 public:
     void SetAutoRemove(u32 time = existence_time);
     void SetNotNeedSave();
+    void nlc_remove_unseen(u32 time); // NLC
+    void nlc_remove_in(u32 time); // NLC: ms, whoever looks
+    virtual void nlc_piece_off(CPHSkeleton* piece) {} // NLC: a piece has just broken off
+    virtual bool nlc_saved_states(xr_vector<SPHNetState>& states) { return false; } // NLC: what to save instead of the state of each element
     IC bool IsRemoving() { return b_removing; }
     u32 DefaultExitenceTime() { return existence_time; }
     CPHSkeleton();

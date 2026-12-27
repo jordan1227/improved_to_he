@@ -416,7 +416,8 @@ void CInventoryItem::save(NET_Packet& packet)
 
     u8 _num_items = (u8)object().PHGetSyncItemsNumber();
     packet.w_u8(_num_items);
-    object().PHSaveState(packet);
+    if (_num_items) // NLC: without a shell load() reads nothing more ( a thing that sinks into Kisel, MosquitoBald.cpp )
+        object().PHSaveState(packet);
 }
 
 void CInventoryItem::net_Export(CSE_Abstract* E)

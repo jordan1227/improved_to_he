@@ -1,0 +1,110 @@
+#include "common.h"
+#include "ogsr_gasmask_common.h"
+#include "nlc_ice_lens.h"
+
+// NLC: a chilled player ( docs/ANOMALY_VISUALS_DESIGN.md 5.12b, values from sivol_chill.script ). With a glass before his eyes feathers of ice grow in from its
+// edges, sharp, and bend the picture ( from the rubber rim of the visor that is on the screen, 5.12c ); without one it is soft and stays at the outer edge. Never over the middle
+// and never over the lens of a scope. The drops they melt into are ogsr_rain_drops.ps
+
+uniform float4 m_nlc_frost; // x: how far it reaches ( 0 .. 0.82, with a visor 1.06 ), y: how much of it is there ( 1 .. 0 melts ), z: 1 = he wears a glass, w: breath 0 .. 1
+uniform float4 m_nlc_frost_2; // x: drops, y: how pale near a zone, w: how near ( 0 .. 1 ), z: the visor: 0 none on the screen, 1 gas, 2 scientific, 3 exoskeleton, 4 military, 5 mercenary
+uniform float4 nlc_lens; // the 3D lens on the screen: xy its middle, z its radius in screen heights, w 1 = there is one ( CRenderTarget::nlc_find_lens )
+uniform float4 m_hud_params;
+uniform float4 fakescope; // y: radius of a scope that is only a picture, 0 = he does not look through one
+
+Texture2D s_ice_glass; // r: when the ice arrives, 0 at the edge; g: its height; b: noise
+Texture2D s_ice_visor; // the same for each visor, 2 x 3; a: distance from its rim
+
+float4 ice_at(float2 uv, float kind, float E)
+{
+    [branch] if (kind < 0.5f)
+        return float4(s_ice_glass.SampleLevel(smp_rtlinear, uv, 0).rgb, E);
+    const float k = kind - 1.0f, row = floor(k * 0.5f);
+    const float2 in_ = clamp(uv, float2(0.5f / 1024.0f, 0.5f / 512.0f), 1.0f - float2(0.5f / 1024.0f, 0.5f / 512.0f));
+    return s_ice_visor.SampleLevel(smp_rtlinear, (in_ + float2(k - 2.0f * row, row)) / float2(2.0f, 3.0f), 0);
+}
+
+float ss(float a, float b, float x)
+{
+    float t = saturate((x - a) / (b - a));
+    return t * t * (3.0f - 2.0f * t);
+}
+float3 lin(float3 c) { return pow(max(c, 0.0f), 2.2f); }
+
+float4 main(p_screen I) : SV_Target
+{
+    const bool glass = m_nlc_frost.z > 0.5f;
+    const float kind = floor(m_nlc_frost_2.z + 0.5f);
+    const float2 screen = I.tc0, uv = glass && kind < 0.5f ? saturate(applyInertia(I.tc0)) : I.tc0; // the picture of a visor does not sway
+    const float reach = m_nlc_frost.x, melt = 1.0f - m_nlc_frost.y, cold = reach * m_nlc_frost.y;
+    const float2 X = screen * 2.0f - 1.0f;
+    float E = saturate(1.0f - pow(pow(abs(X.x), 2.6f) + pow(abs(X.y), 2.6f), 1.0f / 2.6f)); // 0 at the edge of the picture .. 1 in the middle
+
+    float3 im;
+    [branch] if (glass && cold > 0.002f)
+    {
+        const float lim = reach * 0.92f;
+        const float4 T = ice_at(uv, kind, E);
+        E = T.a;
+        const float gone = melt > 0.001f ? ss(-0.25f, 0.0f, melt * 1.75f - (1.0f - T.r) * 0.30f - 0.55f * (1.0f - T.b)) : 0.0f; // thin tips go first
+        const float al = ss(lim, lim - 0.07f, T.r) * (1.0f - gone);
+
+        const float2 e = float2(1.0f / 1024.0f, 1.0f / 512.0f);
+        const float2 slope = float2(ice_at(uv + float2(e.x, 0.0f), kind, 0).g - ice_at(uv - float2(e.x, 0.0f), kind, 0).g,
+                                    ice_at(uv + float2(0.0f, e.y), kind, 0).g - ice_at(uv - float2(0.0f, e.y), kind, 0).g) * al;
+        const float2 bend = slope * float2(0.028f, 0.044f);
+
+        im = lin(s_image.SampleLevel(smp_rtlinear, screen + bend, 0).rgb);
+        const float3 far_ = lin(s_blur_8.SampleLevel(smp_rtlinear, 0.5f, 0).rgb), B = lin(s_blur_8.SampleLevel(smp_rtlinear, screen, 0).rgb);
+        const float3 amb = far_ * 0.35f + B * 0.75f;
+        const float lum = saturate(dot(amb, 0.333f) * 6.0f);
+        const float3 milk = lin(s_blur_8.SampleLevel(smp_rtlinear, screen + bend * 2.0f, 0).rgb) * 0.35f + amb * 0.75f;
+
+        const float a = clamp(al * (0.10f + T.g) * (1.05f - 0.45f * ss(0.05f, 0.35f, E)) + 0.30f * al * ss(0.12f, 0.0f, E), 0.0f, 0.88f);
+        im = lerp(im, milk * float3(0.86f, 0.97f, 1.08f) * 1.75f + 0.045f * lum, a);
+        im *= 1.0f + clamp(-(slope.x + slope.y) * 0.7f, -1.0f, 1.0f) * 0.7f;
+        im = lerp(im, milk, 0.10f * ss(0.55f, 0.05f, E) * cold); // a thin skin between the feathers
+
+        const float2 q = float2(X.x * 1.5f, (X.y - 0.72f) * 1.9f);
+        im = lerp(im, B * 0.92f + 0.05f * lum, saturate(exp(-dot(q, q) * 1.6f - 0.8f * (T.b - 0.5f)) * m_nlc_frost.w * 0.62f * saturate(cold * 1.6f))); // his breath
+    }
+    else
+    {
+        im = lin(s_image.SampleLevel(smp_nofilter, screen, 0).rgb);
+        [branch] if (cold > 0.002f)
+        {
+            const float lim = reach * 0.80f * (1.0f - ss(0.0f, 0.8f, melt));
+            const float2 T = s_ice_glass.SampleLevel(smp_rtlinear, screen, 3).rg;
+            const float a = ss(lim, lim - 0.22f, T.r) * (0.35f + 0.65f * T.g) * ss(0.30f, 0.02f, E) * 0.80f * (1.0f - ss(0.3f, 0.9f, melt));
+            const float3 B = lin(s_blur_8.SampleLevel(smp_rtlinear, screen, 0).rgb);
+            const float lum = saturate(dot(B, 0.333f) * 6.0f);
+            im = lerp(im, B * float3(0.9f, 1.0f, 1.1f) * 1.15f + 0.05f * lum, a);
+
+            const float2 q = float2(X.x * 1.3f, (X.y - 0.85f) * 1.6f);
+            const float puff = ss(0.36f, 0.70f, s_ice_glass.SampleLevel(smp_rtlinear, frac(screen * 0.8f + float2(0.0f, timers.x * 0.05f)), 2).b);
+            im = lerp(im, B * 0.6f + 0.42f * lum, saturate(exp(-dot(q, q) * 1.5f) * puff * m_nlc_frost.w * 0.30f * saturate(cold * 1.6f)));
+        }
+    }
+
+    // the cold itself: paler, bluer, darker at the edge
+    const float k = max(0.30f * cold, m_nlc_frost_2.y);
+    im = lerp(im, dot(im, float3(0.30f, 0.59f, 0.11f)), k) * (1.0f - k * float3(0.32f, 0.08f, -0.10f));
+    im *= 1.0f - max(0.22f * cold, 0.30f * m_nlc_frost_2.w) * ss(0.45f, 0.0f, E);
+
+    // the lens of a scope stays clear; a 3D lens has its rim of frost from 3dss_reticle.ps, one that is only a picture gets it here
+    const float2 wide = float2(screen_res.x * screen_res.w, 1.0f);
+    [branch] if (nlc_lens.w > 0.5f)
+    {
+        const float d = length((screen - nlc_lens.xy) * wide) / max(nlc_lens.z, 0.001f);
+        im = lerp(lin(s_image.SampleLevel(smp_nofilter, screen, 0).rgb), im, ss(0.99f, 1.03f, d));
+    }
+    else if (fakescope.y > 0.0f && m_hud_params.x >= 1.0f)
+    {
+        const float2 p = (screen - 0.5f) * wide / fakescope.y;
+        const float3 far_ = lin(s_blur_8.SampleLevel(smp_rtlinear, 0.5f, 0).rgb);
+        const float3 in_ = lerp(lin(s_image.SampleLevel(smp_nofilter, screen, 0).rgb), far_ * float3(0.86f, 0.97f, 1.08f) * 1.35f + 0.05f * saturate(dot(far_, 0.333f) * 6.0f),
+                                nlc_lens_rim(p, saturate(cold)));
+        im = lerp(in_, im, ss(0.99f, 1.02f, length(p)));
+    }
+    return float4(pow(max(im, 0.0f), 1.0f / 2.2f), 1.0f);
+}

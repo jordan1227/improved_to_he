@@ -1,0 +1,217 @@
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.22, engine nlc-3.612.106 ): the look of the Greedy at rest, its tendrils and its hole.
+; Change a number, save the file, then in the console of the running game: fl sivol.greedy_reload()   They grow anew at once, all of them.
+; To compare the frame rate: nlc_tendrils 0 and 1 in the console; nlc_tendrils_info says what it costs the processor. How far it grabs: radius in misc\zone_greedy.ltx
+;
+; count           tendrils, 1 .. 16
+; length          m, of one at rest; each has 0.78 .. 1.2 of it. 2.6 at most
+; hole            radius of the hole, m
+; thick           radius of a tendril at its root, m
+; dead            m of dead ground round the hole. The grass there: nlc_grass_eaten and nlc_grass_eaten_radius in misc\zone_greedy.ltx ( after a restart )
+; full            m from the eye: the tendrils are wholly there from here on
+; gone            m from the eye: nothing to be seen of them further away, 40 at most. The dead ground is seen 14 m further
+; glass           1 = glassy towards the tips, 0 = dark and solid all along
+; speed           of their creeping, 1 = as in the clip
+; restless        how far they wind, 1 = as in the clip
+; still           hybrid = each creeps as far as it can without cutting through a wall or step: some freely, some only sway, some lie still ( it finds out in the
+;                 first seconds ). false = all creep about all the time. true = at rest none of them moves at all
+; color_dark, color_light   colours of the fibres, linear 0 .. 1
+; gloss           0 = dry and matt, 1 = wet as before
+; glow            how the cracks of a strand that holds something glow, 0 = not at all
+; glow_color      colour of that
+;
+; The grab ( engine nlc-3.612.108 ):
+; arms            most strands on the player, 6 at most; 0 = it grabs nobody
+; reach           m from the middle: here it notices him and here it holds him
+; notice          s from noticing him to the first arm
+; drag            m/s to the middle, on average with all strands and no resistance
+; weight          kg he carries it is meant for: with nothing it pulls at 0.6 of drag, with twice as much at 1.4
+; squeeze         strike damage of a heave ( one a second ) with all strands, before suit and difficulty
+; mouse           with all strands the view turns so many times slower
+; regrow          s until a cut strand is back, one after the other
+; pause           s from cutting the last strand off him until it has him again, about
+; numb            s without sprint and a little slower after it has let go
+; choose          s in the middle to choose what to give; then it takes by itself ( after a restart )
+; tough           a slash of the knife cuts 1 of a strand, a stab 2; what one stroke has left goes on to the next strand
+; debt            game hours until it gives an artefact back ( after a restart )
+
+; Mutants and bodies ( engine nlc-3.612.109 ). Of a species: nlc_greedy_hold ( s it is held, 0 = never ) and nlc_greedy_meal ( share of a full meal its body
+; is ) in creatures\m_*.ltx, after a restart
+; mobs            so many living mutants at once are held, 0 = none ( 3 at most )
+; bite            share of its health one loses a second while it is held; it never dies of it. nlc_greedy_bite of a creature: x that
+; odds            1, 2 or 3: which number of a creature's nlc_greedy_lost ( creatures\m_*.ltx, after a restart ) is its chance not to get away. Then it is dragged into
+;                 the hole and eaten. Badly hurt ones get away less often. nlc_greedy_hold ( one number, or three for a weak, an average and a strong one ) is held 0.7 to 1.4 times as long
+; lose            x that chance; 0 = all get away
+; bolts           true = a strand snatches a bolt out of the air, the Greedy spits it out again
+; pieces          s a piece of a strand that was cut off lies there
+; bodies          true = it takes the dead: small ones are swallowed, the others sucked dry
+; body_time       s that takes
+; meal            x the share of a full meal a body is ( nlc_greedy_meal, 1 without that key ), a full one at most
+;
+; What fills it ( after a restart ): things by their weight, bodies ( meal ) and artefacts by a share of a full meal
+; appetite        x the kg of things it wants, which depend on the map ( 1 to 9 )
+; artefact1, artefact2, artefact3   share of a full meal an artefact of level 1, of level 2 and any better one is ( kotovod.tbl_arts )
+
+; Sounds ( engine nlc-3.612.112 ), of all three. A file, or several to take turns ( rest, hold and suck: one ); without a file: silent.
+; _volume: 0 .. 4; close by, more than 1 is no louder than 1, only further away
+; Change it, save, then in the console: fl sivol.greedy_reload()
+; rest            a breath, heard only beside it          hold    the roar while it holds the player ( louder towards the middle ) or a mutant
+; suck            it sucks a body dry                     notice  it notices someone
+; grab            a strand closes                         heave   every heave at the player, a mutant or a body. Others to try: heave_a1 .. a4 creaks, heave_b1 .. b4 groans, heave_c1 .. c4 fibres that tear
+; cut             a strand is cut, softer if only half    gulp    it swallows
+; spit            it spits something out                  full    it has had enough
+; snatch          it catches a bolt
+[greedy_sounds]
+rest            = anomaly\nlc_greedy\rest
+rest_volume     = 0.35
+hold            = anomaly\nlc_greedy\hold
+hold_volume     = 1
+suck            = anomaly\nlc_greedy\suck
+suck_volume     = 0.5
+notice          = anomaly\nlc_greedy\notice
+notice_volume   = 0.5
+grab            = anomaly\nlc_greedy\grab
+grab_volume     = 1
+heave           = anomaly\nlc_greedy\heave_f1,anomaly\nlc_greedy\heave_f2,anomaly\nlc_greedy\heave_f3,anomaly\nlc_greedy\heave_f4
+heave_volume    = 0.7
+cut             = anomaly\nlc_greedy\cut
+cut_volume      = 1
+gulp            = anomaly\nlc_greedy\gulp
+gulp_volume     = 1
+spit            = anomaly\nlc_greedy\spit
+spit_volume     = 1
+full            = anomaly\nlc_greedy\full
+full_volume     = 1
+snatch          = anomaly\nlc_greedy\snatch
+snatch_volume   = 0.8
+
+[nlc_greedy_weak]
+count           = 10
+length          = 1.35
+hole            = 0.125
+thick           = 0.015
+dead            = 0.8
+full            = 8
+gone            = 14
+glass           = 1.0
+speed           = 1.0
+restless        = 1.0
+still           = hybrid
+color_dark      = 0.006, 0.005, 0.005
+color_light     = 0.054, 0.045, 0.041
+gloss           = 0
+glow            = 0.22
+glow_color      = 1.0, 0.26, 0.04
+arms            = 2
+reach           = 4
+notice          = 0.5
+drag            = 1.0
+weight          = 40
+squeeze         = 0.025
+mouse           = 2
+regrow          = 4
+pause           = 1.75
+numb            = 5
+choose          = 6
+debt            = 6
+tough           = 1
+mobs            = 1
+bite            = 0.035
+odds            = 1
+lose            = 1
+bolts           = true
+pieces          = 180
+bodies          = true
+body_time       = 12
+meal            = 1.4
+appetite        = 0.7
+artefact1       = 1
+artefact2       = 1
+artefact3       = 1
+
+[nlc_greedy_average]
+count           = 11
+length          = 1.9
+hole            = 0.175
+thick           = 0.020
+dead            = 1.0
+full            = 10
+gone            = 17
+glass           = 1.0
+speed           = 1.0
+restless        = 1.0
+still           = hybrid
+color_dark      = 0.006, 0.005, 0.005
+color_light     = 0.054, 0.045, 0.041
+gloss           = 0
+glow            = 0.22
+glow_color      = 1.0, 0.26, 0.04
+arms            = 3
+reach           = 5
+notice          = 0.5
+drag            = 1.6
+weight          = 40
+squeeze         = 0.044
+mouse           = 3
+regrow          = 3.5
+pause           = 1.4
+numb            = 8
+choose          = 6
+debt            = 12
+tough           = 1.5
+mobs            = 2
+bite            = 0.05
+odds            = 2
+lose            = 1
+bolts           = true
+pieces          = 180
+bodies          = true
+body_time       = 14
+meal            = 1
+appetite        = 1
+artefact1       = 0.75
+artefact2       = 1
+artefact3       = 1
+
+[nlc_greedy_strong]
+count           = 12
+length          = 2.3
+hole            = 0.25
+thick           = 0.025
+dead            = 1.3
+full            = 12
+gone            = 20
+glass           = 1.0
+speed           = 1.0
+restless        = 1.0
+still           = hybrid
+color_dark      = 0.006, 0.005, 0.005
+color_light     = 0.054, 0.045, 0.041
+gloss           = 0
+glow            = 0.22
+glow_color      = 1.0, 0.26, 0.04
+arms            = 4
+reach           = 6
+notice          = 0.5
+drag            = 2.5
+weight          = 40
+squeeze         = 0.069
+mouse           = 4
+regrow          = 3
+pause           = 1.0
+numb            = 12
+choose          = 6
+debt            = 24
+tough           = 2
+mobs            = 2
+bite            = 0.07
+odds            = 3
+lose            = 1
+bolts           = true
+pieces          = 180
+bodies          = true
+body_time       = 16
+meal            = 0.75
+appetite        = 1.3
+artefact1       = 0.5
+artefact2       = 0.75
+artefact3       = 1

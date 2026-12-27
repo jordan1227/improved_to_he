@@ -101,6 +101,12 @@ public:
 
     CHitImmunity m_ArtefactHitImmunities;
 
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.10b ): on the belt, with a charged accumulator and at least 10 % condition ( CActor::nlc_spring_artefact )
+    bool m_nlc_spring_proof{}; // key nlc_spring_proof: the Springboard does him no damage, for a little condition ( zone key nlc_launch_art_wear )
+    float m_nlc_spring_lift{1.f}; // key nlc_spring_lift: ... and throws him so much higher
+    float m_nlc_slow_fall{}; // key nlc_slow_fall: m/s, he falls no faster; 0 = off
+    float m_nlc_slow_fall_wear{}; // key nlc_slow_fall_wear: condition a fall of more than 5 m costs
+
 public:
     enum EAFHudStates
     {

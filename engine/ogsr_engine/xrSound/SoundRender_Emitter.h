@@ -77,6 +77,7 @@ public:
     bool nlc_delay_checked{};
     bool nlc_delayed{};
     bool nlc_loud{};
+    float nlc_fade{}; // ref_sound_data::nlc_fade of this play
     bool nlc_src_done{};
     bool nlc_no_occl{};
     bool nlc_occ_pending{};

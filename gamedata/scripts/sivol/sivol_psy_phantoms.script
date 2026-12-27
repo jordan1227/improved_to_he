@@ -205,7 +205,15 @@ local AWARENESS_REFRESH_MS = 500
 local INVENTORY_AUDIT_FAST_MS = 250
 local INVENTORY_AUDIT_SLOW_MS = 1000
 local INVENTORY_AUDIT_FAST_WINDOW_MS = 5000
-local DISAPPEAR_PARTICLE = "monsters\\phantom_death"
+-- How one goes ( docs/ANOMALY_VISUALS_DESIGN.md 5.33 ). The renderer keeps the picture it was last seen in, its shape stays there for a
+-- moment and fades like a memory, without a sound ( misc\nlc_lens.ltx afterimage ). Now and then a bullet of the player seems to kill it: it falls like a real
+-- one and only then goes, sooner when the player comes close ( nobody searches it )
+local KEEP_WAIT_MS = 250 -- at most so long for the picture
+local FALL_CHANCE = 60 -- %
+local FALL_MIN_DIST = 2.5 -- m, nearer than that it goes at once
+local FALL_NEAR_DIST = 2
+local FALL_MS = { 2000, 5000 }
+local fall_chance = FALL_CHANCE
 local HAND_GRENADES = {
 	grenade_f1 = true,
 	grenade_rgd5 = true,
@@ -213,6 +221,7 @@ local HAND_GRENADES = {
 
 local enabled = true
 local active = {}
+local gone = {} -- released, its client object is still there: its death may only come now
 local pending_release = {}
 local pending_psy_hits = {}
 local forcing_awareness_id = nil
@@ -439,10 +448,6 @@ local function find_offscreen_spawn(actor)
 	return nil
 end
 
-local function play_disappear(pos)
-	if pos then particles_object(DISAPPEAR_PARTICLE):play_at_pos(pos) end
-end
-
 -- Story callbacks (request_scripted_spawn opts.on_done) run exactly once, whatever ends the phantom or the request.
 local function run_on_done(holder, reason)
 	local fn = holder and holder.on_done
@@ -452,15 +457,17 @@ local function run_on_done(holder, reason)
 	fn(reason)
 end
 
+-- these may be seen, the renderer knows whether they are: the others go with the level or a save
+local SEEN_REASONS = { hit = true, hit_fallback = true, timeout = true, timeout_no_contact = true, far = true, source_gone = true, dead = true }
+
 local function release_id(id, reason)
 	local entry = active[id]
 	if not entry then return end
 	local obj = level.object_by_id(id)
 	local sobj = alife():object(id)
-	local pos = obj and obj:position() or (sobj and sobj.position)
-	local fx_pos = pos and vector():set(pos.x, pos.y + (entry.kind == "npc" and 0.5 or 0), pos.z)
 
 	active[id] = nil
+	gone[id] = obj and true or nil
 	pending_release[id] = nil
 	pending_psy_hits[id] = nil
 	for _, child_id in ipairs(entry.child_ids or {}) do
@@ -468,12 +475,6 @@ local function release_id(id, reason)
 		if child then alife():release(child, true) end
 	end
 	if sobj then alife():release(sobj, true) end
-	if reason == "hit" or reason == "hit_fallback" or reason == "timeout" or reason == "source_gone" then
-		-- Human models can cover a particle started at their origin during the
-		-- hit frame. Remove the phantom first and play the copied position above
-		-- its pelvis so shot and timeout disappearances use the same visible path.
-		play_disappear(fx_pos)
-	end
 	log("released id=%s reason=%s tracked_children=%d grenades_removed=%d collateral_blocked=%d",
 		tostring(id), tostring(reason), #(entry.child_ids or {}), entry.grenades_removed or 0,
 		entry.collateral_hits_blocked or 0)
@@ -611,6 +612,8 @@ end
 local function force_actor_awareness(obj, entry, now)
 	local actor = db.actor
 	if not obj or not entry or not actor or not actor:alive() then return end
+	-- a dead monster has left its group and has no memory lists: enable_memory_object on it crashes the engine
+	if not obj:alive() then return end
 	if (entry.next_awareness_time or 0) > now then return end
 	entry.next_awareness_time = now + AWARENESS_REFRESH_MS
 
@@ -706,6 +709,7 @@ local function spawn_phantom(section, kind, reason, lifetime_ms, variant, ctx)
 	if not sobj then return nil end
 	pcall(function() sobj:can_switch_offline(false) end)
 
+	gone[sobj.id] = nil
 	active[sobj.id] = {
 		section = section,
 		kind = kind,
@@ -835,6 +839,12 @@ function spawn_controller_dog(controller)
 	local ctx = { channel = "controller", source_id = controller and controller:id() or nil }
 	if event_block_reason(ctx) then return nil end
 	return spawn_mutant(ctx, "controller", "dog")
+end
+
+-- Console: fl sivol_psy_phantoms.set_fall_chance(100) - every bullet seems to kill first ( FALL_CHANCE is the default )
+function set_fall_chance(percent)
+	fall_chance = math.max(0, math.min(100, tonumber(percent) or FALL_CHANCE))
+	log("fall chance=%d", fall_chance)
 end
 
 -- Console test command:
@@ -1257,7 +1267,13 @@ end
 function is_phantom(obj_or_id)
 	local id = type(obj_or_id) == "number" and obj_or_id
 		or (obj_or_id and obj_or_id:id())
-	return id ~= nil and active[id] ~= nil
+	return id ~= nil and (active[id] ~= nil or gone[id] ~= nil)
+end
+
+-- One that was shot and only seems to die: bind_monster keeps no account of the hits.
+function is_falling(obj)
+	local entry = obj and active[obj:id()]
+	return entry ~= nil and entry.fall_until ~= nil
 end
 
 -- Live phantoms spawned for one source (controller id): { { id = ..., kind = "npc" | "monster" }, ... }.
@@ -1265,7 +1281,7 @@ end
 function source_phantoms(source_id)
 	local result = {}
 	for id, entry in pairs(active) do
-		if entry.source_id == source_id and not pending_release[id] then
+		if entry.source_id == source_id and not pending_release[id] and not entry.fall_until then
 			table.insert(result, { id = id, kind = entry.kind })
 		end
 	end
@@ -1276,7 +1292,7 @@ end
 function phantom_ids()
 	local result = {}
 	for id in pairs(active) do
-		if not pending_release[id] then table.insert(result, id) end
+		if not pending_release[id] and not active[id].fall_until then table.insert(result, id) end
 	end
 	return result
 end
@@ -1388,6 +1404,7 @@ local function update_contact(obj, entry, now)
 end
 
 local function expiry_reason(obj, entry, now)
+	if obj and not obj:alive() then return "dead" end
 	local lifetime = entry.lifetime_ms or 30000
 	if entry.contact_time then
 		if now - entry.contact_time >= lifetime then return "timeout" end
@@ -1396,6 +1413,59 @@ local function expiry_reason(obj, entry, now)
 	end
 	local actor = db.actor
 	if obj and actor and obj:position():distance_to(actor:position()) > FAR_RELEASE_DIST then return "far" end
+	return nil
+end
+
+-- True when it may go now: the picture with it is kept, or there is none to wait for.
+local function picture_kept(id, entry, reason, now)
+	if not SEEN_REASONS[reason] then return true end
+	if not entry.keep_asked then
+		local obj = level.object_by_id(id)
+		if not obj then return true end
+		entry.keep_asked = now
+		level.nlc_afterimage(obj)
+		return false
+	end
+	return now - entry.keep_asked >= KEEP_WAIT_MS or level.nlc_afterimage_kept(id)
+end
+
+-- The player's bullet: true = this one plays dead first. The hit goes through and is made deadly.
+local function try_fall(obj, entry, hit_data)
+	local actor = db.actor
+	if entry.fall_until then return true end
+	if pending_release[obj:id()] or not actor or hit_data.who_id ~= actor:id() or hit_data.hit_type ~= hit.fire_wound then return false end
+	if obj:position():distance_to(actor:position()) < FALL_MIN_DIST or lua_random(1, 100) > fall_chance then return false end
+	entry.fall_at = time_global()
+	entry.fall_until = entry.fall_at + lua_random(FALL_MS[1], FALL_MS[2])
+	entry.fall_kill = true
+	level.nlc_phantom_tell(obj, 0) -- a dead one does not slip apart
+	obj.health = 0.001 - obj.health -- a change, not the new value
+	log("fall id=%s section=%s for_ms=%d", tostring(obj:id()), entry.section, entry.fall_until - time_global())
+	return true
+end
+
+-- Called by the death callbacks of bind_monster and xr_motivator in place of everything else a death does.
+function on_death(obj)
+	local entry = obj and active[obj:id()]
+	if not entry then return end
+	entry.fall_kill = nil
+	pending_psy_hits[obj:id()] = nil
+	level.nlc_phantom_tell(obj, 0)
+	-- killed by something else: it falls all the same
+	if not entry.fall_until then
+		entry.fall_at = time_global()
+		entry.fall_until = entry.fall_at + lua_random(FALL_MS[1], FALL_MS[2])
+	end
+end
+
+local function fall_update(obj, entry, now)
+	if entry.fall_kill and obj and obj:alive() and now - entry.fall_at > 150 then -- the hit was not enough
+		entry.fall_kill = nil
+		obj:kill(db.actor)
+		return nil
+	end
+	if now >= entry.fall_until or not obj then return "dead" end
+	if now - entry.fall_at > 500 and obj:position():distance_to(db.actor:position()) < FALL_NEAR_DIST then return "dead" end
 	return nil
 end
 
@@ -1421,30 +1491,42 @@ local function on_update()
 		end
 	end
 	for id, reason in pairs(pending_release) do
-		table.insert(releases, { id = id, reason = reason })
+		local entry = active[id]
+		if not entry or picture_kept(id, entry, reason, now) then
+			table.insert(releases, { id = id, reason = reason })
+		end
 	end
 	for id, entry in pairs(active) do
 		if not pending_release[id] then
 			local sobj = alife():object(id)
-			if not sobj then
+			if not sobj then -- somebody else released it
 				active[id] = nil
+				pending_psy_hits[id] = nil
+				run_on_done(entry, "lost")
 			else
 				local obj = level.object_by_id(id)
 				configure_client(obj, entry)
-				if obj and entry.kind == "npc" and entry.configured
+				if entry.fall_until then
+					local gone = fall_update(obj, entry, now)
+					if gone then queue_release(id, gone) end
+				elseif obj and entry.kind == "npc" and entry.configured
 					and now >= (entry.next_inventory_audit or 0) then
 					audit_stalker_inventory(obj, entry, now, false)
 				end
-				force_actor_awareness(obj, entry, now)
-				update_contact(obj, entry, now)
+				if not entry.fall_until then
+					force_actor_awareness(obj, entry, now)
+					update_contact(obj, entry, now)
+				end
 			end
-			local expiry = sobj and expiry_reason(level.object_by_id(id), entry, now)
+			local expiry = sobj and not entry.fall_until and expiry_reason(level.object_by_id(id), entry, now)
 			if expiry then
-				table.insert(releases, { id = id, reason = expiry })
+				queue_release(id, expiry)
+			elseif entry.fall_until then
+				-- it lies there for a moment
 			elseif sobj and entry.source_id then
 				local source = alife():object(entry.source_id)
 				if not is_server_object_alive(source) then
-					table.insert(releases, { id = id, reason = "source_gone" })
+					queue_release(id, "source_gone")
 				end
 			end
 		end
@@ -1492,6 +1574,7 @@ local function on_monster_before_hit(obj, hit_data)
 	local power = tonumber(hit_data.power) or 0
 	local full_power = tonumber(hit_data.full_power) or 0
 	if math.max(power, full_power) <= 0 then return end
+	if try_fall(obj, active[obj:id()], hit_data) then return end
 	hit_data.ignore_hit = true
 	queue_release(obj:id(), "hit")
 end
@@ -1511,19 +1594,20 @@ local function on_npc_before_hit(obj, hit_data)
 	local power = tonumber(hit_data.power) or 0
 	local full_power = tonumber(hit_data.full_power) or 0
 	if math.max(power, full_power) <= 0 then return end
+	if try_fall(obj, active[obj:id()], hit_data) then return end
 	hit_data.ignore_hit = true
 	queue_release(obj:id(), "hit")
 end
 
 local function on_monster_hit(obj, amount)
 	-- Fallback for engine hit paths that do not invoke entity_alive_before_hit.
-	if obj and active[obj:id()] and (tonumber(amount) or 0) > 0 then
+	if obj and active[obj:id()] and not active[obj:id()].fall_until and (tonumber(amount) or 0) > 0 then
 		queue_release(obj:id(), "hit_fallback")
 	end
 end
 
 local function on_npc_hit(obj, amount)
-	if obj and active[obj:id()] and (tonumber(amount) or 0) > 0 then
+	if obj and active[obj:id()] and not active[obj:id()].fall_until and (tonumber(amount) or 0) > 0 then
 		queue_release(obj:id(), "hit_fallback")
 	end
 end
@@ -1557,6 +1641,7 @@ local function on_monster_net_destroy(obj)
 	local id = obj:id()
 	local entry = active[id]
 	active[id] = nil
+	gone[id] = nil
 	pending_release[id] = nil
 	pending_psy_hits[id] = nil
 	run_on_done(entry, "net_destroy")

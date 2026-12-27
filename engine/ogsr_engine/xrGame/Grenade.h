@@ -38,6 +38,7 @@ public:
     virtual void OnH_B_Chield() { inherited::OnH_B_Chield(); }
 
     virtual void Hit(SHit* pHDS);
+    bool nlc_detonate(u16 who) override;
 
     void PutNextToSlot();
     void nlc_finish_thrown(); // NLC: the eThrowEnd cleanup, also used for an interrupted throw

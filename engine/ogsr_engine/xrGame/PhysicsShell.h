@@ -336,6 +336,7 @@ public:
     virtual void EnableCollision() = 0;
     virtual void SetRemoveCharacterCollLADisable() = 0;
     virtual void DisableCharacterCollision() = 0;
+    virtual bool nlc_pass_characters(bool on) = 0; // NLC: the same with a way back; returns what it was
     virtual void PureStep(float step = fixed_step) = 0;
     virtual void SetGlTransformDynamic(const Fmatrix& form) = 0;
     virtual void CollideAll() = 0;
@@ -358,6 +359,9 @@ public:
     virtual Fmatrix& ObjectInRoot() = 0;
     virtual void ObjectToRootForm(const Fmatrix& form) = 0;
     virtual void SetPrefereExactIntegration() = 0;
+    // NLC: a frozen body ( docs/ANOMALY_VISUALS_DESIGN.md 5.12d E )
+    virtual bool nlc_build_statue(IKinematics* K, const xr_vector<Fmatrix>& pose) = 0;
+    virtual void nlc_statue_callbacks() = 0;
     virtual ~CPhysicsShell();
     // build_FromKinematics		in returns elements  & joint pointers according bone IDs;
     DECLARE_SCRIPT_REGISTER_FUNCTION

@@ -297,6 +297,11 @@ void CBaseMonster::reinit()
     nlc_siege_reset(); // NLC
     nlc_evade_reset(); // NLC
     m_nlc_restr_left = m_nlc_restr_stuck = 0;
+    m_nlc_fly = {};
+    m_nlc_grip = {};
+    m_nlc_fly_ready = 0;
+    m_nlc_fly_zone = m_nlc_fly_zone2 = u16(-1);
+    m_nlc_fly_ready2 = 0;
     nlc_pos_reinit(); // NLC
     m_nlc_snake = SNlcSnake(); // NLC shared weave
     m_nlc_blend_fix_resolved = false; // NLC 13.1: resolve the clips again on the current visual
@@ -373,6 +378,7 @@ BOOL CBaseMonster::net_Spawn(CSE_Abstract* DC)
 
 void CBaseMonster::net_Destroy()
 {
+    nlc_eat_stop(); // NLC: before the model goes back to the pool
     m_pPhysics_support->SyncNetState();
     // функция должена быть вызвана перед inherited
     if (m_controlled)

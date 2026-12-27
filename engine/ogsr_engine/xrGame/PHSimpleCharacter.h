@@ -115,6 +115,8 @@ protected:
     bool b_jumping;
     u32 m_nlc_jump_grace{}; // NLC 19.2: steps left in which b_lose_control stays set after a jump
     u32 m_nlc_launch{}; // NLC: steps left of a throw (nlc_launch)
+    float m_nlc_slow_fall{}; // NLC: m/s, 0 = off (nlc_set_slow_fall)
+    float m_nlc_fall_top{}, m_nlc_fall_y{}; // highest point since the last contact, height after the last step
 
 public:
     virtual void nlc_set_jump_grace(u32 steps) { m_nlc_jump_grace = steps; }
@@ -126,6 +128,8 @@ public:
         m_nlc_launch = steps;
         b_lose_control = b_lose_control || steps;
     }
+    virtual void nlc_set_slow_fall(float speed);
+    virtual float nlc_fallen() const { return m_nlc_slow_fall > 0.f ? std::max(m_nlc_fall_top - m_nlc_fall_y, 0.f) : 0.f; }
 
 protected:
     bool b_clamb_jump;

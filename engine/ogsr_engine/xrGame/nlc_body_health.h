@@ -59,11 +59,12 @@ public:
     // the weights). BeginZoneHit resolves the weights for the next OnHit and returns the bone of the main
     // part for the wound (BI_NONE: no profile, the hit stays as it is).
     u16 BeginZoneHit(SHit* hit);
+    void NoteZoneGuard(const SHit* hit); // only whether the guard counts for it ( actor_hit_no_guard ); for the records of hits that are not dealt
     // the profile section of the last BeginZoneHit ("" when the hit had none); scripts read their own keys from it
     const shared_str& ZoneProfile() const { return m_zone_profile; }
     // NLC: one-shot guard (docs/damage_model/DESIGN_actor_damage_model.md A4, 15.1). Returns the guarded health
     // of a part (body_part::all = the single health pool when the system is off).
-    bool GuardHitType(u32 hit_type) const { return hit_type < 32 && (m_guard_types & (1u << hit_type)); }
+    bool GuardHitType(u32 hit_type) const { return hit_type < 32 && !m_zone_no_guard && (m_guard_types & (1u << hit_type)); }
     float Guard(u8 part, float before, float after);
     bool GuardWould(u8 part, float before, float after) const; // no state change (god-mode record)
     void OnRadiation(float health_lost);
@@ -214,6 +215,10 @@ private:
     float m_limb_overflow_k{1.f}; // share of the damage a limb at its floor cannot take that goes to the torso
     // anomaly hit profile of the hit being processed (BeginZoneHit -> OnHit)
     bool m_zone_hit{};
+    bool m_zone_no_guard{}; // key actor_hit_no_guard of the zone: whoever is caught in it may die at once, whatever [nlc_body_health] guards
+    bool m_zone_landing{}; // key nlc_land_guarded: the landing after a throw, for the one-shot guard one hit with the punch before it
+    float m_guard_punch[body_part::count]{}; // white + green before that punch
+    u32 m_guard_punch_at{}; // when; a landing without one just before ( broken loose from a Whirligig ) stands for itself
     u8 m_zone_main{body_part::torso};
     float m_zone_w[body_part::count]{};
     shared_str m_zone_profile;

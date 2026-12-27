@@ -209,6 +209,7 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
         // CustomZone
         .def("enable_anomaly", &CScriptGameObject::EnableAnomaly)
         .def("disable_anomaly", &CScriptGameObject::DisableAnomaly)
+        .def("nlc_anomaly_sleep", &CScriptGameObject::nlc_anomaly_sleep)
         .def("set_ignore_any", &CScriptGameObject::SetIgnoreAny)
         .def("get_anomaly_power", &CScriptGameObject::GetAnomalyPower)
         .def("set_anomaly_power", &CScriptGameObject::SetAnomalyPower)

@@ -1,0 +1,37 @@
+#include "common.h"
+#include "nlc_film.h"
+
+// NLC: Kisel where no light of the sky comes ( docs/ANOMALY_VISUALS_DESIGN.md 5.21 B ): its folds shimmer by themselves, a very faint purple. A fifth of what
+// a touch lights ( nlc_film_wave.ps ). In the open there is nothing of it, by night neither. Added after the lighting. vertex red: strength of the zone
+
+uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio ( nlc_particle.h )
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+p_particle_out main(v2p_nlc_film I)
+{
+    float dim = 1.0f - nlc_ss(0.10f, 0.40f, gbuf_unpack_hemi(s_position.SampleLevel(smp_nofilter, I.tctexgen.xy / I.tctexgen.w, 0).w));
+    clip(dim - 0.01f);
+    SNlcFilm F = nlc_film_at(I);
+    clip(F.keep - 0.01f);
+
+    const float s = saturate(I.c.r);
+    const float2 x = F.x + nlc_film_own();
+    float fold = nlc_film_fold(F, nlc_film_creep(F, x));
+    float swell = 0.72f + 0.28f * sin(timers.x * 0.7f + 6.0f * nlc_film_cloud(F, x + timers.x * 0.02f, 0.5f).g);
+    float f = saturate(nlc_film_mask(F, x, s) * nlc_film_thick(F, x, s) * 1.4f) * (0.10f + 0.90f * fold * fold) * swell;
+
+    const float day = saturate(nlc_ptcl_env.x + nlc_ptcl_env.y);
+    float3 glow = float3(0.60f, 0.36f, 1.0f) * (lerp(0.32f, 0.20f, day) * 0.20f * f * dim * F.keep * I.c.a * I.fog * I.fog);
+    float lum = dot(glow, 0.333f);
+    clip(lum - 0.0003f);
+
+    p_particle_out O;
+    O.main = float4(glow, saturate(lum));
+    O.additional = 0.0f;
+    return O;
+}

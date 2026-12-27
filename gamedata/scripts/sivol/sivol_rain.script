@@ -15,6 +15,7 @@ local BURN_RES_MULT     =  0.10 -- +10% at full rain intensity
 local cached_intensity  = 0     -- 0..1, current effective rain exposure (0 if sheltered/no rain)
 local effects_applied   = false
 local active_armor_id   = nil
+local frozen_till       = 0     -- until then the wet suit gives no heat protection ( sivol_rain.freeze )
 
 -- ======================= SHELTER + INTENSITY =======================
 
@@ -53,7 +54,7 @@ local function apply_rain_armor_effects()
 
     sivol.outfit_stats.set("rain", armor:id(), {
         shock_protection = { mode = "add", value = ELECTRIC_RES_MULT * cached_intensity },
-        burn_protection  = { mode = "add", value = BURN_RES_MULT * cached_intensity },
+        burn_protection  = { mode = "add", value = time_global() < frozen_till and 0 or BURN_RES_MULT * cached_intensity },
     })
     sivol.outfit_stats.recompute(armor)
 
@@ -74,6 +75,13 @@ local function remove_rain_armor_effects()
 
     active_armor_id = nil
     effects_applied = false
+end
+
+-- Snezhnaya bursts on the player ( sivol_chill.caught ): water that freezes keeps no cold out. The update loop gives the bonus back
+function sivol_rain.freeze()
+    if not effects_applied then return end
+    frozen_till = time_global() + 1000
+    apply_rain_armor_effects()
 end
 
 -- ======================= UPDATE LOOP =======================

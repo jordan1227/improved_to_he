@@ -18,6 +18,17 @@ public:
 
     virtual void MarkAsHot(bool is_hot){};
 
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.15 ): the parts of this model get shaders with holes that grow ( IRenderable::nlc_eaten ), 0 = as they were
+    enum : u32
+    {
+        nlcWhole = 0,
+        nlcEatenFlesh,
+        nlcEatenBones,
+        nlcFrosted, // rime that follows the cold ( nlc_frosted.h ); parts without such a shader stay as they are
+        nlcWet, // Kisel's film ( nlc_wet_deffer.h ), the same way
+    };
+    virtual void nlc_set_eaten(u32 kind) {}
+
     virtual IKinematics* dcast_PKinematics() { return nullptr; }
     virtual IKinematicsAnimated* dcast_PKinematicsAnimated() { return nullptr; }
     virtual IParticleCustom* dcast_ParticleCustom() { return nullptr; }

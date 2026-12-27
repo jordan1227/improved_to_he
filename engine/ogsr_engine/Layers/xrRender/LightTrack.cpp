@@ -84,6 +84,46 @@ const float hdir[lt_hemisamples][3] = {
 };
 #pragma warning(pop)
 
+// NLC: the share of the outdoor sky light ( 0 .. 1 ) that reaches a place, for things without a model of their own ( the litter of an
+// anomaly, docs/PARTICLE_LIGHTING_DESIGN.md 16 ): rays to the upper sky as calc_sky_hemi_value, static lamps with the weight that
+// CROS_impl::update gives them next to the sky. About 20 rays: ask once per place
+float nlc_sky_share(const Fvector& at)
+{
+    if (!g_pGameLevel)
+        return 1.f;
+    float open = 0.f, all = 0.f;
+    for (const auto& h : hdir)
+    {
+        if (h[1] < 0.4f) // the horizon is hidden by hills and trees outdoors too
+            continue;
+        Fvector dir;
+        dir.set(h[0], h[1], h[2]).normalize();
+        all += dir.y;
+        if (!g_pGameLevel->ObjectSpace.RayTest(at, dir, 50.f, collide::rqtStatic, nullptr, nullptr))
+            open += dir.y;
+    }
+
+    float lamps = 0.f;
+    xr_vector<ISpatial*> near_lights;
+    g_SpatialSpace->q_box(near_lights, 0, STYPE_LIGHTSOURCEHEMI, at, Fvector{0.5f, 0.5f, 0.5f});
+    for (const auto& spatial : near_lights)
+    {
+        const light* L = smart_cast<light*>(spatial->dcast_Light());
+        if (!L || !L->flags.bStatic)
+            continue;
+        Fvector dir;
+        const float d = dir.sub(at, L->position).magnitude();
+        if (d > L->range || d < 0.05f)
+            continue;
+        const float a = 1.f / (L->attenuation0 + L->attenuation1 * d + L->attenuation2 * d * d) - d * L->falloff;
+        if (a <= 0.f || g_pGameLevel->ObjectSpace.RayTest(L->position, dir.div(d), d, collide::rqtStatic, nullptr, nullptr))
+            continue;
+        lamps += (L->color.r + L->color.g + L->color.b) / 3.f * a * 0.5f * ps_r2_dhemi_light_scale / ps_r2_dhemi_sky_scale;
+    }
+    // under a few branches it is still the open
+    return std::min(open / (all * 0.7f) + std::min(lamps, 0.8f), 1.f);
+}
+
 inline void CROS_impl::accum_hemi(float* hemi_cube, const Fvector3& dir, const float scale)
 {
     if (dir.x > 0)

@@ -21,6 +21,7 @@ struct v2p_nlc_particle
 // engine values ( Blender_Recorder_StandartBinding.cpp nlc_ptcl_* ), read by both stages
 uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio ( 0 underground ), z: floor, w: strength ( 0 = off )
 uniform float4 nlc_ptcl_env2; // x: rain map valid, y: camera sky openness ( fallback ), z: fog fix, w: debug view
-uniform float4 nlc_ptcl_env3; // x: curve ( exponent on the weather light )
+uniform float4 nlc_ptcl_env3; // x: curve ( exponent on the weather light ), y: share of the sky light in nlc_ptcl_env.x
+uniform float4 nlc_ptcl_class; // per draw: x: emissive share of this effect ( 0 lit .. 1 emissive ), y: missing share of the sky light ( rooms )
 
 #endif // NLC_PARTICLE_H

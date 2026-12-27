@@ -89,6 +89,15 @@ void CGrenade::Hit(SHit* pHDS)
     inherited::Hit(pHDS);
 }
 
+bool CGrenade::nlc_detonate(u16 who)
+{
+    if (H_Parent() || getDestroy() || !Useful()) // a thrown one has its own fuse
+        return false;
+    CExplosive::SetCurrentParentID(who);
+    Destroy();
+    return true;
+}
+
 BOOL CGrenade::net_Spawn(CSE_Abstract* DC)
 {
     BOOL ret = inherited::net_Spawn(DC);

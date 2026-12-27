@@ -1,0 +1,16 @@
+// NLC: the fog of Snezhnaya while there is no haze ( docs/ANOMALY_VISUALS_DESIGN.md 5.12d A ): the lit blend particle ( nlc_particle_ps.h ) without a
+// depth test: it goes a little on behind the ground, so no puff ends in a line there, and is thin right on it
+#define NLC_PTCL_MODE 1
+#include "common.h"
+#include "soft_particles.h"
+
+float nlc_cold_fade(float4 tctexgen, float4 hpos)
+{
+    if (ui3d_mode.x > 0.5f)
+        return soft_particles_fade(tctexgen, hpos);
+    const float depth = gbuffer_load_depth(tctexgen.xy / tctexgen.w), room = depth < 0.01f ? 1.0f : depth - tctexgen.w; // 0: the sky
+    return saturate(room / 0.42f + 0.45f) * smoothstep(0.5f, 1.6f, tctexgen.w); // nor across the camera
+}
+
+#define soft_particles_fade(t, h) nlc_cold_fade(t, h)
+#include "nlc_particle_ps.h"

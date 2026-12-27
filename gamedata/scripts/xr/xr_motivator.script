@@ -336,6 +336,14 @@ local gulags_bad={
 }
 function motivator_binder:death_callback(victim, who)
 	if self.object==nil then return end
+	-- sivol: a psy phantom only seems to die: no loot, reputation, news, corpse care ( docs/ANOMALY_VISUALS_DESIGN.md 5.33 )
+	if sivol_psy_phantoms.is_phantom(victim) then
+		self:clear_callbacks()
+		for _, vv in pairs(self.particles) do vv:on_death() end
+		smart_terrain.on_death(victim:id())
+		sivol_psy_phantoms.on_death(victim)
+		return
+	end
 	xrs_ai.npc_death_callback(self.object)
 	if rx_ai then rx_ai.npc_death(self.object,who) end
 	if who:id()==db.actor:id() then
@@ -477,6 +485,7 @@ function motivator_binder:update(delta)
 		if self.st.state_mgr then
 			self.st.state_mgr = nil
 		end
+		if sivol_psy_phantoms.is_phantom(self.object) then return end -- no corpse, it is gone in a moment
 		if not self.dead_tip then
 			self.object:set_tip_text("to_scan_body")
 			self.dead_tip = true

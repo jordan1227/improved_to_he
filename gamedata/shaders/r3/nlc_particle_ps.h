@@ -21,7 +21,6 @@ struct p_particle_out
 uniform float4 nlc_ptcl_torch0; // xyz: torch position ( world ), w: 1 / range^2 ( 0 = torch off )
 uniform float4 nlc_ptcl_torch1; // xyz: torch direction ( world ), w: cos of the half cone
 uniform float4 nlc_ptcl_torch2; // rgb: torch colour x strength, w: cos where the cone is full
-uniform float4 nlc_ptcl_class; // x: emissive share of this effect ( 0 lit .. 1 emissive ), set per draw
 
 // colour factor for a lit particle: weather light from the corners ( env, particle_nlc.vs ) + the player's torch per pixel,
 // blended toward 1 by the emissive share
@@ -55,6 +54,10 @@ p_particle_out main(v2p_nlc_particle I)
 
     result *= soft_particles_fade(I.tctexgen, I.hpos); // in a UI 3D model tile against its ground plane (soft_particles.h)
 
+#ifdef NLC_PTCL_ROOM
+    result.a *= NLC_PTCL_ROOM(I); // nlc_gas.ps
+#endif
+
     clip(result.a - (0.01f / 255.0f));
 
     const bool ui_tile = ui3d_mode.x > 0.5f;
@@ -66,6 +69,9 @@ p_particle_out main(v2p_nlc_particle I)
     [branch] if ((nlc_ptcl_env.w > 0.0f || nlc_ptcl_env2.w > 1.5f) && !ui_tile)
         light_k = nlc_ptcl_light(I.Pw, I.env);
     result.rgb *= light_k;
+#endif
+#ifdef NLC_PTCL_AFTER_LIGHT
+    result.rgb = NLC_PTCL_AFTER_LIGHT(result.rgb, I); // nlc_gas.ps
 #endif
 
     // fog: blend / alpha-add fade through alpha ( as particle.ps ); add and the multiply modes ignore alpha

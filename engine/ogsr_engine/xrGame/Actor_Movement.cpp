@@ -208,6 +208,16 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
         // return;
     }
 
+    { // NLC: whoever struggles in a Whirligig has to change the key ( CMincer::nlc_air_update )
+        const u32 held = mstate_wf & (mcFwd | mcBack | mcLStrafe | mcRStrafe), fresh = held & ~m_nlc_keys_held;
+        if (fresh & ~m_nlc_key_last)
+        {
+            m_nlc_key_last = fresh;
+            ++m_nlc_key_changes;
+        }
+        m_nlc_keys_held = held;
+    }
+
     // update player accel
     if (mstate_wf & mcFwd)
         vControlAccel.z += 1;
@@ -257,7 +267,7 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
             {
                 float jump_k = conditions().GetPower() / load_k;
                 jump_k = jump_k >= 0.3f ? std::min(jump_k, 1.5f) : 0.3f;
-                jump_k *= g_nlc_actor_field_speed_k; // NLC flytrap
+                jump_k *= std::min(g_nlc_actor_field_speed_k, m_nlc_film_k); // NLC flytrap, kisel, chill: the lower one
                 character_physics_support()->movement()->SetJumpUpVelocity(jump_k * m_fJumpSpeed);
 
                 mstate_real |= mcJump;
@@ -454,7 +464,7 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
 
                 const float legs_k = conditions().body().LegsSpeedK(!!bAccelerated, !!(mstate_real & mcSprint)); // NLC: legs health
                 scale *= legs_k;
-                scale *= g_nlc_actor_field_speed_k; // NLC flytrap: set from Lua, level.nlc_set_actor_field_speed
+                scale *= std::min(g_nlc_actor_field_speed_k, m_nlc_film_k); // the lower one. NLC flytrap: set from Lua, level.nlc_set_actor_field_speed; kisel: nlc_film_slow
 
                 vControlAccel.mul(scale);
                 cam_eff_factor = scale;
@@ -467,7 +477,7 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
                 nlc_chain.load_speed_k = load_speed_k;
                 nlc_chain.speed_mult = m_fMovementSpeedMultiplier;
                 nlc_chain.legs_k = legs_k;
-                nlc_chain.field_k = g_nlc_actor_field_speed_k;
+                nlc_chain.field_k = std::min(g_nlc_actor_field_speed_k, m_nlc_film_k);
                 nlc_chain.target = vControlAccel.magnitude() * 0.1f;
                 nlc_chain.valid = true;
             }
@@ -522,7 +532,13 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
 
     // NLC locomotion (docs/LOCOMOTION_DESIGN.md): the commanded velocity follows this target with inertia.
     // Keys = a scaled ground target exists this frame (CanMove, talking etc. already cleared the move bits).
+    m_nlc_wish.set(vControlAccel.x, 0.f, vControlAccel.z);
+    if (cam_eff_factor > EPS)
+        m_nlc_wish.mul(0.1f);
+    else // in the air the keys have no speed, only a way
+        m_nlc_wish.normalize_safe();
     nlc_loco_shape(this, vControlAccel, cam_eff_factor > EPS, mstate_real, nlc_accelerated, dt, nlc_chain);
+    m_nlc_own.set(vControlAccel.x * 0.1f, 0.f, vControlAccel.z * 0.1f);
 }
 
 #define ACTOR_ANIM_SECT "actor_animation"
@@ -726,7 +742,7 @@ bool CActor::CanRun()
 
 bool CActor::CanSprint()
 {
-    bool can_Sprint = CanAccelerate() && !conditions().IsCantSprint() && CanRun() && InventoryAllowSprint();
+    bool can_Sprint = CanAccelerate() && !conditions().IsCantSprint() && CanRun() && InventoryAllowSprint() && !nlc_film_no_sprint();
 
     return can_Sprint;
 }

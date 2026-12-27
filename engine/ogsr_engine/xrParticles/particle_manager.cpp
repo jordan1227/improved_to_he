@@ -172,7 +172,7 @@ void CParticleManager::Render(int)
 {
 }
 
-void CParticleManager::Transform(int alist_id, const Fmatrix& full, const Fvector& vel)
+void CParticleManager::Transform(int alist_id, const Fmatrix& full, const Fvector& vel, bool nlc_tilt)
 {
     // Execute the specified action list.
     ParticleActions* pa = GetActionListPtr(alist_id);
@@ -191,7 +191,7 @@ void CParticleManager::Transform(int alist_id, const Fmatrix& full, const Fvecto
         if (!it)
             continue;
 
-        BOOL r = it->m_Flags.is(ParticleAction::ALLOW_ROTATE);
+        BOOL r = nlc_tilt || it->m_Flags.is(ParticleAction::ALLOW_ROTATE);
 
         it->Transform(r ? full : mT);
 

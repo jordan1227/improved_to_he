@@ -38,4 +38,6 @@ public:
 
     virtual float GetHotness() { return 0.0; }
     virtual float GetTransparency() { return 0.0; }
+    // NLC: a body that an anomaly dissolves ( nlc_eaten.h ). share: whole hundredths = bones gone, fraction = flesh gone; ground: world height under it
+    virtual void nlc_eaten(float& share, float& ground) {}
 };

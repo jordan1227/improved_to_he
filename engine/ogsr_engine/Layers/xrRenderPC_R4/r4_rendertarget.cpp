@@ -329,6 +329,8 @@ CRenderTarget::CRenderTarget()
     s_blur.create("ogsr_blur");
     s_dof.create("ogsr_dof");
     s_gasmask_dudv.create("ogsr_gasmask");
+    s_nlc_frost.create("nlc_frost");
+    nlc_lens_create(rt_Postprocess_0->dwWidth, rt_Postprocess_0->dwHeight); // NLC: Flytrap and Matrix
     s_fakescope.create("ogsr_fakescope"); // crookr
     s_nightvision.create("ogsr_nightvision");
     s_heatvision.create("ogsr_heatvision");

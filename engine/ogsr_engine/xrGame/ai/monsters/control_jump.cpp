@@ -37,6 +37,7 @@ void CControlJump::reinit()
     nlc_pos_disarm();
     m_nlc_pos = false;
     m_nlc_last_pos = false;
+    m_nlc_risk = m_nlc_risk_on = false;
     m_nlc_glide_start = 0.f;
     m_nlc_ground_override.invalidate();
     m_nlc_closed_ok = m_nlc_next_clear_runout = m_nlc_clear_runout = false;
@@ -75,6 +76,9 @@ void CControlJump::load(LPCSTR section)
                 m_nlc_land_steps.push_back(std::min(d, 30.f));
         }
     }
+    m_nlc_land_aside = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_jump_land_aside", 0.f), 0.f, 60.f);
+    m_nlc_land_fit = !!READ_IF_EXISTS(pSettings, r_bool, section, "nlc_jump_land_fit", false);
+    m_nlc_land_place_anim = READ_IF_EXISTS(pSettings, r_string, section, "nlc_jump_land_place_anim", nullptr);
     m_nlc_relaunch_min_t = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_jump_relaunch_min_flight", 0.f), 0.f, 2.f); // NLC 15.7
     m_nlc_land_line = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_pos_land_line", 0.f), 0.f, 20.f); // NLC 13.5
     m_min_distance = READ_IF_EXISTS(pSettings, r_float, section, "jump_min_distance", 4.f);
@@ -109,6 +113,10 @@ void CControlJump::activate()
     // NLC (docs/CHIMERA_SNORK_HOP_DESIGN.md 3.1): a positioning jump keeps its own cooldowns and clips
     m_nlc_pos = m_data.flags.test(SControlJumpData::eNlcPosJump) && m_nlc_stock_saved;
     m_nlc_last_pos = false;
+    m_nlc_risk_on = m_nlc_risk && !m_nlc_pos && !m_object->anomaly_detector().nlc_suspended();
+    m_nlc_risk = false;
+    if (m_nlc_risk_on)
+        m_object->anomaly_detector().nlc_suspend(true);
 
     m_man->capture_pure(this);
     m_man->subscribe(this, ControlCom::eventAnimationEnd);
@@ -136,6 +144,11 @@ void CControlJump::on_release()
     // NLC flytrap: a jump cut short (another control took over, death) must not leave the zone undoing gravity
     if (m_object->m_nlc_jump_k < 0.999f)
         nlc_jump_done("released");
+    if (m_nlc_risk_on)
+    {
+        m_nlc_risk_on = false;
+        m_object->anomaly_detector().nlc_resume(); // each one is avoided again once it is out of it
+    }
 
     // NLC: owner-safe (a later control may have taken some of the captures; nlc-3.589.32 crash here)
     m_man->unlock_owned(this, ControlCom::eControlPath);
@@ -218,6 +231,8 @@ void CControlJump::start_jump(const Fvector& point)
     m_nlc_relaunch = 0;
     m_nlc_touch_ms = 0;
     m_nlc_ground_override.invalidate();
+    m_nlc_place_speed = 0.f;
+    m_nlc_run = {};
     m_time_started = 0;
     m_jump_time = 0;
     m_last_saved_pos_time = 0;
@@ -491,7 +506,7 @@ void CControlJump::update_frame()
                         natural = def->Speed();
                 const float left = glide->timeTotal - glide->timeCurrent;
                 if (left > 0.f)
-                    ad->set_speed(left / std::max(natural, 0.01f) / m_jump_time);
+                    ad->set_speed(left / std::max(natural, 0.01f) / m_jump_time / nlc_chilled_k()); // CControlAnimation::play takes the cold in, the flight does not
             }
         }
         if (CBaseMonster::nlc_evade_debug())
@@ -528,10 +543,28 @@ void CControlJump::update_frame()
 
         if (ctrl_move)
         {
-            ctrl_move->velocity_target = m_object->move().get_velocity_from_path();
+            ctrl_move->velocity_target = m_nlc_run.end ? m_nlc_run.speed(m_object->Position()) : m_object->move().get_velocity_from_path();
             ctrl_move->acc = flt_max;
         }
         //---------------------------------------------------------------------------------------------------------------------------------
+    }
+    else if (m_nlc_run.end && m_nlc_run.cut_short(m_object->Position()))
+    {
+        // docs/ANOMALY_VISUALS_DESIGN.md 5.20: its way is gone under the roll: it lands on its feet instead of rolling on the spot
+        if (m_object->nlc_jump_log())
+            Msg("~ [jump_hit] [%s]: its way is gone after %.1f m of %.1f m", m_object->cName().c_str(), m_object->Position().distance_to_xz(m_nlc_run.from), m_nlc_run.len);
+        m_nlc_run.len = 0.f;
+        if (SControlMovementData* ctrl_move = (SControlMovementData*)m_man->data(this, ControlCom::eControlMovement))
+            ctrl_move->velocity_target = 0.f;
+        IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(m_object->Visual());
+        if (m_nlc_land_place_anim && skel && !m_nlc_ground_override.valid())
+            if (const MotionID feet = skel->ID_Cycle_Safe(m_nlc_land_place_anim); feet.valid() && !(feet == m_data.state_ground.motion))
+            {
+                m_nlc_ground_override = feet;
+                m_nlc_place_speed = 1.f;
+                m_anim_state_current = eStateGround;
+                select_next_anim_state();
+            }
     }
 
     // check if we landed
@@ -546,10 +579,13 @@ void CControlJump::update_frame()
 // for the planned time is multiplied by k, the zone makes gravity k^2 g while the body is in the air (CCustomZone, monster
 // branch) and the jump time is stretched by 1 / k, so the arc is the same, only slower; the glide clip, the landing test and
 // the relaunch check follow the stretched time.
+// the cold without what freezes it to death: that slows the clips in the air as well
+float CControlJump::nlc_chilled_k() const { return 1.f - m_object->nlc_cold_drag(0.10f, 0.20f); }
+
 void CControlJump::nlc_launch()
 {
     CPHMovementControl* mc = m_object->character_physics_support()->movement();
-    const float tk = m_object->nlc_time_k();
+    const float tk = m_object->nlc_flytrap_k();
     m_nlc_planned_time = m_jump_time;
     // NLC 16.2: the launch line and the probe (+60 / +120 ms in update_frame)
     m_nlc_stuck_logged = false;
@@ -584,6 +620,17 @@ void CControlJump::nlc_launch()
         if (Device.dwTimeGlobal < m_object->m_nlc_time_log_end)
             Msg("~ [flytrap_jump] [%s] launch k %.2f: speed %.1f -> %.1f m/s, time %.2f -> %.2f s, %.1f m to the target", m_object->cName().c_str(), tk, speed,
                 speed * tk, m_nlc_planned_time, m_jump_time, m_target_position.distance_to(m_object->Position()));
+    }
+    else if (const float ck = 0.4f + 0.6f * nlc_chilled_k(); ck < 0.98f && !m_nlc_pos && m_jump_time > EPS_L)
+    {
+        // chilled in Snezhnaya ( docs/ANOMALY_VISUALS_DESIGN.md 5.12i B ): stiff legs, it takes off weaker and comes down short. A leap onto a place
+        // it has chosen keeps its force, or it would miss it
+        Fvector v;
+        v.sub(m_target_position, m_object->Position());
+        TransferenceToThrowVel(v, m_jump_time, ph_world->Gravity());
+        mc->JumpV(v.mul(ck));
+        m_jump_time *= ck;
+        m_object->m_nlc_jump_k = 1.f;
     }
     else
     {
@@ -666,25 +713,48 @@ void CControlJump::grounding()
     string256 fails;
     fails[0] = 0;
     bool built = false;
-    for (u32 i = 0; i <= m_nlc_land_steps.size() && !built; ++i)
+    float run_len = 0.f, run_aside = 0.f; // of the built line, when it is a shorter one
+    Fvector run_to{};
+    const u32 ways = m_nlc_land_aside > 0.f ? 3 : 1; // straight on, then to both sides
+    for (u32 n = 0; n <= m_nlc_land_steps.size() * ways && !built; ++n)
     {
+        const u32 i = n == 0 ? 0 : (n - 1) / ways + 1, way = n == 0 ? 0 : (n - 1) % ways;
         const float d = i == 0 ? first_line : m_nlc_land_steps[i - 1];
         if (i > 0 && d >= first_line)
             continue; // shorter lines only
         if (i > 0)
             m_man->path_stop(this); // review: a retry must not read the failed attempt's path as built
-        Fvector target_position;
-        target_position.mad(m_object->Position(), m_object->Direction(), d);
+        Fvector target_position, ahead = m_object->Direction();
+        const float aside = way == 0 ? 0.f : way == 1 ? m_nlc_land_aside : -m_nlc_land_aside;
+        if (way)
+            ahead.setHP(ahead.getH() + deg2rad(aside), ahead.getP());
+        target_position.mad(m_object->Position(), ahead, d);
         const bool into_anomaly = m_nlc_clear_runout && !m_object->anomaly_detector().nlc_segment_clear(m_object->Position(), target_position, true);
         built = !into_anomaly && m_man->build_path_line(this, target_position, u32(-1), m_data.state_ground.velocity_mask | MonsterMovement::eVelocityParameterStand);
-        if (!built && m_object->nlc_jump_log())
+        if (built && (i > 0 || (m_nlc_pos_land_clip && d < m_build_line_distance)))
+        {
+            run_len = d;
+            run_aside = aside;
+            run_to = target_position;
+        }
+        if (!built && way == 0 && m_object->nlc_jump_log()) // the lines aside are not listed: fails holds 256
         {
             string64 one;
             xr_sprintf(one, "%s%.1f m: %s", fails[0] ? "; " : "", d, into_anomaly ? "into an anomaly" : m_man->path_builder().nlc_special_fail_text());
             xr_strcat(fails, one);
         }
         else if (built && i > 0 && m_object->nlc_jump_log())
-            Msg("~ [jump_hit] [%s]: run-out on a shorter line, %.1f m (%s)", m_object->cName().c_str(), d, fails);
+            Msg("~ [jump_hit] [%s]: run-out on a shorter line, %.1f m, %.0f deg aside (%s)", m_object->cName().c_str(), d, aside, fails);
+    }
+
+    // docs/ANOMALY_VISUALS_DESIGN.md 5.18: how long the landing clip will take
+    float clip_time = 0.f;
+    IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(m_object->Visual());
+    if ((m_nlc_land_fit && run_len > 0.f) || (m_nlc_land_place_anim && !built))
+    {
+        const bool quick = m_nlc_ground_override.valid();
+        const float k = quick ? 1.f : m_nlc_pos ? m_nlc_pos_land_speed : m_nlc_cur_ground_speed;
+        clip_time = m_man->animation().motion_time(quick ? m_nlc_ground_override : m_data.state_ground.motion, m_object->Visual()) / std::max(k * m_object->nlc_time_k(), 0.05f);
     }
 
     if (!built)
@@ -706,6 +776,13 @@ void CControlJump::grounding()
         m_man->dir_stop(this);
         nlc_jump_done("landed"); // NLC flytrap
         m_velocity_bounced = false; // no path to finish: the landing clip's end stops the jump
+        // a roll on the spot looks wrong: it lands on its feet and is open for as long
+        if (m_nlc_land_place_anim && skel && !m_nlc_ground_override.valid() && clip_time > 0.f)
+            if (const MotionID feet = skel->ID_Cycle_Safe(m_nlc_land_place_anim); feet.valid() && !(feet == m_data.state_ground.motion))
+            {
+                m_nlc_ground_override = feet;
+                m_nlc_place_speed = std::clamp(m_man->animation().motion_time(feet, m_object->Visual()) / clip_time, 0.3f, 2.f);
+            }
         m_time_started = 0;
         m_jump_time = 0;
         m_anim_state_current = eStateGround;
@@ -726,6 +803,20 @@ void CControlJump::grounding()
         // lock dir
         m_man->dir_stop(this);
 
+        if (m_nlc_land_fit && run_len > 0.f)
+        {
+            m_nlc_run.start(m_object->Position(), run_len, clip_time);
+            m_velocity_bounced = false; // the end of the clip ends the jump, not the end of the line
+            if (SControlDirectionData* turn = fis_zero(run_aside) ? nullptr : (SControlDirectionData*)m_man->data(this, ControlCom::eControlDir))
+            {
+                float yaw, target;
+                m_man->direction().get_heading(yaw, target);
+                turn->heading.target_angle = m_man->direction().angle_to_target(run_to);
+                turn->heading.target_speed = angle_difference(yaw, turn->heading.target_angle) / 0.2f;
+                turn->linear_dependency = false; // on_release puts it back
+            }
+        }
+
         nlc_jump_done("landed"); // NLC flytrap
         m_time_started = 0;
         m_jump_time = 0;
@@ -736,6 +827,8 @@ void CControlJump::grounding()
 
 void CControlJump::stop()
 {
+    if (m_nlc_run.end && m_object->nlc_jump_log())
+        Msg("~ [jump_hit] [%s]: the landing carried it %.1f m of %.1f m", m_object->cName().c_str(), m_object->Position().distance_to_xz(m_nlc_run.from), m_nlc_run.len);
     nlc_jump_done("ended"); // NLC flytrap
     // NLC: evasion pass diagnostics: where an upward jump ended, relative to the ai-map under it
     if (CBaseMonster::nlc_evade_debug() && (m_target_position.y - m_jump_start_pos.y > 1.f || m_object->nlc_jump_bounce_grace()))
@@ -897,7 +990,16 @@ void CControlJump::on_event(ControlCom::EEventType type, ControlCom::IEventData*
                 glide->timeCurrent = glide->timeTotal * m_nlc_glide_start;
                 share = 1.f - m_nlc_glide_start;
             }
-            ctrl_data->set_speed(glide->timeTotal * share / std::max(natural, 0.01f) / m_jump_time);
+            ctrl_data->set_speed(glide->timeTotal * share / std::max(natural, 0.01f) / m_jump_time / nlc_chilled_k()); // play() takes the cold in, the flight does not
+        }
+        // docs/ANOMALY_VISUALS_DESIGN.md 5.18: on its feet, as long as the roll would have taken
+        else if (m_anim_state_prev == eStateGround && m_nlc_place_speed > 0.f && m_man->animation().current_blend())
+        {
+            float natural = m_man->animation().current_blend()->speed;
+            if (IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(m_object->Visual()))
+                if (CMotionDef* def = ka->LL_GetMotionDef(m_man->animation().current_blend()->motionID))
+                    natural = def->Speed();
+            ctrl_data->set_speed(natural * m_nlc_place_speed * m_object->nlc_flytrap_k()); // the freeze: CControlAnimation::play
         }
         // 17.1: a positioning landing clip (the snork's somersault after a juke) at its armed speed
         else if (m_anim_state_prev == eStateGround && m_nlc_pos && !fsimilar(m_nlc_pos_land_speed, 1.f) && m_man->animation().current_blend())
@@ -906,7 +1008,7 @@ void CControlJump::on_event(ControlCom::EEventType type, ControlCom::IEventData*
             if (IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(m_object->Visual()))
                 if (CMotionDef* def = ka->LL_GetMotionDef(m_man->animation().current_blend()->motionID))
                     natural = def->Speed();
-            ctrl_data->set_speed(natural * m_nlc_pos_land_speed * m_object->nlc_time_k());
+            ctrl_data->set_speed(natural * m_nlc_pos_land_speed * m_object->nlc_flytrap_k());
         }
         // 14.2: select_next_anim_state has already moved current past the ground state (prev holds it), as for the glide test
         else if (m_anim_state_prev == eStateGround && !m_nlc_pos && !m_nlc_ground_override.valid() && !fsimilar(m_nlc_cur_ground_speed, 1.f) &&
@@ -917,7 +1019,7 @@ void CControlJump::on_event(ControlCom::EEventType type, ControlCom::IEventData*
             if (IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(m_object->Visual()))
                 if (CMotionDef* def = ka->LL_GetMotionDef(m_man->animation().current_blend()->motionID))
                     natural = def->Speed();
-            ctrl_data->set_speed(natural * m_nlc_cur_ground_speed * m_object->nlc_time_k()); // an explicit speed skips the Flytrap factor in play()
+            ctrl_data->set_speed(natural * m_nlc_cur_ground_speed * m_object->nlc_flytrap_k()); // an explicit speed skips the Flytrap factor in play()
         }
         else
             ctrl_data->set_speed(-1.f);
@@ -996,6 +1098,18 @@ bool CControlJump::can_jump(CObject* target)
     Fvector target_position;
     target->Center(target_position);
 
+    m_nlc_risk = false;
+    if (!m_nlc_closed_ok && m_object->anomaly_detector().nlc_takes_risks() && !m_object->movement().restrictions().accessible(target_position))
+    {
+        m_nlc_closed_ok = true;
+        const bool can = can_jump(target_position, aggressive_jump);
+        m_nlc_closed_ok = false;
+        if (can)
+            m_nlc_risk = m_object->anomaly_detector().nlc_spring_risk(target_position);
+        if (can && !m_nlc_risk)
+            m_nlc_refuse = "closed";
+        return m_nlc_risk;
+    }
     return can_jump(target_position, aggressive_jump);
 }
 

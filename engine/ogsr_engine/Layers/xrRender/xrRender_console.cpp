@@ -1,6 +1,8 @@
 #include "stdafx.h"
 
 #include "xrRender_console.h"
+#include "../../xr_3da/nlc_tendrils.h" // NLC
+#include "../../xr_3da/nlc_lens.h" // NLC
 #include "dxRenderDeviceRender.h"
 #include <..\NVIDIA_DLSS\DLSS\include\nvsdk_ngx.h>
 
@@ -232,9 +234,10 @@ float ps_ssfx_haze_density{1.f}; // global density multiplier
 float ps_r3_rain_wind_slant{1.f}; // NLC .212: the rain's lean for the cover tests ( 0 = straight down, 1 = as the drops, capped 30 deg ): .217 mode 0 the upwind test, mode 1 the map
 int ps_r3_rain_map_trees{}; // NLC .215: tree trunks in the rain depth map ( 0 = left out: no rain shadow of trees )
 float ps_r3_rain_map_radius{100.f}; // NLC .211: rain depth map radius in metres ( 0 = the old frustum fit, ~1 m texels )
-float ps_ssfx_haze_dist{60.f}; // m from the volume edge
-int ps_ssfx_haze_max{12}; // volumes drawn per frame
-int ps_ssfx_haze_samples{8}; // samples per volume ray
+// NLC .70: new names for ssfx_haze_dist ( 60 ) and ssfx_haze_max ( 12 ): user.ltx had the old values stored
+float ps_ssfx_haze_range{110.f}; // m from the volume edge, faded over the last 40 %
+int ps_ssfx_haze_limit{24}; // volumes kept, the nearest in all directions
+int ps_ssfx_haze_samples{8}; // samples per volume ray ( fewer for volumes that are small on the screen )
 int ps_ssfx_haze_split{}; // session: no haze on the left half ( ssfx_fog_split also )
 int ps_ssfx_haze_order{1}; // session: 0 before forward rendering, 1 after
 int ps_ssfx_haze_debug{}; // session: 1 scissor rects, 2 optical depth, 3 flat shapes, 4 zone light term only
@@ -999,8 +1002,8 @@ public:
     void Execute(LPCSTR) override
     {
         nlc_haze_dump();
-        Msg("~ [haze] last frame: %u volumes drawn, scissor cover %.0f %% of the screen; dist %.0f, max %d, samples %d, density %.2f, order %d, debug %d, light %.2f,%.2f,%.2f,%.2f",
-            ps_ssfx_haze_stat_drawn, ps_ssfx_haze_stat_cover * 100.f, ps_ssfx_haze_dist, ps_ssfx_haze_max, ps_ssfx_haze_samples, ps_ssfx_haze_density, ps_ssfx_haze_order,
+        Msg("~ [haze] last frame: %u volumes drawn, scissor cover %.0f %% of the screen; range %.0f, limit %d, samples %d, density %.2f, order %d, debug %d, light %.2f,%.2f,%.2f,%.2f",
+            ps_ssfx_haze_stat_drawn, ps_ssfx_haze_stat_cover * 100.f, ps_ssfx_haze_range, ps_ssfx_haze_limit, ps_ssfx_haze_samples, ps_ssfx_haze_density, ps_ssfx_haze_order,
             ps_ssfx_haze_debug, ps_ssfx_haze_light.x, ps_ssfx_haze_light.y, ps_ssfx_haze_light.z, ps_ssfx_haze_light.w);
     }
 };
@@ -1011,6 +1014,36 @@ class CCC_SsfxIlLightsInfo final : public IConsole_Command
 public:
     CCC_SsfxIlLightsInfo(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; }
     void Execute(LPCSTR) override { ps_ssfx_il_lights_info = 1; }
+};
+
+class CCC_NlcTendrilsInfo final : public IConsole_Command
+{
+public:
+    CCC_NlcTendrilsInfo(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; }
+    void Execute(LPCSTR) override
+    {
+        Msg("~ [tendrils] %s; drawn last frame: %.0f Greedies, %.0f vertices, %.3f ms of the processor for their shapes", ps_nlc_tendrils ? "on" : "off", ps_nlc_tendrils_stat.x,
+            ps_nlc_tendrils_stat.y, ps_nlc_tendrils_stat.z);
+        for (const SNlcTendrils& Z : nlc_tendrils_all())
+        {
+            const float d = Z.c.distance_to(Device.vCameraPosition);
+            Msg("~ [tendrils] %u: %.1f m away, seen %.0f %% ( wholly at %.0f m, gone at %.0f m ), %u strands, moving it %.3f ms", Z.id, d, Z.seen(d) * 100.f, Z.full, Z.gone, Z.count, Z.sim_ms);
+        }
+    }
+};
+
+class CCC_NlcLensInfo final : public IConsole_Command
+{
+public:
+    CCC_NlcLensInfo(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; }
+    void Execute(LPCSTR) override
+    {
+        Msg("~ [lens] %s; last frame: %.0f zones drawn, %.0f %% of the screen; %.0f older pictures kept since the start", ps_nlc_lens ? "on" : "off", ps_nlc_lens_stat.x,
+            ps_nlc_lens_stat.y * 100.f, ps_nlc_lens_stat.z);
+        for (const SNlcLens& Z : nlc_lens_all())
+            Msg("~ [lens] %u: %s, strength %d, radius %.1f m, %.1f m away, there %.0f %%", Z.id, Z.kind == eNlcLensFlytrap ? "Flytrap" : "Matrix", Z.tier + 1, Z.r,
+                Z.c.distance_to(Device.vCameraPosition), Z.k * 100.f);
+    }
 };
 
 class CCC_SsfxHazeReload final : public IConsole_Command
@@ -1038,9 +1071,9 @@ public:
         Fvector4 e, e2, e3;
         nlc_ptcl_env_values(e, e2, e3);
         const float raw = std::clamp(e.x + e.y * e2.y, 0.f, 1.f);
-        Msg("~ [ptcl] now: ambient ratio %.3f, sun ratio %.3f, camera sky %.2f -> light %.3f in the open at the camera ( ^%.2f, floor %.3f ), strength %.2f; "
+        Msg("~ [ptcl] now: ambient ratio %.3f ( sky picture x%.2f ), sun ratio %.3f, camera sky %.2f -> light %.3f in the open at the camera ( ^%.2f, floor %.3f ), strength %.2f; "
             "rain map %s, fog fix %d, debug %d, underground %d",
-            e.x, e.y, e2.y, std::max(std::pow(raw, e3.x), e.z), e3.x, e.z, e.w, e2.x > 0.5f ? "valid ( per-particle sky test )" : "not drawn ( camera openness )",
+            e.x, e3.z, e.y, e2.y, std::max(std::pow(raw, e3.x), e.z), e3.x, e.z, e.w, e2.x > 0.5f ? "valid ( per-particle sky test )" : "not drawn ( camera openness )",
             e2.z > 0.5f ? 1 : 0, int(e2.w), ps_ssfx_is_underground);
     }
 };
@@ -1492,10 +1525,15 @@ void xrRender_initconsole()
 
     // NLC: anomaly haze ( docs/ANOMALY_HAZE_DESIGN.md ), all live
     CMD4(CCC_Integer, "ssfx_haze", &ps_ssfx_haze, 0, 1);
+    CMD4(CCC_Integer, "nlc_tendrils", &ps_nlc_tendrils, 0, 1); // NLC: the Greedy's tendrils and hole
+    CMD1(CCC_NlcTendrilsInfo, "nlc_tendrils_info");
+    CMD4(CCC_Integer, "nlc_lens", &ps_nlc_lens, 0, 1); // NLC: the Flytrap's threads and the Matrix
+    CMD1(CCC_NlcLensInfo, "nlc_lens_info");
     CMD4(CCC_SsfxSessionInt, "ssfx_haze_particles", &ps_ssfx_haze_particles, 0, 1); // 0 = idle particles of hazed zones hidden
+    CMD4(CCC_Integer, "ssfx_haze_bodies", &ps_ssfx_haze_bodies, 0, 1); // cold air off frozen bodies: 1 = haze ( with ssfx_haze ), 0 = particles
     CMD4(CCC_Float, "ssfx_haze_density", &ps_ssfx_haze_density, 0.f, 4.f);
-    CMD4(CCC_Float, "ssfx_haze_dist", &ps_ssfx_haze_dist, 10.f, 150.f);
-    CMD4(CCC_Integer, "ssfx_haze_max", &ps_ssfx_haze_max, 1, 16);
+    CMD4(CCC_Float, "ssfx_haze_range", &ps_ssfx_haze_range, 20.f, 150.f);
+    CMD4(CCC_Integer, "ssfx_haze_limit", &ps_ssfx_haze_limit, 1, 32);
     CMD4(CCC_Integer, "ssfx_haze_samples", &ps_ssfx_haze_samples, 4, 16);
     CMD4(CCC_SsfxSessionInt, "ssfx_haze_split", &ps_ssfx_haze_split, 0, 1);
     CMD4(CCC_SsfxSessionInt, "ssfx_haze_order", &ps_ssfx_haze_order, 0, 1);

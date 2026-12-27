@@ -503,6 +503,46 @@ bool CScriptGameObject::nlc_push(Fvector dir, float speed, float up)
     return true;
 }
 
+// NLC: for sivol_anim_test only. Any mutant, whatever [nlc_ice_statue] allows
+bool CScriptGameObject::nlc_ice_statue(bool freeze)
+{
+    CCustomMonster* monster = smart_cast<CCustomMonster*>(&object());
+    if (!monster || monster->cast_stalker())
+        return false;
+    if (!freeze)
+        return !monster->g_Alive() && monster->nlc_cold_leave_now();
+    CCharacterPhysicsSupport* support = monster->character_physics_support();
+    if (!support || !monster->g_Alive() || monster->getDestroy())
+        return false;
+    monster->nlc_cold_add(100.f, 4.f, 0, true);
+    if (support->nlc_stands())
+        monster->nlc_cold_stiffen(600, monster->ID(), true);
+    else
+    {
+        support->nlc_statue_want();
+        monster->KillEntity(monster->ID());
+    }
+    return true;
+}
+
+// NLC: for sivol_anim_test only: the frozen body breaks, if the scripts allow it
+bool CScriptGameObject::nlc_ice_shatter()
+{
+    CCustomMonster* monster = smart_cast<CCustomMonster*>(&object());
+    CCharacterPhysicsSupport* support = monster ? monster->character_physics_support() : nullptr;
+    if (!support || monster->g_Alive() || !support->nlc_statue())
+        return false;
+    support->nlc_statue_shatter();
+    return true;
+}
+
+// NLC: frozen through now, dead or about to die of it ( nlc_corpse_clock, monster_parts )
+bool CScriptGameObject::nlc_frozen() const
+{
+    const CCustomMonster* monster = smart_cast<const CCustomMonster*>(&object());
+    return monster && monster->nlc_cold_through();
+}
+
 // NLC: placement tool (sivol_placer). Puts an unparented object at pos with angle in the o_Angle convention
 // (XYZ radians, as net_Spawn applies it: XFORM().setXYZ). fix_mode: 0 keeps each element's fixed state, 1 fixes
 // every element (frozen: no gravity, no integration), 2 releases every element (live physics). Velocities are

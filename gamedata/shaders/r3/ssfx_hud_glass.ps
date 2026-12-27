@@ -1,45 +1,77 @@
 /**
- * @ Description: HUD glass ( watch glass, model_hud_glass.s ) with rain drops
- * @ NLC: 2026-10-13. model_env_lq.ps plus the SSS 17 HUD rain drops: drops bend the reflection and add highlights and
- *        a little opacity where they sit. Intensity ssfx_hud_drops_1.y ( rain and cover, so none under a roof ).
+ * @ Description: glass of the watch ( model_hud_glass.s ): rain drops and frost
+ * @ NLC: 2026-10-13 with the SSS 17 HUD drops; 2026-12-25 real drops and frost ( nlc_watch_glass.h, docs/ANOMALY_VISUALS_DESIGN.md 5.11g ).
+ *        Output premultiplied, blend one / invsrcalpha: a highlight shines on clear glass too
  */
 
 #include "common.h"
-#include "screenspace_hud_raindrops.h"
+#include "nlc_eaten.h"
+#include "nlc_watch_glass.h"
 
 struct v2p
 {
     float2 tc0 : TEXCOORD0; // base
     float3 tc1 : TEXCOORD1; // environment
+    float4 tc2 : TEXCOORD2; // nlc_watch_glass.vs
     float3 c0 : COLOR0; // sun
     float fog : FOG;
 };
 
 TextureCube s_env; // Environment for forward rendering
+Texture2D s_ice_glass; // r: when the ice arrives, 0 at the edge; g: its height; b: noise ( as nlc_frost.ps )
+
+// the feathers of the visor, bent into a ring: p on this glass, 1 = its rim
+float3 frost_tex(float an, float d, float lod)
+{
+    const float u = abs(frac(an / 6.2831853f + 0.5f) * 2.0f - 1.0f);
+    return s_ice_glass.SampleLevel(smp_rtlinear, float2(0.02f + 0.96f * u, 0.006f + saturate(d) * (330.0f / 512.0f)), lod).rgb;
+}
 
 float4 main(v2p I) : SV_Target
 {
-    float drop_hl = 0;
-    if (ssfx_hud_drops_1.y > 0)
+    const float4 t_base = s_base.Sample(smp_base, I.tc0);
+    const float3 t_env = s_env.Sample(smp_rtlinear, I.tc1).rgb, light = I.c0;
+
+    float A = t_base.a;
+    float3 C = light * lerp(t_env, t_base.rgb, t_base.a) * 2.0f * A;
+    const float3 day = min(light * 2.0f, 1.1f); // what white things look like here
+
+    const float wet = nlc_wg_wet();
+    [branch] if (wet > 0.002f)
     {
-        float4 Layer0 = s_hud_rain.Sample(smp_base, (I.tc0 + float2(0, -ssfx_hud_drops_1.x * 0.01f)) * 1.0f);
-        float4 Layer1 = s_hud_rain.Sample(smp_base, I.tc0 * 2.5f);
-        float3 drops = ssfx_process_drops(Layer0, 0.1f, 0.4f) + ssfx_process_drops(Layer1, 0.2f, 1.0f);
-        drops.xy = clamp(drops.xy, -1.0f, 1.0f);
-        drops *= ssfx_hud_drops_1.y;
-        I.tc1.xz += drops.xy * 0.3f; // drops bend the reflection
-        drop_hl = saturate(drops.z);
+        const SNlcDrop D = nlc_wg_water(I.tc2.xy, timers.x, wet);
+        const float m = nlc_wg_ss(0.001f, 0.006f, D.h), q = max(1.0f - dot(D.d, D.d) / (D.r * D.r), 0.04f);
+        const float2 n = D.d / (D.r * sqrt(q)); // the slope: it falls away from the middle
+        const float rim = nlc_wg_ss(0.9f, 2.2f, length(n)) * m;
+        const float sky = clamp(n.y * 0.55f + n.x * 0.22f, 0.0f, 1.3f) * m, low = clamp(-n.y * 0.55f - n.x * 0.10f, 0.0f, 1.2f) * m;
+        const float2 s = float2(0.75f, 1.05f) - n;
+        const float spec = exp(-dot(s, s) / 0.06f) * m;
+        A = 1.0f - (1.0f - A) * (1.0f - 0.5f * rim); // the rim lets less through
+        C = C * (1.0f - 0.5f * m) + day * float3(0.95f, 1.0f, 1.02f) * (0.24f * pow(sky, 1.6f) + 0.20f * low * low + 0.95f * spec);
     }
 
-    float4 t_base = s_base.Sample(smp_base, I.tc0);
-    float4 t_env = s_env.Sample(smp_rtlinear, I.tc1);
+    const float reach = m_nlc_watch.x;
+    [branch] if (reach > 0.01f)
+    {
+        const float2 p = I.tc2.zw;
+        const float R = length(p), d = 1.0f - R, an = atan2(p.y, p.x);
+        const float2 g = max(abs(ddx(p)), abs(ddy(p)));
+        const float lod = max(log2(max(g.x, g.y) * 330.0f), 0.0f);
+        const float2 ring = p / max(R, 1e-3f);
+        const float3 T = frost_tex(an, d, lod);
+        const float slope = (frost_tex(an, d + 0.024f, lod).g - T.g) + (frost_tex(an + 0.024f / max(R, 0.3f), d, lod).g - T.g);
+        const float lim = reach * (0.75f + 0.55f * nlc_eaten_noise(float3(ring * 1.1f + 5.0f, 0.5f)) + 0.25f * (nlc_eaten_noise(float3(ring * 4.5f + 9.0f, 2.5f)) - 0.5f));
+        float a = nlc_wg_ss(lim, lim - 0.07f, d + 0.10f * (1.0f - T.g) + 0.10f * (T.b - 0.5f));
+        a *= 1.0f - nlc_wg_ss(-0.2f, 0.05f, m_nlc_watch.y * 1.5f - R * 0.5f - 0.5f * (1.0f - T.b)); // thin tips go first
+        const float veil = nlc_wg_ss(reach * 1.25f, 0.0f, d + 0.22f * (nlc_eaten_noise(float3(p * 2.3f + 9.0f, 1.5f)) - 0.5f)) * 0.13f * m_nlc_watch.z * (0.4f + 1.2f * T.b);
+        A = 1.0f - (1.0f - A) * (1.0f - veil);
+        C = C * (1.0f - veil) + float3(0.42f, 0.48f, 0.52f) * day * veil;
+        a = clamp(a * (0.10f + 1.05f * T.g), 0.0f, 0.93f);
+        const float3 ice = float3(0.66f, 0.74f, 0.80f) * (0.30f + 0.85f * T.g * clamp(0.5f + slope * 0.9f, 0.0f, 1.4f) + 0.10f * T.b) * 1.3f * max(day, 0.16f); // at night the display lights it a little
+        A = 1.0f - (1.0f - A) * (1.0f - a);
+        C = C * (1.0f - a) + ice * a;
+    }
 
-    float3 base = lerp(t_env, t_base, t_base.a);
-    float3 light = I.c0;
-    float3 final = light * base * 2;
-    final += light * t_env.rgb * drop_hl * 0.8f; // wet highlights
-
-    final = lerp(fog_color, final, I.fog);
-
-    return float4(final, saturate(t_base.a + drop_hl * 0.35f) * I.fog * I.fog);
+    C = lerp(fog_color.rgb * A, C, I.fog);
+    return float4(C, saturate(A)) * (I.fog * I.fog);
 }

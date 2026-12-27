@@ -1,0 +1,40 @@
+// NLC: a drop of rain that has frozen on Snezhnaya ( docs/ANOMALY_VISUALS_DESIGN.md 5.11e E, 5.11g ): a dull white bead with a clear edge, worked out per pixel, no texture.
+// The litter shader fades whatever is close to the ground, so a bead that lay there was half gone. vertex rgb: its tint, alpha: its share
+#define NLC_PTCL_MODE 1
+#define main nlc_plain_particle
+#include "nlc_particle_ps.h"
+#undef main
+
+struct p_bead_out // not p_particle_out: the #define above renamed its field
+{
+    float4 color : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+p_bead_out main(v2p_nlc_particle I)
+{
+    const float2 u = (I.tc0 - 0.5f) * float2(2.1f, -2.1f);
+    const float rad = length(ddx(I.Pw)) / max(length(ddx(u)), 1e-6f); // m
+    const float d2 = 1.0f - dot(u, u);
+    float a = saturate(d2 / max(fwidth(d2), 1e-4f)) * I.c.a;
+
+    const float3 D = m_V[2].xyz;
+    const float3 n = m_V[0].xyz * u.x + m_V[1].xyz * u.y - D * sqrt(max(d2, 0.0f));
+
+    // against the G-buffer by hand: it lies on the ground, the card cuts through it
+    const float scene = s_position.SampleLevel(smp_nofilter, I.tctexgen.xy / I.tctexgen.w, 0).z;
+    if (scene > 0.05f)
+        a *= saturate((scene - I.tctexgen.w - rad * dot(n, D)) * 80.0f + 1.0f);
+    a *= saturate((I.tctexgen.w - 0.25f) * 2.5f) * I.fog * I.fog;
+    clip(a - 0.004f);
+
+    const float3 light = nlc_ptcl_light(I.Pw, I.env), v = normalize(eye_position - I.Pw);
+    const float rim = 1.0f - saturate(dot(n, v)), up = n.y * 0.5f + 0.5f;
+    const float shine = pow(saturate(dot(reflect(-v, n), float3(-0.361f, 0.882f, -0.311f))), 22.0f);
+    const float3 body = I.c.rgb * light * (0.55f + 0.45f * up) + light * 0.45f * shine;
+
+    p_bead_out O;
+    O.color = float4(body, 1.0f) * (a * (0.94f - 0.40f * rim * rim)); // its edge is clear ice
+    O.additional = 0.0f;
+    return O;
+}

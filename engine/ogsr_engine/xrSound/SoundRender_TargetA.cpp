@@ -122,6 +122,10 @@ void CSoundRender_TargetA::nlc_fill_efx(CSoundRender_Core* core)
     const float echo_k = E->owner_data && E->owner_data->nlc_echo_k > 0.f ? E->owner_data->nlc_echo_k : (E->nlc_loud ? 1.f : 0.f);
     if (echo_k > 0.f && core->efx_slot_echo() && core->efx_sends >= 2)
         echo_gain = (1.f - E->nlc_src_enc) * (1.f - 0.5f * core->nlc_enc) * core->nlc_cfg.echo_gain * psSoundOutdoorEcho * occ_echo * echo_k;
+    // NLC: in a Matrix what is heard right beside the listener comes back late: his steps, his shots, whoever stands there. Not music, rain, UI
+    if (psSoundMatrixEcho > 0.01f && core->efx_slot_echo() && core->efx_sends >= 2 && E->owner_data && E->owner_data->g_object && E->owner_data->s_type != st_Music &&
+        (E->b2D || core->listener_position().distance_to(E->p_source.position) < 3.f))
+        echo_gain = std::max(echo_gain, psSoundMatrixEcho * occ_echo);
     if (!E->nlc_lf_exempt)
     {
         // listener filter (gas mask): everything that reaches the ears from outside, dry and reverberant alike
@@ -374,9 +378,16 @@ void CSoundRender_TargetA::fill_parameters(CSoundRender_Core* core)
         const float mn = _max(m_pEmitter->p_source.min_distance, 0.1f);
         const float mx = _max(m_pEmitter->p_source.max_distance, mn + 0.1f);
         float k = d > mn ? mn / (mn + psSoundRolloff * (d - mn)) : 1.f;
-        if (d > 0.8f * mx)
+        if (d > 0.8f * mx && m_pEmitter->nlc_fade <= 0.f)
             k *= clampr((mx - d) / (0.2f * mx), 0.f, 1.f);
         _gain *= k;
+    }
+    if (m_pEmitter->nlc_fade > 0.f && !m_pEmitter->b2D)
+    {
+        // NLC: ref_sound_data::nlc_fade: no jump where the range ends, with either distance model
+        const float mx = _max(m_pEmitter->p_source.max_distance, 0.1f);
+        const float t = clampr((mx - core->listener_position().distance_to(m_pEmitter->p_source.position)) / (m_pEmitter->nlc_fade * mx), 0.f, 1.f);
+        _gain *= t * t * (3.f - 2.f * t);
     }
     clamp(_gain, EPS_S, 1.f);
     if (!fsimilar(_gain, cache_gain, 0.01f))

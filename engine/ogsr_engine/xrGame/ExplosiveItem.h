@@ -30,6 +30,7 @@ public:
     virtual void ActivateExplosionBox(const Fvector& size, Fvector& in_out_pos);
     virtual void OnEvent(NET_Packet& P, u16 type);
     virtual void Hit(SHit* pHDS);
+    bool nlc_detonate(u16 who) override;
     virtual void shedule_Update(u32 dt);
     virtual bool shedule_Needed();
 

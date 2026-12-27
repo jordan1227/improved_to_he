@@ -68,6 +68,8 @@ protected:
 
     shared_str dbg_shader_name;
     shared_str dbg_texture_name;
+    int nlc_skinning{-1}; // NLC: the skinning variant the shader was made for
+    ref_shader nlc_shader_whole; // NLC: the normal one while the part is being eaten
 
     u16 dbg_shader_id; // should not be ZERO
     
@@ -100,6 +102,8 @@ public:
     virtual ~dxRender_Visual();
 
     virtual void MarkAsHot(bool is_hot);
+    void nlc_set_eaten(u32 kind) override;
+    bool nlc_is(const shared_str& shader_name) const { return dbg_shader_name == shader_name; } // NLC: the shader the model names
 
     const ShaderElement::Sflags& GetShaderFlags(const size_t idx) const;
 };

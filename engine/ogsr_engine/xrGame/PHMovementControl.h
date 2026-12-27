@@ -145,6 +145,17 @@ private:
 public:
     Fvector vExternalImpulse;
     bool bExernalImpulse;
+    // NLC: a pull ( m/s, level ) of this frame or the last one. Unlike AddControlVel it also moves a creature on its path, and never piles up
+    Fvector m_nlc_pull{};
+    u32 m_nlc_pull_frame{};
+    float m_nlc_pull_air{}; // the player in the air, where he cannot steer: 1/s, how fast he takes the pull on
+    void nlc_pull(const Fvector& v, float air = 0.f);
+    void nlc_sway(const Fvector& dv) // changes the speed of one in the air by so many m/s
+    {
+        if (m_character && m_character->b_exist)
+            m_character->ApplyForce(Fvector{}.mul(dv, GetMass() / fixed_step));
+    }
+    bool nlc_pulled() const { return m_nlc_pull_frame && Device.dwFrame - m_nlc_pull_frame <= 1; }
     BOOL bSleep;
 
     BOOL gcontact_Was; // Приземление
@@ -229,6 +240,12 @@ public:
             m_character->nlc_launch_stop();
     }
     bool nlc_launched() const { return m_character && m_character->nlc_launch_steps() > 0; }
+    void nlc_set_slow_fall(float speed) // NLC: CPHCharacter::nlc_set_slow_fall
+    {
+        if (m_character)
+            m_character->nlc_set_slow_fall(speed);
+    }
+    float nlc_fallen() const { return m_character ? m_character->nlc_fallen() : 0.f; }
     void SetPhysicsRefObject(CPhysicsShellHolder* ref_object) { m_character->SetPhysicsRefObject(ref_object); };
 
     void CalcMaximumVelocity(Fvector& /**dest/**/, Fvector& /**accel/**/, float /**friction/**/){};
@@ -283,7 +300,7 @@ public:
         m_character->IPosition(P);
     }
     bool TryPosition(Fvector& pos);
-    bool IsCharacterEnabled() { return m_character->IsEnabled() || bExernalImpulse; }
+    bool IsCharacterEnabled() { return m_character->IsEnabled() || bExernalImpulse || nlc_pulled(); }
     void DisableCharacter() { m_character->Disable(); }
     void Calculate(Fvector& vAccel, const Fvector& camDir, float ang_speed, float jump, float dt, bool bLight);
     void Calculate(const xr_vector<DetailPathManager::STravelPathPoint>& path, // in path

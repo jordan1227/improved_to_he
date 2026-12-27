@@ -281,9 +281,10 @@ void nlc_loco_shape(CActor* A, Fvector& accel_world, bool keys, u32 mstate, bool
     if (keys)
         Vt.set(accel_world.x * 0.1f, 0.f, accel_world.z * 0.1f);
 
-    // tied to reality: never command much more than the body actually does (walls, stairs, water, hits)
+    // tied to reality: never command much more than the body actually does (walls, stairs, water, hits).
+    // Not while a Whirligig draws him: his real speed holds the pull then, and a sprint against it would never get beyond about 3 m/s
     const float lim = vr + a_drive * cfg.slack_s;
-    if (vcmd > lim && vcmd > EPS)
+    if (!mc->nlc_pulled() && vcmd > lim && vcmd > EPS)
         V.mul(lim / vcmd);
 
     const Fvector prevV = V;

@@ -1,0 +1,27 @@
+#include "common.h"
+#include "nlc_film.h"
+
+// NLC: the wet film ( nlc_film.h ), painted into the albedo and gloss buffer with the level's decals: sun, lamps and the torch light it.
+// Output premultiplied, blend one / invsrcalpha: alpha darkens the ground and raises its gloss alike
+
+float4 main(v2p_nlc_film I) : SV_Target
+{
+    SNlcFilm F = nlc_film_at(I);
+    clip(F.keep - 0.01f);
+
+    const float s = saturate(I.c.r);
+    const float2 x = F.x + nlc_film_own();
+
+    float f = nlc_film_mask(F, x, s);
+    clip(f - 0.004f);
+    f *= nlc_film_thick(F, x, s) * F.keep * I.c.a;
+    clip(f - 0.004f);
+
+    float2 a = nlc_film_creep(F, x);
+    float fold = nlc_film_fold(F, a);
+    float shine = 0.70f + 0.45f * fold * fold + 0.5f * (nlc_film_grain(F, a, 7.0f) - 0.5f);
+
+    float cover = saturate(0.36f * f * shine);
+    float tint = 0.16f * f;
+    return float4(float3(0.37f, 0.37f, 0.23f) * tint, 1.0f - (1.0f - cover) * (1.0f - tint));
+}

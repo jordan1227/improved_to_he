@@ -161,7 +161,7 @@ public:
     virtual BOOL UsedAI_Locations() { return inherited::UsedAI_Locations(); }
 
     virtual const SRotation Orientation() const { return inherited::Orientation(); }
-    virtual void renderable_Render(u32 context_id, IRenderable* root) override { return inherited::renderable_Render(context_id, root); }
+    virtual void renderable_Render(u32 context_id, IRenderable* root) override { inherited::renderable_Render(context_id, root); }
 
     virtual void on_restrictions_change();
 
@@ -509,7 +509,61 @@ private:
     float m_nlc_stagger_speed{1.f};
     u32 m_nlc_stagger_until{}; // a stagger that cannot start by then (running, busy sequencer) is dropped
 
+    LPCSTR nlc_stagger_clip(); // the species' critical-hit animation, null = none
+
+    //////////////////////////////////////////////////////////////////////////
+    // NLC: thrown into the air by the Springboard ( docs/ANOMALY_VISUALS_DESIGN.md 5.3f ). The stagger control holds the path, the
+    // attacks and the clip, the physics flies the body
+    //////////////////////////////////////////////////////////////////////////
+    struct
+    {
+        u32 at{}; // the throw, 0 = none
+        u32 time{}; // ms it should take
+        u32 end{}; // after the landing: when the AI gets the body back, 0 = still in the air
+        float y{}, top{};
+        LPCSTR land{}; // clip after the landing, null = none
+        float land_k{1.f}; // its speed
+        float blend{}; // rate the clips of the flight blend with, per s, 0 = their own
+        Fvector side{}; // the throw's speed over the ground
+        LPCSTR stand{}; // key nlc_thrown_stand_anim: the landing clip when it does not come down moving forwards or there is no room; null = land
+        float run{}; // key nlc_thrown_run_out: m the landing clip goes on along the flight, 0 = it plays where the body came down
+        Fvector down{}; // where it came down
+        LPCSTR tag{"springboard"}; // of its lines in the log
+    } m_nlc_fly;
+    u32 m_nlc_fly_ready{}; // not thrown again before by the same zone
+    u16 m_nlc_fly_zone{u16(-1)};
+    u32 m_nlc_fly_ready2{}; // the same for the zone before
+    u16 m_nlc_fly_zone2{u16(-1)};
+    void nlc_fly_update();
+
+    // NLC: a Greedy holds it by the legs ( docs/ANOMALY_VISUALS_DESIGN.md 5.22, build 3 ). A species with the clip that drags a body backwards leans
+    // against it with that; the others keep their own movement, slowed almost to a stand
+    struct
+    {
+        u32 at{}, until{}; // 0 = nobody holds it; until: the hold is renewed every frame
+        u32 frame{}; // ... the last time in this one: a single long frame is no reason to let go
+        bool clip{};
+        float pace{0.5f}; // m/s its feet make in that clip
+        LPCSTR away{}; // no such clip: it turns its back on the hole and struggles on the spot in this one
+        u32 reel{}; // until then it reels in its stagger clip
+        bool heaved{};
+        Fvector face{};
+    } m_nlc_grip;
+    void nlc_grip_update();
+
 public:
+    LPCSTR nlc_throw_refused(u16 zone, bool cuts_charge = false); // why it cannot be thrown now, null = it can
+    bool nlc_throw(const Fvector& velocity, float time, u16 zone, LPCSTR tag = "springboard", bool cuts_charge = false); // time = s until it is down again
+    void nlc_throw_on(const Fvector& velocity, float time); // carried until now ( by a Whirligig ), from here on it flies by itself
+    LPCSTR nlc_grip(); // why it cannot be held now, null = it is held
+    bool nlc_grip_hold(const Fvector& hole, float heave, float pull, bool lost = false); // every frame. heave: 0 .. 1, pull: m/s in a heave; lost: it is dragged in. false = it is free
+    void nlc_grip_end();
+    bool nlc_gripped() const { return m_nlc_grip.at != 0; }
+    LPCSTR nlc_grip_how() const { return m_nlc_grip.away ? m_nlc_grip.away : m_nlc_grip.clip ? "stand_drag_0" : "only slowed"; }
+    bool nlc_thrown() const { return m_nlc_fly.at && !m_nlc_fly.end; } // in the air
+    bool nlc_rolling(); // down again, the landing clip carries it along a line, also after a leap of its own: nothing may take its path away
+    bool nlc_throw_clips() const { return m_nlc_fly.at && m_nlc_fly.blend > 0.f; } // in the air or landing, species with nlc_thrown_blend
+
     // k = fraction of speed removed (0..0.9), fades out over the last quarter of time_ms
     void nlc_apply_move_slow(float k, u32 time_ms, float hold = 0.75f); // hold: share of the time at full strength, the rest recovers linearly
     float nlc_move_speed_k() const;
@@ -525,7 +579,8 @@ public:
     u32 m_nlc_time_log_end{}; // NLC flytrap: CControlAnimation::play writes [flytrap_anim] lines until then
     float m_nlc_jump_k{1.f}; // NLC flytrap: time factor of the jump in flight (CControlJump::nlc_launch); the zone sets gravity k^2 g
     u32 m_nlc_jump_air_frame{u32(-1)}; // NLC flytrap: the frame the airborne gravity was last undone (overlapping zones: once)
-    float nlc_time_k() const { return Device.dwTimeGlobal < m_nlc_time_end ? m_nlc_time_k : 1.f; }
+    float nlc_flytrap_k() const { return Device.dwTimeGlobal < m_nlc_time_end ? m_nlc_time_k : 1.f; }
+    float nlc_time_k() const { return std::min(nlc_flytrap_k(), nlc_cold_time_k()); } // and what freezes to death in Snezhnaya
 
     // threaten (stomp) control hooks: skip the facing check / scale the animation speed
     virtual bool threaten_skip_facing() { return false; }

@@ -414,8 +414,20 @@ function test_basic()
        wprintf("BASIC TEST FIRED")
 end
 
+-- The ground at a point ( static geometry ), for the test commands: the nearest in height to y, uphill or down; nil = none
+local function ground_y(x, y, z)
+	local down = vector():set(0, -1, 0)
+	local best
+	for _, up in ipairs({ 1.2, 4 }) do
+		local rq = level.ray_query(vector():set(x, y + up, z), down, up + 10, rq_target.rqtStatic, nil)
+		local h = rq and rq.result and y + up - rq.range
+		if h and (not best or math.abs(h - y) < math.abs(best - y)) then best = h end
+	end
+	return best
+end
+
 -- Console: g_loadstring !sivol.spawn_anomaly_near("zone_witches_galantine_strong")
--- Optional arguments are distance and sphere radius in metres (defaults: five and two).
+-- Optional arguments are distance and sphere radius in metres (defaults: five and the radius this kind has in the game).
 function spawn_anomaly_near(section, distance, radius)
 	if type(section) ~= "string" or section == "" then
 		log2("[sivol.spawn_anomaly_near] invalid anomaly section: %s", tostring(section))
@@ -441,12 +453,13 @@ function spawn_anomaly_near(section, distance, radius)
 		actor_pos.y + 0.1,
 		actor_pos.z + actor_dir.z * distance
 	)
+	pos.y = ground_y(pos.x, actor_pos.y, pos.z) or pos.y
 	if not (amk_anoms and amk_anoms.spawn_anomaly) then
 		log2("[sivol.spawn_anomaly_near] cannot spawn [%s]: amk_anoms is unavailable", section)
 		return nil
 	end
 
-	radius = tonumber(radius) or 2.0
+	radius = tonumber(radius) or amk_anoms.radius_of_section and amk_anoms.radius_of_section(section) or 3
 	local shape = { shtype = 0, radius = radius, center = { 0, 0.5, 0 } }
 	local spawned = amk_anoms.spawn_anomaly(
 		section,
@@ -464,6 +477,145 @@ function spawn_anomaly_near(section, distance, radius)
 	end
 
 	return spawned
+end
+
+-- Console: fl sivol.anomaly_row("zone_witches_galantine")
+-- Puts the weak, average and strong variant side by side in front of the actor ( left to right ), to compare their looks.
+-- gap = metres between them ( 9 ), distance = metres ahead ( 9 ). fl sivol.anomaly_row_clear() removes them.
+local row_ids = {}
+
+function anomaly_row(section, gap, distance)
+	if type(section) ~= "string" or not (level.present() and db.actor and db.actor:alive()) then
+		log2("[sivol.anomaly_row] needs a section name and a living actor")
+		return
+	end
+	gap = tonumber(gap) or 9
+	distance = tonumber(distance) or 9
+	local ini = system_ini()
+	local p, d = db.actor:position(), db.actor:direction()
+	local len = math.sqrt(d.x * d.x + d.z * d.z)
+	if len < 0.001 then return end
+	local dx, dz = d.x / len, d.z / len
+	for i, tier in ipairs({ "_weak", "_average", "_strong" }) do
+		local sec = section .. tier
+		if ini:section_exist(sec) then
+			local side = (i - 2) * gap
+			local pos = vector():set(p.x + dx * distance + dz * side, p.y, p.z + dz * distance - dx * side)
+			pos.y = ground_y(pos.x, p.y, pos.z) or pos.y
+			local shape = { shtype = 0, radius = section == "zone_ice" and 2.5 + 0.5 * i or 3, center = { 0, 0, 0 } }
+			local sobj = amk_anoms.spawn_anomaly(sec, pos, db.actor:game_vertex_id(), db.actor:level_vertex_id(), shape, "on")
+			if sobj then row_ids[#row_ids + 1] = sobj.id end
+			log2("[sivol.anomaly_row] [%s] id=%s at %.1f, %.1f, %.1f", sec, tostring(sobj and sobj.id), pos.x, pos.y, pos.z)
+		else
+			log2("[sivol.anomaly_row] no section [%s]", sec)
+		end
+	end
+end
+
+function anomaly_row_clear()
+	for _, id in ipairs(row_ids) do
+		local sobj = alife():object(id)
+		if sobj and string.find(sobj:section_name(), "^zone_") then alife():release(sobj, true) end
+	end
+	log2("[sivol.anomaly_row_clear] %d removed", #row_ids)
+	row_ids = {}
+end
+
+-- Kisel and the fruit punch: reads misc\nlc_acids.ltx again, all of them follow at once
+-- Console: fl sivol.acids_reload()
+function acids_reload()
+	log2("[sivol.acids_reload] %d sections read again", level.nlc_acids_reload())
+end
+
+-- The Whirligig: reads misc\nlc_whirl.ltx again, all of them follow at once
+-- Console: fl sivol.whirl_reload()
+function whirl_reload()
+	log2("[sivol.whirl_reload] %d sections read again", level.nlc_whirls_reload())
+end
+
+-- The Greedy: reads misc\nlc_greedy.ltx again, all of them grow anew
+-- Console: fl sivol.greedy_reload()
+function greedy_reload()
+	log2("[sivol.greedy_reload] %d sections read again", level.nlc_tendrils_reload())
+end
+
+-- Flytrap and Matrix: reads misc\nlc_lens.ltx again, all of them follow at once
+-- Console: fl sivol.lens_reload()
+function lens_reload()
+	log2("[sivol.lens_reload] %s", level.nlc_lens_reload() and "read again" or "misc\\nlc_lens.ltx is missing")
+end
+
+-- Test command: the nearest fruit punch within 30 m splashes as if a grenade had gone off in its middle
+-- Console: fl sivol.acid_splash()
+function acid_splash()
+	if not level.nlc_acid_blast_test() then
+		log2("[sivol.acid_splash] no fruit punch near, or it is quiet")
+	end
+end
+
+-- Test command: every mutant around forgets the Springboards, and only them ( the other anomalies stay known )
+-- Console: fl sivol.springs_forget()
+function springs_forget()
+	log2("[sivol.springs_forget] %d mutants knew one", level.nlc_forget_springs())
+end
+
+-- Console: fl sivol.body_row()                      a row of dead bodies of different sizes, 5 m ahead
+--          fl sivol.body_row("zone_mincer_strong")  that anomaly 9 m ahead with the bodies around its middle
+--          fl sivol.body_row("zone_buzz_strong", "boar_normal")  the same with one body of that section
+-- fl sivol.body_row_clear() removes them ( and skeletons vanish by themselves ).
+local BODY_ROW = { "rat_normal", "tushkano_normal", "dog_normal", "snork_normal", "flesh_normal", "gigant_normal", "esc_bandit_respawn_1" }
+local body_ids = {}
+
+function body_row(zone, only)
+	if not (level.present() and db.actor and db.actor:alive()) then return end
+	local ini = system_ini()
+	if zone ~= nil and not (type(zone) == "string" and string.find(zone, "^zone_") and ini:section_exist(zone)) then
+		log2("[sivol.body_row] no anomaly section [%s]", tostring(zone))
+		return
+	end
+	local p, d = db.actor:position(), db.actor:direction()
+	local len = math.sqrt(d.x * d.x + d.z * d.z)
+	if len < 0.001 then return end
+	local dx, dz = d.x / len, d.z / len
+	local ahead = zone and 9 or 5
+	local cx, cz = p.x + dx * ahead, p.z + dz * ahead
+	local row = type(only) == "string" and { only } or BODY_ROW
+	local n = #row
+	for i, sec in ipairs(row) do
+		if ini:section_exist(sec) then
+			local side = (i - (n + 1) / 2) * 1.8
+			local x, z = cx + dz * side, cz - dx * side
+			if zone then
+				local a = i * 2 * math.pi / n
+				x, z = cx + math.cos(a) * 1.2, cz + math.sin(a) * 1.2
+			end
+			local y = (ground_y(x, p.y, z) or p.y) + 0.3
+			local sobj = sak.create_corpse(sec, vector():set(x, y, z), db.actor:game_vertex_id(), db.actor:level_vertex_id(), -1) -- no story id ( an s32: 4294967295 became a real one )
+			if sobj then body_ids[#body_ids + 1] = { id = sobj.id, sec = sec } end
+			log2("[sivol.body_row] [%s] id=%s at %.1f, %.1f, %.1f", sec, tostring(sobj and sobj.id), x, y, z)
+		else
+			log2("[sivol.body_row] no section [%s]", sec)
+		end
+	end
+	if zone then
+		local pos = vector():set(cx, ground_y(cx, p.y, cz) or p.y, cz)
+		local sobj = amk_anoms.spawn_anomaly(zone, pos, db.actor:game_vertex_id(), db.actor:level_vertex_id(), { shtype = 0, radius = 3, center = { 0, 0, 0 } }, "on")
+		if sobj then row_ids[#row_ids + 1] = sobj.id end
+	end
+end
+
+function body_row_clear()
+	local count = 0
+	for _, b in ipairs(body_ids) do
+		local sobj = alife():object(b.id)
+		if sobj and sobj:section_name() == b.sec then
+			alife():release(sobj, true)
+			count = count + 1
+		end
+	end
+	log2("[sivol.body_row_clear] %d bodies removed", count)
+	body_ids = {}
+	anomaly_row_clear()
 end
 
 -- Console: fl sivol.spawn_upgraded_outfit("stalker_outfit", 1.0, 120)

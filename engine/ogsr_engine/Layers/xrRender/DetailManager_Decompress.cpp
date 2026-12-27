@@ -63,6 +63,13 @@ bool det_render_debug = false;
 #include "../../xr_3da/gamemtllib.h"
 
 extern float ps_current_detail_scale;
+
+static float nlc_blade_smooth(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
 void CDetailManager::cache_Decompress(Slot* S)
 {
     ZoneScoped;
@@ -117,6 +124,8 @@ void CDetailManager::cache_Decompress(Slot* S)
     // NLC ( grass thinning, docs/SSS24_UPGRADE_DESIGN.md 9.12 ): cover and mean ground normal of the slot
     float lod_cover = 0.f;
     Fvector lod_ground{};
+
+    const bool nearby_eaten = std::any_of(nlc_eaten_places.begin(), nlc_eaten_places.end(), [&D](const SEaten& E) { return E.near_slot(D); }); // NLC
 
     // Decompressing itself
     for (u32 z = 0; z <= d_size; z++)
@@ -200,6 +209,24 @@ void CDetailManager::cache_Decompress(Slot* S)
 
             Item.scale *= ps_current_detail_scale;
 
+            const float turn = rng.randF(0, PI_MUL_2); // NLC: the last draw of a blade, taken before a blade may be left out: the others stay where they are
+            float eaten = nearby_eaten ? nlc_eaten(Item_P) : 0.f;
+            if (eaten > 0.f)
+            {
+                // one blade more, one less: a hash of its place, no draw
+                const float q = _abs(std::fmod(_sin(Item_P.x * 12.9898f + Item_P.z * 78.233f) * 43758.547f, 1.f));
+                eaten = std::clamp(eaten + (q - 0.5f) * 0.3f, 0.f, 1.f);
+                if (eaten >= 0.84f)
+                {
+                    D.G[index].items.pop_back();
+                    continue;
+                }
+                Item.scale *= 1.f - nlc_blade_smooth(0.12f, 0.7f, eaten) * (0.55f + 0.25f * q);
+                eaten = nlc_blade_smooth(0.08f, 0.55f, eaten);
+            }
+            else if (nearby_eaten) // Snezhnaya: below 0
+                eaten = -nlc_frost(Item_P, _abs(std::fmod(_sin(Item_P.x * 12.9898f + Item_P.z * 78.233f) * 43758.547f, 1.f)));
+
             // NLC ( grass thinning ): rank from the position hash, no draw from rng ( placement stays as before )
             {
                 u32 hx, hz;
@@ -219,7 +246,7 @@ void CDetailManager::cache_Decompress(Slot* S)
             Fmatrix mScale, mXform;
             Fbox ItemBB;
 
-            Item.xform.rotateY(rng.randF(0, PI_MUL_2));
+            Item.xform.rotateY(turn);
 
             // Terrain Alignment
             if (ps_ssfx_terrain_grass_align)
@@ -272,7 +299,7 @@ void CDetailManager::cache_Decompress(Slot* S)
                          terrain_normal.x,
                          terrain_normal.y,
                          terrain_normal.z,
-                         0.f};
+                         eaten}; // NLC: how brown, deffer_grass.vs
         }
     }
 
@@ -281,6 +308,8 @@ void CDetailManager::cache_Decompress(Slot* S)
         D.lod_ground.normalize(lod_ground);
 
     // Update bounds to more tight and real ones
+    if (nearby_eaten && Bounds.min.x > Bounds.max.x) // NLC: every blade is gone, the slot keeps its own box
+        return;
     D.vis.clear();
     D.vis.box.set(Bounds);
     D.vis.box.getsphere(D.vis.sphere.P, D.vis.sphere.R);

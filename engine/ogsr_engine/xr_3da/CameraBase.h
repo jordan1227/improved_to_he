@@ -86,6 +86,15 @@ public:
     virtual float CheckLimPitch();
     virtual float CheckLimRoll();
 
+    // NLC: whole turns off the pitch, towards the middle of its limits. The stock loops ( < limit: + a turn, > limit: - a turn ) sent a view pushed
+    // a little past the lower limit once round, and the clamp behind them stopped it at the upper one: looking down, he suddenly looked straight up
+    IC void nlc_unwind_pitch()
+    {
+        const float middle = (lim_pitch[0] + lim_pitch[1]) * 0.5f;
+        if (_valid(pitch))
+            pitch = middle + std::remainder(pitch - middle, PI_MUL_2);
+    }
+
     IC void SetLimYaw(Fvector2 _lim_yaw) { lim_yaw = _lim_yaw; };
     IC void SetLimPitch(Fvector2 _lim_pitch) { lim_pitch = _lim_pitch; };
     IC void SetRotSpeed(Fvector _rot_speed) { rot_speed = _rot_speed; };

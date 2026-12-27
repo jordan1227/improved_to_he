@@ -1,0 +1,52 @@
+#include "common.h"
+#include "nlc_ice.h"
+
+// NLC: the ground of Snezhnaya ( nlc_ice.h ), painted into the albedo with the level's decals: sun, lamps and the torch light it. The gloss buffer stays
+// ( rime is dull ), what mirrors is drawn by nlc_ice_gloss.ps. Output premultiplied, blend one / invsrcalpha
+
+float4 main(v2p_nlc_film I) : SV_Target
+{
+    SNlcFilm F = nlc_film_at(I);
+    clip(F.keep - 0.01f);
+    if (nlc_ice_grass(I.tctexgen.xy / I.tctexgen.w))
+        discard;
+
+    const float2 x = F.x + nlc_film_own();
+    const SNlcIce S = nlc_ice_at(F, x, I.c);
+    clip(max(max(S.rime, S.ice), max(S.crack, S.wet)) - 0.004f);
+
+    float4 o = 0.0f; // rgb premultiplied, a cover
+
+    // wet ground is dark
+    o.a = 0.34f * S.wet;
+
+    // the ice is thick: the line of sight is followed down into it
+    [branch] if (S.ice > 0.01f)
+    {
+        const float3 D = normalize(I.Pw - eye_position);
+        const float2 down = D.xz / max(-D.y, 0.16f) * 0.75f;
+        static const float at[4] = {0.0f, 0.025f, 0.05f, 0.08f}, k[4] = {0.75f, 0.34f, 0.22f, 0.13f};
+        float deep = 0.0f;
+        [unroll] for (int i = 0; i < 4; ++i)
+            deep += k[i] * saturate(nlc_ice_tex(F, x + down * at[i], 2.1f).r - 0.20f) * 1.25f;
+        deep += 0.95f * nlc_ice_tex(F, x + down * 0.05f, 2.6f).b + 0.95f * nlc_ice_tex(F, x + down * 0.10f, 1.8f).a;
+        const float a = S.ice * 0.68f; // the ground shows through
+        const float3 body = nlc_ice_gamma(float3(0.50f, 0.66f, 0.78f) * (0.015f + 0.42f * min(deep, 1.3f)));
+        o = float4(o.rgb * (1.0f - a) + body * a, 1.0f - (1.0f - o.a) * (1.0f - a));
+    }
+
+    [branch] if (S.rime > 0.002f)
+    {
+        const float2 r = nlc_ice_rime(F, x, S);
+        const float3 white = nlc_ice_gamma(float3(0.36f, 0.405f, 0.445f) * (0.70f + 0.60f * r.y));
+        o = float4(o.rgb * (1.0f - r.x) + white * r.x, 1.0f - (1.0f - o.a) * (1.0f - r.x));
+    }
+
+    [branch] if (S.crack > 0.002f)
+    {
+        const float v = saturate((saturate(nlc_ice_tex(F, x, 1.6f).r - 0.24f) * 2.6f + 0.5f * saturate(nlc_ice_tex(F, x + float2(5.0f, 2.0f), 0.8f).r - 0.3f)) * 1.25f) * S.crack;
+        o = float4(o.rgb * (1.0f - v) + float3(0.76f, 0.84f, 0.89f) * v, 1.0f - (1.0f - o.a) * (1.0f - v));
+    }
+
+    return o * (F.keep * I.c.a);
+}

@@ -153,6 +153,8 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
     if (ps_ssfx_haze_order == 0)
         phase_ssfx_haze(cmd_list);
 
+    phase_nlc_tendrils(cmd_list); // NLC: the Greedy; it writes depth, so particles and haze lie in front or behind
+
     // Forward rendering
     {
         PIX_EVENT(render_forward);
@@ -236,6 +238,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
 
     const bool need_heatvision = (ps_pnv_mode == 2 || ps_pnv_mode == 3);
     const bool need_3dss = !dsgraph.mapScopeHUDSorted.empty();
+    nlc_find_lens(dsgraph); // NLC: the frost on the mask leaves it out
 
     // Stable false-color at render resolution so DLSS/FSR can reconstruct heat shapes.
     if (need_heatvision)
@@ -257,6 +260,10 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         RImplementation.rmNormal(cmd_list);
         BeginPostprocess(cmd_list, false);
     }
+
+    // NLC: Flytrap and Matrix; before the next line, the lens of a scope reads the picture too
+    if (!need_heatvision)
+        phase_nlc_lens(cmd_list);
 
     //Костыль для 3DSS. Там юзается текстура из rt_Generic_combine, а она приходит из DLSS/FSR, а если они выключены, то изображение брать не откуда.
     if (need_3dss && !upscaled_3dss && !temporalOutput)
@@ -332,12 +339,14 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         phase_gasmask_dudv(cmd_list);
     }
 
+    // NLC: a chilled player ( sivol_chill.script ); the script knows whether he wears a glass, the options of the helmet do not matter
+    phase_nlc_frost(cmd_list);
+
     if (ps_pnv_mode == 1) // должен быть после дофа и после шлема
         phase_nightvision(cmd_list);
 
     // Rain droplets on screen
-    if (ps_r2_ls_flags_ext.test(R2FLAGEXT_RAIN_DROPS))
-        phase_rain_drops(cmd_list);
+    phase_rain_drops(cmd_list); // NLC: tests its option itself, molten ice runs down without it
 
     {
         PIX_EVENT(combine_2);

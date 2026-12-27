@@ -525,8 +525,20 @@ void CKinematics::Spawn()
     LL_SetBoneRoot(0);
 }
 
+void CKinematics::nlc_set_eaten(u32 kind)
+{
+    inherited::nlc_set_eaten(kind);
+    for (dxRender_Visual* it : children_invisible)
+        it->nlc_set_eaten(kind);
+    nlc_eaten_on = kind != nlcWhole;
+    if (nlc_eaten_on && kind < nlcFrosted)
+        ClearWallmarks(); // wounds would hang in the air
+}
+
 void CKinematics::Depart()
 {
+    if (nlc_eaten_on)
+        nlc_set_eaten(nlcWhole); // NLC: it goes back to the pool
     inherited::Depart();
 
     // wallmarks

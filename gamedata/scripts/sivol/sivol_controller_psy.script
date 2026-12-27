@@ -42,9 +42,10 @@ local THRALLS_PSTOR = "sivol_ctrl_thralls"
 local THRALL_RESTORE_MS = 15000
 local TELL_MASK_K = 0.75 -- psy mask factor (sivol.get_mask_psy_k: 0.5 science suits .. 0.75 gas masks, 1 bare) at
                          -- or below which the player sees through decoys and swaps
-local TELL_PARTICLE = "monsters\\phantom_death"
 local SWAP_TELL_PARTICLE = "zones\\teleport_out"
-local TELL_PERIOD_MS = 2000
+-- it slips out of its own shape for a moment ( misc\nlc_lens.ltx phantom_tell ); clearer with a better mask: 0.6 at TELL_MASK_K, 1 at TELL_BEST_K
+local TELL_BEST_K = 0.55
+local TELL_PERIOD_MS, TELL_PERIOD_MAX_MS = 1800, 3400
 
 local ALLY_COMMUNITIES = { zombied = true, monolith = true, stranger = true, trader = true }
 local COMMUNITY_RESIST = { ecolog = 0.4, army = 0.15, military = 0.15, dolg = 0.1, bandit = -0.05 }
@@ -849,8 +850,8 @@ end
 -- Mirage tell: a well-protected player sees decoys smoke
 ---------------------------------------------------------------------------------------------------
 local function play_tell(obj)
-	local pos = obj:position()
-	particles_object(TELL_PARTICLE):play_at_pos(vector():set(pos.x, pos.y + 1.2, pos.z))
+	local good = math.max(0, math.min(1, (TELL_MASK_K - mask_k_value()) / (TELL_MASK_K - TELL_BEST_K)))
+	level.nlc_phantom_tell(obj, 0.6 + 0.4 * good)
 end
 
 local function update_decoy_tells(now)
@@ -860,7 +861,7 @@ local function update_decoy_tells(now)
 		if not decoy then
 			decoys[id] = nil
 		elseif now >= next_time then
-			decoys[id] = now + TELL_PERIOD_MS
+			decoys[id] = now + lua_random(TELL_PERIOD_MS, TELL_PERIOD_MAX_MS)
 			play_tell(decoy)
 		end
 	end
@@ -875,7 +876,7 @@ local function update_decoy_tells(now)
 				if not t then
 					phantom_tells[id] = now + lua_random(0, TELL_PERIOD_MS) -- a pack does not puff in sync
 				elseif now >= t then
-					phantom_tells[id] = now + TELL_PERIOD_MS
+					phantom_tells[id] = now + lua_random(TELL_PERIOD_MS, TELL_PERIOD_MAX_MS)
 					play_tell(obj)
 				end
 			end

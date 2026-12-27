@@ -236,6 +236,8 @@ void CBaseMonster::nlc_hit_react()
 // 22.1: in jump flight (launch to landing) the path movement leaves the body to the physics (nlc_jump_hold_path species)
 bool CBaseMonster::nlc_jump_in_flight() const
 {
+    if (nlc_thrown()) // by the Springboard, every species
+        return true;
     if (!m_nlc_pos_p.hold_path)
         return false;
     CControlJump* jc = const_cast<CBaseMonster*>(this)->com_man().get_jump_control();
@@ -295,6 +297,8 @@ bool CBaseMonster::nlc_anim_hit_blocked()
     // jump hits once, from whichever source lands first: a clip event after the in-jump hit (CControlJump::hit_test)
     // or an earlier clip hit is dropped. The chimera's damage comes from its clip (its ray test never connects when it
     // leaps through the target), so blocking every clip event left its jumps harmless (first test, 10.6)
+    if (m_nlc_fly.at) // thrown: the clip may be one of its attacks
+        return true;
     if (!com_man().is_jumping())
         return false;
     const CControlJump* jc = com_man().get_jump_control();

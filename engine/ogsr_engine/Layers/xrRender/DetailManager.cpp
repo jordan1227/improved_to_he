@@ -440,12 +440,13 @@ void CDetailManager::UpdateVisibleM()
                                 }
                             }
 
-                            if (Device.dwPrecacheFrame)
+                            if (Device.dwPrecacheFrame || (S.nlc_anew && !was_hidden))
                             {
                                 Item.alpha = Item.alpha_target;
                             }
                         }
                     }
+                    S.nlc_anew = false;
                 }
 
                 u32 tile = u32(-1);

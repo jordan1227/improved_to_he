@@ -497,6 +497,9 @@ CWound* CActorCondition::ConditionHit(SHit* pHDS)
         m_nlc_no_wound = true;
     }
 
+    if (pHDS->hit_type == ALife::eHitTypeStrike && m_object->nlc_is_squeezed() && smart_cast<CCustomZone*>(pHDS->who)) // a Greedy squeezes, it does not cut
+        m_nlc_no_wound = true;
+
     // NLC: health lost by a hit goes to the body part, the total is their average
     const float delta_before = m_fDeltaHealth;
     CWound* wound = inherited::ConditionHit(pHDS);
@@ -533,6 +536,37 @@ CWound* CActorCondition::ConditionHit(SHit* pHDS)
             m_nlc_last_hit.post, m_nlc_last_hit.k_eff, m_nlc_last_hit.armour, m_nlc_last_hit.dealt, m_nlc_last_hit.bullet_model, m_nlc_last_hit.guarded,
             m_nlc_head_cov);
     return wound;
+}
+
+void CActorCondition::nlc_psy_dose(CObject* who, float dose)
+{
+    if (GodMode() || !CanBeHarmed() || GetHealth() <= 0.f || dose <= 0.f)
+        return;
+    const float passed = HitOutfitEffect(dose, ALife::eHitTypeTelepatic, BI_NONE, 0.f) * m_HitTypeK[ALife::eHitTypeTelepatic]; // the same way a hit goes
+    if (passed <= 0.f)
+        return;
+    m_pWho = who;
+    m_iWhoID = who ? who->ID() : 0;
+    ChangePsyHealth(-passed);
+}
+
+float CActorCondition::nlc_acid_dose(CObject* who, float burn, float wound, float suit, float belt, u16 bone, float& wounds)
+{
+    if (GodMode() || !CanBeHarmed() || GetHealth() <= 0.f)
+        return 0.f;
+    const ALife::EHitType type = ALife::eHitTypeChemicalBurn;
+    const float passed = std::max(HitOutfitEffect(suit * belt, type, s16(bone), 0.f) * m_HitTypeK[type] / suit, 0.f); // the same way a hit goes
+    if (passed <= 0.f)
+        return 0.f;
+    m_pWho = who;
+    m_iWhoID = who ? who->ID() : 0;
+    m_fDeltaHealth -= burn * passed;
+    if (wound > 0.f)
+    {
+        AddWound(wound * passed, type, bone);
+        wounds += wound * passed;
+    }
+    return burn * passed;
 }
 
 // NLC: actor bullet model (docs/damage_model/DESIGN_actor_damage_model.md 3, A1); other hit types and suits
@@ -572,6 +606,7 @@ float CActorCondition::HitOutfitEffect(float hit_power, ALife::EHitType hit_type
 
 void CActorCondition::nlc_dry_hit(SHit* pHDS, float hit_scale)
 {
+    m_body->NoteZoneGuard(pHDS);
     m_nlc_last_hit = SNlcLastHit{};
     m_nlc_last_hit.time = Device.dwTimeGlobal;
     m_nlc_last_hit.type = u32(pHDS->hit_type);
@@ -688,6 +723,7 @@ void CActorCondition::nlc_sim_hit(SHit* pHDS, float dealt)
     u8 cause = body_part::none;
     if (m_body->Enabled())
     {
+        m_nlc_sim_body->NoteZoneGuard(pHDS);
         m_nlc_sim_body->OnHit(pHDS, dealt); // the copy's guard may set m_nlc_last_hit.guarded, as a real hit would
         cause = m_nlc_sim_body->DeathCause();
     }
@@ -813,7 +849,7 @@ void CActorCondition::ConditionWalk(float weight, bool accel, bool sprint)
     const float y = g_actor->Position().y;
     if (last_y != 0.f && y != last_y)
         up = (y - last_y) * 0.3f;
-    power *= 0.5f;
+    power *= 0.5f * object().nlc_strain(); // NLC
     last_y = y;
 
     if (up > 0.f)

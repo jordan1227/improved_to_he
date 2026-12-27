@@ -80,6 +80,8 @@ uniform float4 s3ds_look_k;
 uniform float4 mark_number;
 uniform float4 mark_color;
 // uniform float4 shader_param_8;
+uniform float4 m_nlc_frost; // NLC Snezhnaya ( sivol_chill.script ): x reach, y how much of the ice is left
+#include "nlc_ice_lens.h"
 
 struct vf
 {
@@ -850,6 +852,17 @@ float4 main(vf I) : SV_Target
     final_scope = lerp(final_scope, final_scope_2.rgb, final_scope_2.a);
     final_scope += specular;
     final_scope = lerp(final_scope, final_scope_3.rgb, final_scope_3.a);
+
+    // NLC Snezhnaya: a chilled player has a thin rim of frost on the lens too
+    const float frost = nlc_lens_rim((reticle_lens_tc - 0.5) * 2.0, saturate(m_nlc_frost.x * m_nlc_frost.y));
+    [branch] if (frost > 0.001)
+    {
+        const float3 far_ = (s_blur_2.SampleLevel(smp_base, float2(0.42, 0.42), 0).rgb + s_blur_2.SampleLevel(smp_base, float2(0.58, 0.42), 0).rgb +
+                             s_blur_2.SampleLevel(smp_base, float2(0.42, 0.58), 0).rgb + s_blur_2.SampleLevel(smp_base, float2(0.58, 0.58), 0).rgb) * 0.25;
+        const float3 milk = pow(max(far_, 0.0), 2.2);
+        const float3 ice = milk * float3(0.86, 0.97, 1.08) * 1.35 + 0.05 * saturate(dot(milk, 0.333) * 6.0);
+        final_scope = pow(max(lerp(pow(max(final_scope, 0.0), 2.2), ice, frost), 0.0), 1.0 / 2.2);
+    }
 
     // NLC: lens-only post-process (engine nlc_gunplay lens PPE, e.g. the deimos blink when the lens switches on)
     final_scope = final_scope * s3ds_param_8.rgb * 2.0 + s3ds_param_9.rgb;

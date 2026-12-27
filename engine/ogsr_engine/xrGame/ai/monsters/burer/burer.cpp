@@ -1166,6 +1166,13 @@ bool CBurer::nlc_repulse_ready()
     return Position().distance_to(enemy->Position()) <= m_nlc_repulse.trigger_dist;
 }
 
+void CBurer::nlc_on_stiffen()
+{
+    m_nlc_repulse_due = 0;
+    nlc_snd_aoe_cancel();
+    nlc_fx_cast_end();
+}
+
 void CBurer::nlc_repulse_check(u32 late_ms)
 {
     if (!m_nlc_repulse_due || Device.dwTimeGlobal < m_nlc_repulse_due + late_ms)

@@ -389,6 +389,7 @@ void CScriptGameObject::SetCamFOV(float _fov) { g_fov = _fov; }
 #include "HudManager.h"
 #include "UIGameSP.h"
 #include "entity_alive.h"
+#include "CustomMonster.h"
 void CScriptGameObject::OpenInvBox(CScriptGameObject* obj)
 {
     CInventoryOwner* e = smart_cast<CInventoryOwner*>(&object());
@@ -402,6 +403,9 @@ void CScriptGameObject::OpenInvBox(CScriptGameObject* obj)
         CEntityAlive* other_alive = smart_cast<CEntityAlive*>(&(obj->object()));
         if (other && other != e && other_alive && !other_alive->g_Alive())
         {
+            // an anomaly dissolves it: the window would outlive the body ( docs/ANOMALY_VISUALS_DESIGN.md 5.21 )
+            if (CCustomMonster* M = smart_cast<CCustomMonster*>(other_alive); M && M->nlc_eat_at() >= 0.f)
+                return;
             CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(HUD().GetUI()->UIGame());
             if (pGameSP)
                 pGameSP->StartCarBody(e, other);

@@ -486,11 +486,16 @@ extern ENGINE_API bool g_nlc_cloud_shadows_on; // K4: cloud shadows compiled in 
 struct ENGINE_API SNlcHazeProfile
 {
     shared_str name;
-    int shape{1}; // 0 sphere, 1 ground ( density thins upwards from the zone centre )
+    int shape{1}; // 0 sphere, 1 ground ( density thins upwards from the zone centre ), 2 fog that lies on the floor and creeps outwards, 3 cold air off a body ( nlc_haze_shape ), 4 gas over the fruit punch ( nlc_haze_gas )
     float radius_k{1.f}; // x zone CFORM sphere radius
+    float radius_max{}; // m, upper limit of the volume's radius ( box zones have a sphere far larger than the room ), 0 = none
+    float dist_max{}; // m, own draw distance below ssfx_haze_range ( faint volumes leave the limit to the others ), 0 = none
+    float light_smooth{0.15f}; // s, smoothing of the zone light inside the haze ( short = flashes keep their edge )
     float height{1.f}; // m, ground shape: e-folding height
     float density{0.3f}; // extinction per metre at the core
     float falloff{1.5f}; // radial edge exponent
+    float gas_reach{2.4f}, gas_top{1.3f}; // shape 4, m: radius of the pool, how high a wisp gets ( height = the layer )
+    int gas_wisps{3}; // 0 .. 4
     Fvector albedo{0.6f, 0.6f, 0.6f};
     Fvector emissive{};
     float light_scatter{1.f}; // zone light ( idle + blowout ) scattered by the haze
@@ -517,6 +522,8 @@ struct ENGINE_API SNlcHazeZone
     int profile{-1};
     Fvector centre{};
     float radius{}; // zone CFORM sphere radius ( profile radius_k not applied )
+    Fvector floor_p{}, floor_n{0.f, 1.f, 0.f}; // the ground under the zone, a plane: no haze below it
+    bool floor{};
     float k{}; // fade 0..1
     float target{}; // fade target 0 / 1
     Fvector light_pos{};
@@ -528,7 +535,24 @@ struct ENGINE_API SNlcHazeZone
     float sun_vis{1.f}; // smoothed
     float sun_vis_target{1.f};
     float dist{}; // camera distance minus radius, set by nlc_haze_collect
+    float vis{-1.f}; // share left by the draw limit, moves over 0.5 s; -1 = not placed yet ( takes its target at once )
+    float dist_k{1.f}; // fade over the last 40 % of the draw distance
+    // shapes 2 and 3, nlc_haze_shape: radius of the volume in m ( 0 = as the others ), height in m, density per m, m/s its pattern moves outwards, missing share of the sky light
+    float shelter{}; // shape 1: 0 under the open sky .. 1 in a closed room, there the wind does not reach it
+    float live_radius{}, live_height{0.2f}, live_density{}, live_creep{}, live_shade{};
+    float out[8]{}, floor_depth{0.35f}; // shape 4, nlc_haze_reach
+    float live_spread{1.f}, live_glow{1.f}; // shape 4: x the reach, light of the pool
+    float leave{}; // > 0: what gave it off is gone, it spreads, sinks and thins out within so many s ( nlc_haze_leave )
 };
+
+// the volume's radius: zone sphere x radius_k, at most radius_max
+IC float nlc_haze_radius(const SNlcHazeZone& z, const SNlcHazeProfile& p)
+{
+    if (z.live_radius > 0.f)
+        return z.live_radius;
+    const float R = z.radius * p.radius_k;
+    return p.radius_max > 0.f ? std::min(R, p.radius_max) : R;
+}
 
 ENGINE_API extern int ps_ssfx_haze; // master switch ( saved ): 0 = pass skipped, zone lights keep their volumetric flag
 ENGINE_API extern int ps_ssfx_haze_particles; // session: 0 = idle particles of hazed zones hidden
@@ -542,11 +566,21 @@ ENGINE_API void nlc_haze_set(u16 id, LPCSTR zone_name, LPCSTR profile, const Fve
 ENGINE_API int nlc_haze_zone_profile(u16 id); // -1 = not registered
 ENGINE_API void nlc_haze_light(u16 id, const Fvector& pos, const Fvector& colour, float range);
 ENGINE_API void nlc_haze_sun(u16 id, float vis);
+ENGINE_API void nlc_haze_floor(u16 id, const Fvector& p, const Fvector& n, bool found);
+ENGINE_API void nlc_haze_shelter(u16 id, float shelter);
+ENGINE_API void nlc_haze_shape(u16 id, float radius, float height, float density, float creep, float shade); // of this frame, height in m, density per m
+ENGINE_API void nlc_haze_gas(u16 id, float density, float spread, float glow, float shade); // shape 4: x the profile's density, x its reach, light of the pool 0 .. 1
+// shape 4: how far it may spread in eight directions ( the first along x, then towards z ), 1 / m, 0 = as far as it likes; m under the plane of the floor
+ENGINE_API void nlc_haze_reach(u16 id, const float* out, float floor_depth);
+ENGINE_API extern int ps_ssfx_haze_bodies; // saved: 1 = the cold air off frozen bodies is haze too, 0 = always particles
 ENGINE_API void nlc_haze_pulse(u16 id); // blowout: density and zone light boost, decaying
 ENGINE_API void nlc_haze_remove(u16 id);
+ENGINE_API void nlc_haze_leave(u16 id, float seconds); // its owner is destroyed: the haze belongs to nobody from now on and drifts apart
 ENGINE_API void nlc_haze_clear(); // level change
-// Advances fades by dt, drops faded-out zones, returns the zones within max_dist of the camera ( nearest first )
-ENGINE_API const xr_vector<SNlcHazeZone*>& nlc_haze_collect(float dt, float max_dist);
+// Advances fades by dt, drops faded-out zones, returns the zones within max_dist of the camera ( nearest first ). At most
+// limit zones are kept, counted in all directions, so turning the camera changes nothing; zones that enter or leave the
+// limit fade over 0.5 s ( docs/ANOMALY_HAZE_DESIGN.md 21 )
+ENGINE_API const xr_vector<SNlcHazeZone*>& nlc_haze_collect(float dt, float max_dist, u32 limit);
 ENGINE_API void nlc_haze_dump(); // ssfx_haze_info
 
 // NLC .216: impact events for puddle / water ripples ( ssfx_impacts binder ) and puddle splashes ( dxRainRender ): bullet
@@ -572,6 +606,7 @@ struct SNlcPtclCfg
 {
     float strength{1.f}; // x the console's ssfx_ptcl_env
     float ref_ambient{0.25f}, ref_sun{0.85f}; // clear-noon luminance of ambient + hemi and of the sun
+    float ref_sky{0.5f}; // brightness of the ambient sky cube ( nlc_sky_ambient ) at which the hemi light counts in full, 0 = always
     float curve{2.f}, floor{0.03f}; // weather light ^ curve, never below floor
     float torch{1.f}; // player's torch on lit particles
     bool fog_fix{true}; // ADD / MUL modes fogged

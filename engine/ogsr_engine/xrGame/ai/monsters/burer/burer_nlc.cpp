@@ -21,6 +21,7 @@
 #include "../../../ai_space.h"
 #include "../../../ai_object_location.h"
 #include "../../../movement_manager.h"
+#include "../../../CharacterPhysicsSupport.h"
 #include "../../../restricted_object.h"
 #include "../../../EntityCondition.h"
 #include "../../../GamePersistent.h"
@@ -556,6 +557,8 @@ CPhysicsShellHolder* CBurer::nlc_find_corpse_barricade()
         if (!corpse || corpse->g_Alive() || corpse->getDestroy() || !corpse->m_pPhysicsShell || !corpse->m_pPhysicsShell->isActive() ||
             CTelekinesis::is_active_object(corpse) || nlc_stealth::is_visible_body(corpse) || nlc_bar_skipped(corpse))
             continue;
+        if (corpse->character_physics_support() && corpse->character_physics_support()->nlc_statue()) // frozen to the ground, and it gets another body when it thaws
+            continue;
         if (!pSettings->line_exist(corpse->cNameSect(), "species"))
             continue;
         if (!nlc_in_list(m_nlc_corpse_species, pSettings->r_string(corpse->cNameSect(), "species")))
@@ -979,7 +982,7 @@ void CBurer::nlc_puppet_update()
         p.burst_start = true;
         nlc_log("puppet firing %s(%u) dist=%.1f los=%d", p.gun->cNameSect().c_str(), p.gun->ID(), muzzle.distance_to(aim), p.los ? 1 : 0);
     }
-    if (p.phase != 3 || now < p.next_shot || now < p.stun_until || !p.los || unjamming)
+    if (p.phase != 3 || now < p.next_shot || now < p.stun_until || !p.los || unjamming || nlc_cold_stiff())
         return;
     if (nlc_puppet_waits(enemy)) // pass 9: the blast's turn, or too close for a first shot
         return;

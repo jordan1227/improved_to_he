@@ -62,6 +62,7 @@ void CPHSkeleton::Init()
 {
     m_remove_time = u32(-1);
     b_removing = false;
+    m_nlc_unseen = false;
     m_startup_anim = NULL;
 }
 
@@ -156,7 +157,7 @@ void CPHSkeleton::Update(u32 dt)
 
     if (b_removing && Device.dwTimeGlobal > m_remove_time &&
         //(Device.dwTimeGlobal-m_unsplit_time)*phTimefactor>remove_time&&
-        m_unsplited_shels.empty())
+        m_unsplited_shels.empty() && (!m_nlc_unseen || nlc_out_of_sight()))
     {
         if (obj->Local())
             obj->DestroyObject();
@@ -417,11 +418,17 @@ void CPHSkeleton::UnsplitSingle(CPHSkeleton* SO)
     newPhysicsShell->set_PhysicsRefObject(O);
 
     m_unsplited_shels.erase(m_unsplited_shels.begin());
+    if (b_removing && m_nlc_unseen) // NLC: a broken off piece goes with the rest
+    {
+        SO->nlc_remove_unseen(0);
+        SO->m_remove_time = m_remove_time;
+    }
     O->setVisible(TRUE);
     O->setEnabled(TRUE);
 
     SO->CopySpawnInit();
     CopySpawnInit();
+    nlc_piece_off(SO); // NLC: last, it says when the piece goes
     VERIFY3(CheckObjectSize(pKinematics), *(O->cNameVisual()), "Object unsplit whith no size");
     VERIFY3(CheckObjectSize(newKinematics), *(O->cNameVisual()), "Object unsplit whith no size");
 }
@@ -438,6 +445,33 @@ void CPHSkeleton::SetAutoRemove(u32 time /*=CSE_PHSkeleton::existence_time*/)
     m_remove_time = Device.dwTimeGlobal + iFloor(time / phTimefactor);
     SetNotNeedSave();
     PPhysicsShellHolder()->SheduleRegister();
+}
+
+// NLC: gone after so many ms, but never while somebody could see it. It is not saved either, so a load or another level clears it too.
+// Not registered in the scheduler here: called while the object spawns, CPhysicsSkeletonObject::net_Spawn keeps it registered
+void CPHSkeleton::nlc_remove_unseen(u32 time)
+{
+    b_removing = true;
+    m_nlc_unseen = true;
+    m_remove_time = Device.dwTimeGlobal + time;
+    SetNotNeedSave();
+}
+
+// As above, not registered in the scheduler here
+void CPHSkeleton::nlc_remove_in(u32 time)
+{
+    b_removing = true;
+    m_nlc_unseen = false;
+    m_remove_time = Device.dwTimeGlobal + time;
+    SetNotNeedSave();
+}
+
+bool CPHSkeleton::nlc_out_of_sight()
+{
+    const CPhysicsShellHolder* obj = PPhysicsShellHolder();
+    const Fvector at = obj->Position();
+    const float dist = Device.vCameraPosition.distance_to(at);
+    return dist > 150.f || (dist > 8.f && !::Render->ViewBase.testSphere_dirty(at, obj->Radius() + 1.f));
 }
 
 static bool removable; // for RecursiveBonesCheck
@@ -523,7 +557,9 @@ void CPHSkeleton::SyncNetState()
     po->_flags.assign(m_flags.get());
 
     auto& saved_bones = po->saved_bones;
-    const u16 bones_number = obj->PHGetSyncItemsNumber();
+    xr_vector<SPHNetState> nlc_states; // NLC: a frozen body is saved as the normal one it will be after the load
+    const bool nlc_instead = nlc_saved_states(nlc_states);
+    const u16 bones_number = nlc_instead ? u16(nlc_states.size()) : obj->PHGetSyncItemsNumber();
     const auto K = smart_cast<IKinematics*>(obj->Visual());
     if (K)
     {
@@ -544,7 +580,10 @@ void CPHSkeleton::SyncNetState()
     for (u16 i = 0; i < bones_number; i++)
     {
         SPHNetState state;
-        obj->PHGetSyncItem(i)->get_State(state);
+        if (nlc_instead)
+            state = nlc_states[i];
+        else
+            obj->PHGetSyncItem(i)->get_State(state);
         Fvector& p = state.position;
         if (p.x < min.x)
             min.x = p.x;

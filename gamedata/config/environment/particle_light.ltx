@@ -7,11 +7,14 @@
 [particle_light]
 ; master strength ( the console's ssfx_ptcl_env multiplies it ), 0 = authored brightness everywhere
 strength = 1
-; weather light = ambient + hemisphere luminance / ref_ambient + sun luminance x sky access / ref_sun, clamped to 0..1,
+; weather light = ( ambient + hemisphere x sky picture / ref_sky ) luminance / ref_ambient + sun luminance x sky access / ref_sun, clamped to 0..1,
 ; then ^ curve, never below floor. Clear noon in default_np_clear: ambient + hemi ~0.25, sun ~0.86; clear midnight
 ; ~0.01 - 0.04 and moon <= 0.05, so with these values noon = 1, midnight ~0.04, deep night = floor.
 ref_ambient = 0.25
 ref_sun = 0.85
+; brightness of the weather's small sky picture ( the log's [env] sky ambient lines ) at which the hemisphere light counts in full. The ground is
+; lit by both, so before dawn, with the hemisphere up and the picture still black, particles glowed. 0 = the picture does not matter
+ref_sky = 0.5
 curve = 2
 floor = 0.03
 ; the player's torch on lit particles ( 0 = off ), colour from the torch itself
@@ -44,6 +47,10 @@ particles\xblend = 0
 particles\add = 1
 particles\alpha_add = 1
 particles\xadd = 1
+particles\nlc_litter = 0
+particles\nlc_cold = 0
+particles\nlc_gas = 0
+particles\nlc_bubble = 0
 
 [particle_light_effects]
 ; effect name prefix = class ( the .pe effect, not its .pg group: groups are matched only by [particle_fade_grace] );
@@ -64,6 +71,9 @@ explosions\group_items\expl_10_flame = 1
 anomaly2\group_items\heat_center = 1
 anomaly2\group_items\heat_particle_trails = 1
 anomaly2\group_items\heat_smoke00 = 1
+nlc\punch_ = 0.35
+nlc\punch_gas_ = 0 ; lit by the weather, the torch and the pool ( nlc_gas.ps )
+nlc\ice_ = 0
 damage_fx\heli_burn_01 = 1
 damage_fx\body_burn_ = 1
 amik\damage_fx\data\body_burn_ = 1
@@ -114,6 +124,7 @@ burn = 1
 ; B1 allow list: effect / group name prefixes whose last particles may outlive the time limit ( key only )
 hit_fx\
 amik\hit_fx\
+nlc\tear_
 anomaly2\
 
 [particle_fade_cut]

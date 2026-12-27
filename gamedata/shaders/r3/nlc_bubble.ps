@@ -1,0 +1,55 @@
+// NLC: a bubble in the film of Kisel and the fruit punch ( docs/ANOMALY_VISUALS_DESIGN.md 5.11 ): a clear dark dome with a bright rim and a dull window
+// of sky, worked out per pixel: no texture. vertex rgb: its tint; alpha 0 .. 0.75: how far it has grown, 0.75 .. 1: it bursts ( nlc_bubble_step )
+#define NLC_PTCL_MODE 1
+#define main nlc_plain_particle
+#include "nlc_particle_ps.h"
+#undef main
+
+uniform float4 nlc_ptcl_up; // per draw: xyz: the ground's normal
+
+struct p_bubble_out // not p_particle_out: the #define above renamed its field
+{
+    float4 color : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+p_bubble_out main(v2p_nlc_particle I)
+{
+    const float2 u = (I.tc0 - 0.5f) * float2(2.1f, -2.1f);
+    const float rad = length(ddx(I.Pw)) / max(length(ddx(u)), 1e-6f); // m
+    const float grown = saturate(I.c.a / 0.75f), broken = saturate(I.c.a * 4.0f - 3.0f);
+
+    // a sphere that rises out of the ground, never more than 0.85 of its half
+    const float3 up = nlc_ptcl_up.xyz, R = m_V[0].xyz, U = m_V[1].xyz, D = m_V[2].xyz;
+    const float sunk = 1.0f - 0.85f * grown;
+    const float2 p = u + float2(dot(up, R), dot(up, U)) * sunk;
+    const float d2 = 1.0f - dot(p, p);
+    const float3 n = R * p.x + U * p.y - D * sqrt(max(d2, 0.0f));
+    const float cap = dot(n, up) - sunk;
+    float edge = saturate(d2 / max(fwidth(d2), 1e-4f)) * saturate(cap / max(fwidth(cap), 1e-4f) + 0.5f);
+
+    // against the G-buffer by hand: its middle lies on the ground, the card cuts through it
+    const float2 tc = I.tctexgen.xy / I.tctexgen.w;
+    const float scene = s_position.SampleLevel(smp_nofilter, tc, 0).z;
+    if (scene > 0.05f)
+        edge *= saturate((scene - I.tctexgen.w - rad * dot(n - up * sunk, D)) * 40.0f + 1.6f);
+    edge *= pow(1.0f - broken, 1.5f) * saturate(grown * 8.0f) * saturate((I.tctexgen.w - 0.25f) * 2.5f);
+    clip(edge - 0.004f);
+
+    const float3 light = nlc_ptcl_light(I.Pw, I.env);
+    const float3 v = normalize(eye_position - I.Pw);
+    const float rim = 1.0f - saturate(dot(n, v));
+    const float3 r = reflect(-v, n);
+
+    const float solid = 0.26f + 0.52f * pow(rim, 1.5f);
+    const float3 body = I.c.rgb * (light * (0.62f + 0.38f * saturate(dot(n, up))) + saturate(nlc_ptcl_class.x) * 0.5f * pow(rim, 1.5f));
+    const float3 mirror = lerp(float3(0.31f, 0.33f, 0.30f), float3(0.84f, 0.87f, 0.90f), smoothstep(0.05f, 0.42f, r.y)); // trees low, sky above
+    const float window = pow(saturate(dot(r, float3(-0.361f, 0.882f, -0.311f))), 26.0f);
+    float3 wet = mirror * light * pow(0.025f + 0.50f * pow(rim, 3.6f), 0.7f) + light * (0.35f * window);
+
+    const float fog2 = I.fog * I.fog;
+    p_bubble_out O;
+    O.color = float4(body * solid + wet, solid) * (edge * fog2);
+    O.additional = 0.0f;
+    return O;
+}

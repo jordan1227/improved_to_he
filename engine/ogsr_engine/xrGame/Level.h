@@ -229,6 +229,9 @@ public:
     // NLC: called from the on_key_press script callback, the current key press skips native handling
     void nlc_consume_key_press() { m_nlc_consume_key = true; }
     bool m_nlc_consume_key{};
+    // NLC: the same from the on_mouse_wheel callback: this step of the wheel is taken ( the raised watch turns its page )
+    void nlc_consume_wheel() { m_nlc_consume_wheel = true; }
+    bool m_nlc_consume_wheel{};
 
     // NLC: controller input scramble. Game actions of a group (0 movement, 1 fire/zoom) are remapped for a
     // while; the key binds are never touched, so nothing can stay scrambled after a load or a crash.

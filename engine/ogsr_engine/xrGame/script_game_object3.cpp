@@ -759,6 +759,14 @@ void CScriptGameObject::EnableAnomaly()
     zone->ZoneEnable();
 }
 
+bool CScriptGameObject::nlc_anomaly_sleep(float wake)
+{
+    CCustomZone* zone = smart_cast<CCustomZone*>(&object());
+    if (zone)
+        zone->nlc_sleep(wake);
+    return !!zone;
+}
+
 void CScriptGameObject::DisableAnomaly(bool keep_update)
 {
     CCustomZone* zone = smart_cast<CCustomZone*>(&object());

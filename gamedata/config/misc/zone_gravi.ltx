@@ -1,7 +1,16 @@
 [zone_gravi_zone]
+; NLC ( 5.5g ): blood where a body is torn, for small, middle and big ones ( by its radius ), instead of tearing_particles and torn_particles;
+; the blood pool under a middle one, m
+nlc_tear_particles          = nlc\tear_small,nlc\tear_small,nlc\tear_mid
+nlc_tear_pool               = 1.0
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 6.6c ): bodies in the middle are torn at the burst; the bones vanish after so many s, out of sight
+nlc_tear                    = true
+nlc_skeleton_time           = 600
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
 actor_hit_profile			= nlc_zone_hit_gravi_heavy
 ; NLC: SSS interactive grass ( CustomZone, anims 1 push 2 wavy 3 suck 4 blow 5 pulse )
+; NLC: no pull after blowout_explosion_time ( engine .70 )
+nlc_pull_ends_at_blast          = true
 bend_grass_idle_anim            = 2
 bend_grass_idle_radius          = 3.0
 bend_grass_idle_speed           = 1.2
@@ -32,8 +41,35 @@ min_artefact_count					= 0
 max_artefact_count					= 0
 
 
-idle_particles					= anomaly2\gravity_idle
-blowout_particles					= anomaly2\gravity_blast_final00
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.4b ): the looks by strength; this section looks like the average one.
+; idle_particles: debris that is drawn in without end. Its clock runs in tugs: it nearly stands still, then jumps at each
+; nlc_beat ( particle group + rustle ) with the speed nlc_beat_tug. An ignored thing ( a bolt ) gives one more tug
+idle_particles					= nlc\vortex_average_idle
+nlc_beat_particles      = nlc\vortex_average_tug,nlc\vortex_average_tug
+nlc_beat_power          = 0.9,0.8
+nlc_beat_period         = 3000
+nlc_beat_jitter         = 0.3
+nlc_beat_delay          = 0
+nlc_beat_dist           = 50
+nlc_beat_tug            = 2.1
+; each tug: the grass around leans in this much and springs back ( bend_grass_idle_* : place and radius only ); a bolt inside
+; is moved this share of the way to the middle. The camera shake follows the tugs too ( sivol_anom_effects.script )
+nlc_grass_tug           = 0.9
+nlc_bolt_pull           = 0.6
+nlc_bolt_hop            = 0.6 ; m, how high the tug lifts it
+nlc_beat_sound          = anomaly\nlc_vortex\tug_average_1,anomaly\nlc_vortex\tug_average_2,anomaly\nlc_vortex\tug_average_3
+; the pull: the clock rises to this until the explosion, nothing new comes in ( needs nlc_spent )
+nlc_pull_clock          = 4.6
+; from the explosion on it is empty and safe; it fills again from the edge nlc_spent_warn ms before it is armed
+nlc_spent               = true
+nlc_spent_warn          = 2600
+; the debris lies on the slope under the zone
+nlc_ground_fit          = true
+; concrete, tiles, metal ... and asphalt under the middle: the idle, beat and blowout particles with _hard / _asph in their name ( broken pieces, no leaves )
+nlc_ground_fx           = true
+; leaves, stones and dust take the light of the room ( docs/PARTICLE_LIGHTING_DESIGN.md 16 )
+nlc_fx_room_light       = true
+blowout_particles					= nlc\vortex_average_blast
 tearing_particles					=anomaly2\body_tear_00
 torn_particles					=anomaly2\body_tear_01
 
@@ -41,18 +77,18 @@ hit_small_particles					= hit_fx\hit_metal_02
 hit_big_particles					= anomaly2\gravity_damage_02_blood2
 idle_small_particles					= anomaly2\gravity_damage_01_smoke
 idle_big_particles					= anomaly2\gravity_damage_02_smoke
-entrance_small_particles					= anomaly2\gravi_anomaly_shield_00
+entrance_small_particles					= nlc\vortex_poke
 entrance_big_particles					= anomaly2\gravi_anomaly_00;
 
 tele_particles_small					= anomaly2\gravity_damage_01_smoke
 tele_particles_big					= anomaly2\gravity_damage_02_smoke	
 
 
-idle_sound					= anomaly\gravi_idle00					
-blowout_sound					= anomaly\gravi_blowout6; anomaly_gravy_blast01
+idle_sound					= anomaly\nlc_vortex\idle_average
+blowout_sound					= anomaly\nlc_vortex\blast_average
 hit_sound					= anomaly\anomaly_gravy_hit1				
 body_tearing_sound					= anomaly\anomaly_body_tear_1
-entrance_sound					= anomaly\gravi_idle01						
+; no entrance_sound: the answer to something coming in is the tug
 
 hit_type					= strike
 hit_impulse_scale					= 0.2
@@ -76,7 +112,7 @@ idle_light					= off
 
 awaking_time					= 300
 blowout_time					= 2500	
-accamulate_time					= 1000
+accamulate_time					= 3000
 
 blowout_light_time					= 2100
 blowout_explosion_time					= 2100
@@ -112,6 +148,8 @@ artefact_spawn_height				= 1
 
 
 [zone_gravi_zone_weak]:zone_gravi_zone
+; NLC: too weak to tear a body, it is only thrown
+nlc_tear                    = false
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
 actor_hit_profile			= nlc_zone_hit_gravi
 $spawn								= "zones\gravi_zone_weak"
@@ -120,7 +158,18 @@ effective_radius					= 0.7
 
 BirthProbability = 0
 artefacts							= af_vyvert,0.8, af_gravi, 0.2, af_gold_fish, 0.0
-idle_particles						= ;anomaly2\gravity_idle
+idle_particles						= nlc\vortex_weak_idle
+blowout_particles					= nlc\vortex_weak_blast
+blowout_sound						= anomaly\nlc_vortex\blast_weak
+idle_sound							= anomaly\nlc_vortex\idle_weak
+nlc_beat_particles      = nlc\vortex_weak_tug
+nlc_beat_power          = 0.8
+nlc_beat_dist           = 40
+nlc_beat_tug            = 1.9
+nlc_grass_tug           = 0.5
+nlc_bolt_pull           = 0.35
+nlc_bolt_hop            = 0.35
+nlc_beat_sound          = anomaly\nlc_vortex\tug_weak_1,anomaly\nlc_vortex\tug_weak_2,anomaly\nlc_vortex\tug_weak_3
 
 
 min_start_power						= 0.2
@@ -141,7 +190,7 @@ actor_blowout_radius_percent		=   0.6
 
 awaking_time						= 200
 blowout_time						= 2500	
-accamulate_time						= 1000
+accamulate_time						= 3000
 
 ; Не производящая артефактов слабая аномалия
 [zone_gravi_zone_weak_noart]:zone_gravi_zone_weak
@@ -155,7 +204,7 @@ artefact_spawn_idle					= 24
 $spawn					= "zones\gravi zone_average"
 hit_impulse_scale					= 0.1
 effective_radius 					= 1.0
-idle_particles					= anomaly2\group_items\gravi_vacuum_idle_leaves
+idle_particles					= nlc\vortex_average_idle
 
 
 min_start_power					= 1.19
@@ -180,7 +229,7 @@ artefacts					= af_vyvert,0.6, af_gravi, 0.4, af_gold_fish, 0.0
 
 awaking_time					= 100
 blowout_time					= 2500	
-accamulate_time					= 1000
+accamulate_time					= 3000
 
 [zone_gravi_zone_strong]:zone_gravi_zone
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)
@@ -212,7 +261,20 @@ artefacts					= af_vyvert,0.2, af_gravi, 0.6, af_gold_fish, 0.2
 
 awaking_time					= 50
 blowout_time					= 2500	
-accamulate_time					= 1000
+accamulate_time					= 3000
+
+idle_particles					= nlc\vortex_strong_idle
+blowout_particles					= nlc\vortex_strong_blast
+blowout_sound					= anomaly\nlc_vortex\blast_strong
+idle_sound					= anomaly\nlc_vortex\idle_strong
+nlc_beat_particles      = nlc\vortex_strong_tug,nlc\vortex_strong_tug,nlc\vortex_strong_tug
+nlc_beat_power          = 1,0.8,0.9
+nlc_beat_dist           = 60
+nlc_beat_tug            = 2.3
+nlc_grass_tug           = 1.3
+nlc_bolt_pull           = 0.85
+nlc_bolt_hop            = 1.0
+nlc_beat_sound          = anomaly\nlc_vortex\tug_strong_1,anomaly\nlc_vortex\tug_strong_2,anomaly\nlc_vortex\tug_strong_3
 
 [zone_gravi_zone_killing]:zone_gravi_zone_average
 ; NLC: hits on the actor are divided over body parts by this profile (misc\zone_hit_profiles.ltx, engine nlc-3.589.192)

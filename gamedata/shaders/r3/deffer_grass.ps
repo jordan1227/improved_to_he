@@ -18,7 +18,7 @@ static float DITHER_THRESHOLDS[16] = {1.0 / 17.0, 9.0 / 17.0,  3.0 / 17.0, 11.0 
 
 struct p_grass
 {
-    float2 tcdh : TEXCOORD0; // Texture coordinates
+    float3 tcdh : TEXCOORD0; // Texture coordinates, NLC: z = eaten away by an anomaly ( docs/ANOMALY_VISUALS_DESIGN.md 5.15 )
     float4 position : TEXCOORD1; // position + hemi
     float4 N : TEXCOORD2; // nmap 2 eye - 1
 #ifdef G_FLORA_GRASS_VARIATION
@@ -31,7 +31,7 @@ struct p_grass
 
 f_deffer main(p_grass I)
 {
-    float4 D = tbase(I.tcdh);
+    float4 D = tbase(I.tcdh.xy);
 	
     calc_alpha_test(I.tcdh.xy, D.a);
 
@@ -50,6 +50,11 @@ f_deffer main(p_grass I)
 #ifdef G_FLORA_GRASS_VARIATION
     D.rgb = ssfx_flora_variation_ps(D.rgb, I.flora_var);
 #endif
+
+    // NLC: what is left of eaten grass is brown and dull
+    D.rgb = lerp(D.rgb, dot(D.rgb, 1.0f / 3.0f) * float3(0.98f, 0.73f, 0.41f), saturate(I.tcdh.z) * 0.85f);
+    // rime ( Snezhnaya ): pale, the grain of the blade still shows
+    D.rgb = lerp(D.rgb, float3(0.63f, 0.68f, 0.72f) * (0.80f + 0.45f * saturate(dot(D.rgb, 1.0f))), saturate(-I.tcdh.z));
 
 #ifdef SSFX_FLORAFIX
     // Material value ( MAT_FLORA )

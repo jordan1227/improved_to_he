@@ -20,6 +20,7 @@
 #include "Actor_Flags.h"
 #include "nlc_gait.h" // NLC: gait clock console
 #include "nlc_locomotion.h" // NLC: locomotion console
+extern int g_nlc_zone_tilt; // NLC: CustomZone.cpp
 #include "customzone.h"
 #include "script_engine.h"
 #include "xrServer_Objects.h"
@@ -1866,6 +1867,7 @@ void CCC_RegisterCommands()
     CMD4(CCC_Float, "cam_bob_k", &g_nlc_cam_bob_k, 0.f, 2.f); // NLC gait clock: headbob strength (docs/GAIT_CLOCK_DESIGN.md 3.7)
     CMD4(CCC_Float, "cam_bob_limp_k", &g_nlc_cam_bob_limp_k, 0.f, 2.f); // NLC: extra limp dip / lean
     CMD4(CCC_Float, "snd_steps_k", &g_nlc_snd_steps_k, 0.f, 2.f); // NLC pass 3: the player's own step volume (GAIT_CLOCK_DESIGN 12.2 D)
+    CMD4(CCC_Integer, "nlc_zone_tilt", &g_nlc_zone_tilt, 0, 1); // NLC: the fruit punch lies on slopes ( zones with nlc_ground_tilt )
     CMD4(CCC_Integer, "g_nlc_gait_clock", &g_nlc_gait_clock, 0, 1); // NLC: 0 = legacy step timers and bob
     CMD4(CCC_NlcIntNoSave, "g_nlc_gait_debug", &g_nlc_gait_debug, 0, 2); // NLC: 1 stat line, 2 foot minima + steps (log)
     CMD1(CCC_NlcGaitReload, "g_nlc_gait_reload"); // NLC

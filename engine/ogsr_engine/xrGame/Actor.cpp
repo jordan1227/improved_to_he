@@ -32,6 +32,14 @@
 
 //
 #include "Actor.h"
+#include "ai/monsters/basemonster/base_monster.h" // NLC
+#include "ai/monsters/basemonster/nlc_eaten_body.h" // NLC
+#include "MosquitoBald.h" // NLC
+#include "mincer.h" // NLC
+#include "nlc_acid.h" // NLC
+#include "wound.h" // NLC
+#include "ParticlesObject.h" // NLC
+#include "CustomZone.h"
 #include "actor_anim_defs.h"
 #include "HudItem.h"
 #include "ai_sounds.h"
@@ -580,7 +588,12 @@ void CActor::Hit(SHit* pHDS)
     {
         // inherited::Hit		(hit_power,dir,who,element,position_in_bone_space, impulse, hit_type);
         HDS.power = hit_power;
+        // NLC: the Burner's fire after the first touch hurts, but does not stop him with every tick: he must be able to run out
+        if (HDS.hit_type == ALife::eHitTypeBurn && fis_zero(HDS.impulse))
+            if (const CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(HDS.weaponID)))
+                m_nlc_fire_tick = zone->nlc_fire_state() >= 0.f;
         inherited::Hit(&HDS);
+        m_nlc_fire_tick = false;
     }
 }
 
@@ -650,10 +663,13 @@ void CActor::HitMark(float P, Fvector dir, CObject* who, s16 element, Fvector po
 
 void CActor::HitSignal(float perc, Fvector& vLocalDir, CObject* who, s16 element)
 {
+    if (m_nlc_fire_tick) // NLC
+        return;
     if (g_Alive())
     {
         // stop-motion. NLC: not while something throws him, the hit that threw him would stop him
-        if (!character_physics_support()->movement()->nlc_launched() &&
+        const bool squeeze = nlc_is_squeezed() && smart_cast<CCustomZone*>(who); // the drag of a Greedy goes on
+        if (!squeeze && !character_physics_support()->movement()->nlc_launched() &&
             (character_physics_support()->movement()->Environment() == CPHMovementControl::peOnGround ||
              character_physics_support()->movement()->Environment() == CPHMovementControl::peAtWall))
         {
@@ -683,9 +699,117 @@ void CActor::HitSignal(float perc, Fvector& vLocalDir, CObject* who, s16 element
     }
 }
 void start_tutorial(LPCSTR name);
+
+constexpr u32 NLC_DEATH_ICE = 600, NLC_DEATH_FILM = 1200; // ms: the ice closes over his eyes; he falls before the film takes him
+
+bool CActor::nlc_killed_by_ice() const
+{
+    const CCustomZone* Z = smart_cast<const CCustomZone*>(Level().Objects.net_Find(const_cast<CActor*>(this)->conditions().GetWhoHitLastTimeID()));
+    return Z && Z->nlc_is_ice();
+}
+
+void CActor::nlc_death_start(CObject* who)
+{
+    m_nlc_death = {};
+    if (const CMincer* W = smart_cast<CMincer*>(who); W && !m_holder && W->nlc_will_tear(ID()))
+    {
+        m_nlc_death.kind = SNlcDeath::eTorn;
+        m_nlc_death.at = Device.dwTimeGlobal;
+        m_nlc_death.zone = W->ID();
+        nlc_zone_msg("~ [whirl] %s has killed %s", W->cName().c_str(), cName().c_str());
+        return;
+    }
+    CMosquitoBald* Z = smart_cast<CMosquitoBald*>(who);
+    if (m_holder || !Z)
+        return;
+    if (Z->nlc_is_ice() && (m_pPhysics_support->nlc_statue() || (!m_pPhysicsShell && m_pPhysics_support->nlc_statue_wanted())))
+        m_nlc_death.kind = SNlcDeath::eIce;
+    else if (Z->nlc_eats_here(Position()))
+        m_nlc_death.kind = SNlcDeath::eFilm;
+    else
+        return;
+    m_nlc_death.at = Device.dwTimeGlobal;
+    m_nlc_death.zone = Z->ID();
+    if (m_nlc_death.kind == SNlcDeath::eIce)
+    {
+        luabind::functor<void> died;
+        if (ai().script_engine().functor("sivol_chill.died", died))
+            died(float(NLC_DEATH_ICE) * 0.001f);
+    }
+    nlc_zone_msg("~ [%s] %s has killed %s", m_nlc_death.kind == SNlcDeath::eIce ? "ice" : "feed", Z->cName().c_str(), cName().c_str());
+}
+
+// His object stays whatever happens to his body: the whole game holds on to it
+void CActor::nlc_death_update()
+{
+    if (m_nlc_death.kind == SNlcDeath::eUsual || m_nlc_death.kind == SNlcDeath::eTorn)
+        return;
+    const u32 t = Device.dwTimeGlobal - m_nlc_death.at;
+    if (m_nlc_death.kind == SNlcDeath::eIce)
+    {
+        m_pPhysics_support->nlc_statue_wake();
+        if (t < NLC_DEATH_ICE || !Visual())
+            return;
+        if (!m_nlc_death.begun)
+        {
+            m_nlc_death.begun = true;
+            if (!psActorFlags.test(AF_FIRST_PERSON_DEATH))
+                cam_Set(eacFreeLook);
+            Visual()->nlc_set_eaten(IRenderVisual::nlcFrosted);
+            m_nlc_vapour = CParticlesObject::Create("nlc\\ice_vapour", FALSE);
+        }
+        Fmatrix M;
+        M.identity();
+        XFORM().transform_tiny(M.c, Visual()->getVisData().sphere.P);
+        m_nlc_vapour->UpdateParent(M, {});
+        if (!m_nlc_vapour->IsPlaying())
+            m_nlc_vapour->Play(false);
+        return;
+    }
+    if (!m_nlc_death.begun && t >= NLC_DEATH_FILM && Visual() && m_pPhysicsShell)
+    {
+        m_nlc_death.begun = true;
+        CMosquitoBald* Z = smart_cast<CMosquitoBald*>(Level().Objects.net_Find(m_nlc_death.zone));
+        m_nlc_eaten = xr_new<CNlcEatenBody>(*this, READ_IF_EXISTS(pSettings, r_string, cNameSect(), "nlc_eaten_skeleton", ""), Z ? Z->nlc_eats_player() : 7.f,
+                                            !!READ_IF_EXISTS(pSettings, r_bool, cNameSect(), "nlc_eaten_pose", false));
+        if (Z)
+            Z->nlc_feed_show(m_nlc_eaten->ground());
+    }
+    if (m_nlc_eaten && m_nlc_eaten->at() < 1.f)
+        m_nlc_eaten->step(Device.fTimeDelta);
+}
+
+void CActor::nlc_death_clear()
+{
+    xr_delete(m_nlc_eaten);
+    CParticlesObject::Destroy(m_nlc_vapour);
+    if (m_nlc_death.kind == SNlcDeath::eIce && m_nlc_death.begun && Visual())
+        Visual()->nlc_set_eaten(IRenderVisual::nlcWhole);
+    m_nlc_death = {};
+}
+
+void CActor::nlc_eaten(float& share, float& ground)
+{
+    if (m_nlc_eaten)
+        m_nlc_eaten->share(share, ground);
+    else if (m_nlc_death.kind == SNlcDeath::eIce && m_nlc_death.begun && Visual()) // as CCustomMonster::nlc_eaten: frozen through
+    {
+        share = floorf(std::clamp(Visual()->getVisData().box.y2, 0.25f, 2.5f) * 100.f) + 0.99f;
+        ground = Position().y;
+    }
+    else if (m_nlc_rime != 0.f) // his hands: they have no feet to start from ( nlc_frosted_deffer.h )
+    {
+        share = (100.f + _abs(m_nlc_rime) * 0.99f) * (m_nlc_rime < 0.f ? -1.f : 1.f);
+        ground = 10000.f;
+    }
+}
+
+bool CActor::nlc_eat_bones(CPhysicsShellHolder& bones, SNlcCrumble& c) { return m_nlc_eaten && m_nlc_eaten->take(bones, c); }
+
 void CActor::Die(CObject* who)
 {
     inherited::Die(who);
+    nlc_death_start(who); // NLC
 
     {
         xr_vector<CInventorySlot>::iterator I = inventory().m_slots.begin();
@@ -717,19 +841,20 @@ void CActor::Die(CObject* who)
             inventory().Ruck(l_blist.front());
     }
 
-    if (!psActorFlags.test(AF_FIRST_PERSON_DEATH))
+    if (!psActorFlags.test(AF_FIRST_PERSON_DEATH) && m_nlc_death.kind != SNlcDeath::eIce) // NLC: the ice closes over his eyes first
     {
         cam_Set(eacFreeLook);
     }
     mstate_wishful &= ~mcAnyMove;
     mstate_real &= ~mcAnyMove;
 
-    ::Sound->play_at_pos(sndDie[Random.randI(SND_DIE_COUNT)], this, Position());
+    if (m_nlc_death.kind != SNlcDeath::eIce) // NLC: frozen through, not a sound
+        ::Sound->play_at_pos(sndDie[Random.randI(SND_DIE_COUNT)], this, Position());
 
     m_HeavyBreathSnd.stop();
     m_BloodSnd.stop();
 
-    start_tutorial("game_over");
+    start_tutorial(m_nlc_death.kind == SNlcDeath::eUsual ? "game_over" : m_nlc_death.kind == SNlcDeath::eFilm ? "game_over_film" : "game_over_slow"); // NLC: the window waits until there was something to see
     xr_delete(m_sndShockEffector);
 }
 
@@ -828,6 +953,11 @@ static bool s_lens_ppe_pending{}; // NLC: entry blink waits for the end of the f
 void CActor::UpdateCL()
 {
     nlc_slot_hold_update(); // NLC (LOOT_INTERACTION_DESIGN 21)
+    nlc_slow_fall_update(); // NLC
+    nlc_film_update();
+    if (Device.dwTimeGlobal < m_nlc_numb_end)
+        nlc_film_slow(0.75f);
+    nlc_film_slow_update();
     if (m_feel_touch_characters > 0)
     {
         for (xr_vector<CObject*>::iterator it = feel_touch.begin(); it != feel_touch.end(); it++)
@@ -1006,6 +1136,7 @@ void CActor::UpdateCL()
     }
 
     UpdateDefferedMessages();
+    nlc_death_update(); // NLC
 
     // NLC gait clock (docs/GAIT_CLOCK_DESIGN.md): before the step manager, which yields its steps to the clock
     if (g_Alive())
@@ -1288,7 +1419,9 @@ void CActor::shedule_Update(u32 DT)
     auto active_hud = smart_cast<CHudItem*>(inventory().ActiveItem());
     const bool can_use = !active_hud || active_hud->GetState() == CHudItem::eIdle || !Core.Features.test(xrCore::Feature::busy_actor_restrictions);
 
-    if (can_use && !input_external_handler_installed() && !m_holder && RQ.O && RQ.O->getVisible() && RQ.range < inventory().GetTakeDist())
+    const auto eaten = RQ.O ? smart_cast<CCustomMonster*>(RQ.O) : nullptr; // NLC: hardly anything left to search, a stalker's things come out by themselves
+    if (can_use && !input_external_handler_installed() && !m_holder && RQ.O && RQ.O->getVisible() && RQ.range < inventory().GetTakeDist() &&
+        !(eaten && (eaten->nlc_flesh_gone() > 0.35f || (eaten->nlc_eat_at() >= 0.f && eaten->cast_stalker()))))
     {
         CGameObject* look_obj = smart_cast<CGameObject*>(RQ.O);
         if (m_pObjectWeLookingAt != look_obj)
@@ -1374,6 +1507,11 @@ void CActor::renderable_Render(u32 context_id, IRenderable* root)
     if (fl_hook::bp_ui && fl_hook::bp_ui_hide_body && cam_active == eacFirstEye)
     {
         ++fl_hook::skip_body_n;
+        return;
+    }
+    if (m_nlc_eaten) // NLC: the film has him
+    {
+        m_nlc_eaten->render(context_id, root);
         return;
     }
 
@@ -1800,6 +1938,255 @@ float CActor::HitArtefactsOnBelt(float hit_power, ALife::EHitType hit_type, bool
     }
 
     return res_hit_power_k * hit_power;
+}
+
+// NLC: a worn out one does nothing, so none is ever used up by it
+static CArtefact* nlc_working_artefact(const CInventory& inventory, float (*rate)(const CArtefact*))
+{
+    if (!inventory.AllowAfEffects)
+        return nullptr;
+    CArtefact* best = nullptr;
+    float most = 0.f;
+    for (PIItem item : inventory.m_belt)
+    {
+        CArtefact* art = smart_cast<CArtefact*>(item);
+        if (!art || art->GetCondition() < 0.1f)
+            continue;
+        if (const float r = rate(art); r > most)
+        {
+            most = r;
+            best = art;
+        }
+    }
+    return best;
+}
+
+CArtefact* CActor::nlc_spring_artefact() const
+{
+    return nlc_working_artefact(inventory(), [](const CArtefact* A) { return A->m_nlc_spring_proof ? A->m_nlc_spring_lift : 0.f; });
+}
+
+CArtefact* CActor::nlc_slow_fall_artefact() const
+{
+    return nlc_working_artefact(inventory(), [](const CArtefact* A) { return A->m_nlc_slow_fall > 0.f ? 1.f / A->m_nlc_slow_fall : 0.f; });
+}
+
+void CActor::nlc_film_slow(float k)
+{
+    if (k <= m_nlc_film_want || Device.dwTimeGlobal > m_nlc_film_set + 200)
+    {
+        m_nlc_film_want = k;
+        m_nlc_film_set = Device.dwTimeGlobal;
+    }
+    m_nlc_film_end = Device.dwTimeGlobal + 200; // a zone far away is updated less often, not one he stands in
+}
+
+// A leg that bleeds already, else either: one bandage dresses one part of the body
+u16 CActor::nlc_film_leg()
+{
+    for (const SNlcFilm& F : m_nlc_film)
+        if (F.acid && F.bone != u16(-1))
+            return F.bone;
+    IKinematics* K = smart_cast<IKinematics*>(Visual());
+    if (!K)
+        return 0;
+    const u16 legs[] = {K->LL_BoneID("bip01_l_calf"), K->LL_BoneID("bip01_r_calf")};
+    const u32 first = ::Random.randI(2);
+    for (CWound* w : conditions().wounds())
+        if (w->GetBoneNum() != BI_NONE && w->TotalSize() > 0.f)
+        {
+            const u8 part = conditions().body().PartByBone(w->GetBoneNum());
+            const u32 i = part == body_part::left_leg ? 0 : part == body_part::right_leg ? 1 : 2;
+            if (i < 2 && legs[i] != BI_NONE)
+                return legs[i];
+        }
+    return legs[first] != BI_NONE ? legs[first] : 0;
+}
+
+float CActor::nlc_film_look() const { return m_nlc_film[0].acid ? m_nlc_film[0].acid->look * m_nlc_film[0].at : 0.f; }
+
+void CActor::nlc_film_in(const SNlcAcid& acid, const CGameObject& zone, float place)
+{
+    SNlcFilm& F = m_nlc_film[acid.fill > 0.f || acid.stick > 0.f ? 0 : 1];
+    const u32 now = Device.dwTimeGlobal;
+    if (F.acid && F.zone != zone.ID())
+    {
+        if (now < F.in && (F.acid == &acid ? F.place >= place : F.acid->burn > acid.burn)) // he stands in two, the worse place counts
+            return;
+        nlc_film_dose(F, true);
+        if (F.acid != &acid)
+        {
+            const float at = F.at; // a film stays a film, whichever Kisel it is from
+            const u16 bone = F.bone;
+            nlc_film_end(F);
+            F.at = at;
+            F.bone = bone;
+        }
+    }
+    if (F.bone == u16(-1))
+        F.bone = nlc_film_leg();
+    F.acid = &acid;
+    F.zone = zone.ID();
+    F.name = zone.cName();
+    F.place = std::clamp(place, 0.f, 1.f);
+    F.in = now + std::max(60u, Device.dwTimeDelta * 2); // the zone he stands in is updated every frame
+}
+
+void CActor::nlc_psy_drain(CObject* zone, float dose)
+{
+    if (g_Alive() && !GodMode())
+        conditions().nlc_psy_dose(zone, HitArtefactsOnBelt(dose, ALife::eHitTypeTelepatic) * m_fDrugPsyProtectionCoeff * m_nlc_psy_mask);
+}
+
+float CActor::nlc_acid_hit(CObject* zone, float burn, float wound, float suit)
+{
+    float hurt = 0.f;
+    return nlc_acid_hit(zone, burn, wound, suit, nlc_film_leg(), hurt);
+}
+
+float CActor::nlc_acid_hit(CObject* zone, float burn, float wound, float suit, u16 bone, float& hurt)
+{
+    if (!g_Alive() || GodMode())
+        return 0.f;
+    float hit = 1.f, bleed = 1.f;
+    CDamageManager::HitScale(bone, hit, bleed);
+    const float raw = std::max(suit, 0.0001f);
+    return conditions().nlc_acid_dose(zone ? zone : this, burn, wound * bleed, raw, HitArtefactsOnBelt(1.f, ALife::eHitTypeChemicalBurn), bone, hurt);
+}
+
+void CActor::nlc_film_dose(SNlcFilm& F, bool wound)
+{
+    if (F.burn <= 0.f && F.suit <= 0.f && (!wound || F.wound <= 0.f))
+        return;
+    CObject* zone = Level().Objects.net_Find(F.zone);
+    const float lost = nlc_acid_hit(zone, F.burn, wound ? F.wound : 0.f, F.suit, F.bone, F.hurt);
+    F.lost += lost;
+    F.burn = F.suit = 0.f;
+    if (!wound)
+        return;
+    F.wound = 0.f;
+    if (lost > 0.0005f && Device.dwTimeGlobal < F.in) // he groans while he stands in it
+        if (auto& cries = sndHit[ALife::eHitTypeChemicalBurn]; !cries.empty() && std::none_of(cries.begin(), cries.end(), [](ref_sound& s) { return !!s._feedback(); }))
+            cries[::Random.randI(cries.size())].play_at_pos(this, Fvector{0.f, CameraHeight(), 0.f}.add(Position()));
+}
+
+void CActor::nlc_film_end(SNlcFilm& F)
+{
+    if (F.acid && F.inside > 0.05f)
+        nlc_zone_msg("~ [acid] %s: %.1f s inside, film up to %.2f, burnt %.1f %% of the health, wounds %.3f%s", F.name.c_str(), F.inside, F.top, F.lost * 100.f, F.hurt,
+            GodMode() ? " ( god mode: harmless )" : "");
+    F = {};
+}
+
+void CActor::nlc_film_update()
+{
+    for (SNlcFilm& F : m_nlc_film)
+        nlc_film_update(F);
+}
+
+void CActor::nlc_film_update(SNlcFilm& F)
+{
+    if (!F.acid)
+        return;
+    if (!g_Alive())
+    {
+        nlc_film_end(F);
+        return;
+    }
+    const SNlcAcid& A = *F.acid;
+    const float dt = std::min(Device.fTimeDelta, 0.2f);
+    const bool in = Device.dwTimeGlobal < F.in && !Holder();
+    if (in)
+        F.at = A.fill > 0.f ? std::min(F.at + dt / A.fill, 1.f) : 1.f;
+    else
+        F.at = A.stick > 0.f ? std::max(F.at - dt / A.stick, 0.f) : 0.f;
+
+    F.burn += A.burn * F.at * (in ? 1.f : A.outside.x) * dt;
+    F.suit += A.suit * F.at * (in ? 1.f : A.outside.x) * dt;
+    if (F.at >= A.wound_from)
+        F.wound += A.wound * F.at * (in ? 1.f : A.outside.y) * dt;
+    if (in)
+        F.inside += dt;
+    F.top = std::max(F.top, F.at);
+
+    float k = 1.f - (1.f - A.speed.z) * F.at;
+    if (in)
+        k = std::min(k, A.speed.x + (A.speed.y - A.speed.x) * F.place);
+    if (k < 1.f)
+        nlc_film_slow(k);
+
+    F.tick += dt;
+    F.second += dt;
+    const bool over = !in && F.at <= 0.f;
+    if (F.tick >= 0.25f || over)
+    {
+        const bool wound = F.second >= 1.f || !in;
+        F.tick = 0.f;
+        if (wound)
+            F.second = 0.f;
+        nlc_film_dose(F, wound);
+    }
+    if (over)
+        nlc_film_end(F);
+}
+
+void CActor::nlc_film_splash()
+{
+    if (Device.dwTimeGlobal < m_nlc_film_splashed + 300) // two baths, one landing
+        return;
+    m_nlc_film_splashed = Device.dwTimeGlobal;
+    for (SNlcFilm& F : m_nlc_film)
+    {
+        if (!F.acid || F.acid->splash <= 0.f || Device.dwTimeGlobal >= F.in)
+            continue;
+        F.burn += F.acid->burn * F.acid->splash;
+        F.wound += F.acid->wound * F.acid->splash;
+        F.suit += F.acid->suit * F.acid->splash;
+        F.tick = F.second = 0.f;
+        nlc_film_dose(F, true);
+    }
+}
+
+void CActor::nlc_film_clean(float share)
+{
+    SNlcFilm& F = m_nlc_film[0];
+    if (!F.acid || F.at <= 0.f || share <= 0.f)
+        return;
+    nlc_zone_msg("~ [acid] %s: %.0f %% of the film %.2f taken off%s", F.name.c_str(), std::min(share, 1.f) * 100.f, F.at, Device.dwTimeGlobal < F.in ? ", he still stands in it" : "");
+    F.at *= 1.f - std::min(share, 1.f);
+    F.burn = F.wound = F.suit = 0.f;
+}
+
+bool CActor::nlc_film_no_sprint() const { return Device.dwTimeGlobal < m_nlc_numb_end || std::any_of(std::begin(m_nlc_film), std::end(m_nlc_film), [](const SNlcFilm& F) { return F.acid && F.at > F.acid->sprint; }); }
+
+void CActor::nlc_film_slow_update()
+{
+    const float want = Device.dwTimeGlobal < m_nlc_film_end && g_Alive() && !Holder() ? std::clamp(m_nlc_film_want, 0.2f, 1.f) : 1.f;
+    m_nlc_film_k += (want - m_nlc_film_k) * std::min(Device.fTimeDelta * 6.f, 1.f);
+    if (_abs(want - m_nlc_film_k) < 0.005f)
+        m_nlc_film_k = want;
+    if (Device.dwTimeGlobal >= m_nlc_film_end)
+        m_nlc_film_want = 1.f;
+}
+
+void CActor::nlc_slow_fall_update()
+{
+    CPHMovementControl* mc = character_physics_support() ? character_physics_support()->movement() : nullptr;
+    if (!mc)
+        return;
+    CArtefact* art = g_Alive() && !Holder() ? nlc_slow_fall_artefact() : nullptr;
+    mc->nlc_set_slow_fall(art ? art->m_nlc_slow_fall : 0.f);
+    const float fallen = mc->nlc_fallen();
+    if (fallen > 5.f) // from here on it would have hurt
+        m_nlc_fell = true;
+    else if (fallen < 0.5f && m_nlc_fell)
+    {
+        m_nlc_fell = false;
+        if (!art || Device.dwTimeGlobal < m_nlc_fall_paid)
+            return;
+        art->ChangeCondition(-art->m_nlc_slow_fall_wear);
+        Msg("~ [slow_fall] [%s] carried the player down, condition %.4f", art->cNameSect().c_str(), art->GetCondition());
+    }
 }
 
 Fvector CActor::GetMissileOffset() const { return m_vMissileOffset; }

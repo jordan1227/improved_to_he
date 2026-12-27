@@ -9,6 +9,8 @@ public:
     R_constant* c_hotness;
     R_constant* c_scale;
 
+    float nlc_eaten_share{}, nlc_eaten_ground{}; // NLC: of the object that is drawn now, z and w of L_hotness ( nlc_eaten.h )
+
 public:
     explicit R_hemi(CBackend& cmd_list_in);
 

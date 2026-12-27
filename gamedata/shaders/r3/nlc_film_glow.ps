@@ -1,0 +1,37 @@
+#include "common.h"
+#include "nlc_film.h"
+
+// NLC: the light under the film of the fruit punch ( nlc_film.h ), added after the lighting. vertex rgb: its colour x strength; a strong one breathes faster
+
+uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio ( nlc_particle.h )
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+p_particle_out main(v2p_nlc_film I)
+{
+    SNlcFilm F = nlc_film_at(I);
+    clip(F.keep - 0.01f);
+
+    const float tm = timers.x, s = saturate(I.c.g);
+    const float2 own = frac(nlc_ptcl_at.xz * 0.137f) * 8.0f;
+    const float2 x = F.x + own;
+
+    float b = 0.5f - 0.5f * cos(6.2832f * tm / lerp(6.2f, 2.2f, s) + own.x);
+    b = 0.62f + 0.38f * b * b;
+    float g = nlc_ss(1.05f, 0.15f, F.r + (nlc_film_cloud(F, x, 1.4f).r - 0.5f) * 0.9f);
+    g *= 0.30f + 0.70f * nlc_ss(0.35f, 0.72f, nlc_film_cloud(F, x + float2(tm * 0.048f, -tm * 0.019f), 2.7f).g);
+
+    const float day = saturate(nlc_ptcl_env.x + nlc_ptcl_env.y);
+    float3 glow = I.c.rgb * (lerp(0.27f, 0.17f, day) * b * g * F.keep * I.c.a * I.fog * I.fog);
+    float lum = dot(glow, 0.333f);
+    clip(lum - 0.0005f);
+
+    p_particle_out O;
+    O.main = float4(glow, saturate(lum));
+    O.additional = 0.0f;
+    return O;
+}

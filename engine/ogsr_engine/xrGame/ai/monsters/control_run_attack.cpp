@@ -7,6 +7,9 @@
 #include "control_direction_base.h"
 #include "control_movement_base.h"
 #include "anomaly_detector.h"
+#include "control_path_builder.h"
+
+void nlc_zone_msg(LPCSTR format, ...); // CustomZone.cpp
 
 void CControlRunAttack::load(LPCSTR section)
 {
@@ -18,21 +21,26 @@ void CControlRunAttack::load(LPCSTR section)
 
 void CControlRunAttack::reinit()
 {
+    m_nlc_run_short = m_nlc_run_over = false;
     CControl_ComCustom<>::reinit();
 
     m_time_next_attack = 0;
     m_nlc_force_until = 0;
     m_nlc_anomaly_commit = false;
+    m_nlc_run = {};
     m_cycle_state = -1; // the visual may change on respawn
 }
 
 void CControlRunAttack::activate()
 {
+    m_nlc_run_short = m_nlc_run_over = false;
     // NLC: the cooldown is armed by a lunge that really starts. It used to be armed in check_start_conditions, before the
     // species gate (CBaseMonster::check_start_conditions) could refuse, so a refused lunge locked the control out for 2.2 s.
     // A charge that ends early must still not re-lock at once.
     m_time_next_attack = Device.dwTimeGlobal + m_cooldown;
     m_nlc_force_until = 0;
+    m_nlc_run = {};
+    m_nlc_run_again = false;
 
     // NLC: lunge speed (run_attack_haste_k, evasion pass; 1 = stock)
     if (m_object->nlc_run_attack_haste_k() > 1.f)
@@ -61,8 +69,68 @@ void CControlRunAttack::activate()
     ctrl_anim->global.actual = false;
 }
 
+// NLC ( docs/MONSTER_AI_PITFALLS.md ): a zone that was noticed or forgotten, a pack mate or a script can take the path away under the charge; the clip then
+// played to its end on the spot. The rest of the line is built anew once. A charge with no way left ends ( 5.29 ), but not before the hits of the clip
+void CControlRunAttack::update_frame()
+{
+    if (m_nlc_run_short && m_nlc_run.end && !m_nlc_run.running())
+        m_nlc_run_over = true;
+    if (m_nlc_run_over)
+    {
+        const CBlend* blend = m_man->check_capturer(this, ControlCom::eControlAnimation) ? m_man->animation().current_blend() : nullptr;
+        if (blend && blend->timeCurrent < 0.65f * blend->timeTotal) // the last hit of any species is at 0.6 ( attack_params )
+            return;
+        m_nlc_run_over = m_nlc_run_short = false;
+        m_nlc_run = {};
+        if (blend)
+        {
+            nlc_zone_msg("~ [charge] [%s]: its way is over, it ends at %.0f%% of the clip", m_object->cName().c_str(), 100.f * blend->timeCurrent / std::max(blend->timeTotal, 0.01f));
+            m_time_next_attack = std::max(m_time_next_attack, u32(time() + Random.randI(m_min_delay, m_max_delay)));
+            m_man->notify(ControlCom::eventRunAttackEnd, 0);
+        }
+        return;
+    }
+    if (!m_nlc_run.end || m_man->path_builder().is_moving_on_path() || !m_nlc_run.cut_short(m_object->Position()))
+        return;
+    if (!m_man->check_capturer(this, ControlCom::eControlPath)) // somebody else leads it now
+    {
+        m_nlc_run = {};
+        return;
+    }
+    const float gone = m_object->Position().distance_to_xz(m_nlc_run.from);
+    bool built = false;
+    if (!m_nlc_run_again)
+    {
+        m_nlc_run_again = true;
+        built = m_man->build_path_line(this, m_nlc_run_to, u32(-1), MonsterMovement::eVelocityParameterRunNormal | MonsterMovement::eVelocityParameterStand);
+    }
+    nlc_zone_msg("~ [charge] [%s]: its way is gone after %.1f m of %.1f m, %s%s", m_object->cName().c_str(), gone, m_nlc_run.len, built ? "built anew" : "no other: ",
+                 built ? "" : m_man->path_builder().nlc_special_fail_text());
+    SControlMovementData* ctrl_move = (SControlMovementData*)m_man->data(this, ControlCom::eControlMovement);
+    if (built)
+    {
+        if (SControlPathBuilderData* ctrl_path = (SControlPathBuilderData*)m_man->data(this, ControlCom::eControlPath))
+            ctrl_path->enable = true;
+        if (ctrl_move)
+        {
+            ctrl_move->velocity_target = m_nlc_run_speed;
+            ctrl_move->acc = flt_max;
+        }
+        m_nlc_run.len -= gone;
+        m_nlc_run.from = m_object->Position();
+        m_nlc_run.began = Device.dwTimeGlobal;
+        return;
+    }
+    m_nlc_run = {};
+    m_nlc_run_over = true;
+    if (ctrl_move)
+        ctrl_move->velocity_target = 0.f;
+}
+
 void CControlRunAttack::on_release()
 {
+    m_nlc_run = {};
+    m_nlc_run_short = m_nlc_run_over = false;
     if (m_nlc_anomaly_commit)
     {
         m_nlc_anomaly_commit = false;
@@ -243,14 +311,16 @@ void CControlRunAttack::on_event(ControlCom::EEventType type, ControlCom::IEvent
             lens[n++] = d;
         if (to_enemy < full - 0.1f)
             lens[n++] = to_enemy;
-        lens[n++] = 0.5f * std::min(full, to_enemy);
+        // 5.29: up to where it can still hit. Half the way was over in half a second and the rest of the clip played on the spot: no charge then
+        lens[n++] = std::min(full, to_enemy) - 1.f;
         // NLC polish pass 9: a committed lunge. With the way to the target clear of the anomalies it has noticed, it
         // may ignore them for the rest of the line (lunge_anomaly_commit): a sidestep sends it on into one. Only past
         // the target: an anomaly between it and the target still stops the lunge short. (Pass 10: "clear" is tested
         // against the anomaly volumes, not by a path line: a target at the edge of one is inside its restriction margin.)
+        // 5.29: up to 1 m before the target: whoever stands right at the edge touches the volume himself
         const u32 avoided = m_object->anomaly_detector().nlc_avoided();
         if (avoided && !m_nlc_anomaly_commit && m_object->nlc_lunge_anomaly_commit() > 0.f && to_enemy >= 0.7f && to_enemy < full &&
-            m_object->anomaly_detector().nlc_segment_clear(me, line_end(to_enemy)) && ::Random.randF() < m_object->nlc_lunge_anomaly_commit())
+            m_object->anomaly_detector().nlc_segment_clear(me, line_end(std::max(to_enemy - 1.f, 0.5f * to_enemy))) && ::Random.randF() < m_object->nlc_lunge_anomaly_commit())
         {
             const bool blocked = !m_man->build_path_line(this, line_end(full), u32(-1), line_mask);
             m_object->anomaly_detector().nlc_suspend();
@@ -260,12 +330,15 @@ void CControlRunAttack::on_event(ControlCom::EEventType type, ControlCom::IEvent
                     blocked ? m_man->path_builder().nlc_special_fail_text() : "clear anyway");
         }
         bool built = false;
+        float way = 0.f;
         const char* first_fail = "";
         for (u32 i = 0; i < n && !built; ++i)
         {
             if (lens[i] < 0.7f)
                 break;
             built = m_man->build_path_line(this, line_end(lens[i]), u32(-1), line_mask);
+            if (built)
+                way = lens[i];
             if (!built && i == 0)
                 first_fail = m_man->path_builder().nlc_special_fail_text();
             if (built && CBaseMonster::nlc_evade_debug())
@@ -289,6 +362,8 @@ void CControlRunAttack::on_event(ControlCom::EEventType type, ControlCom::IEvent
         {
             if (CBaseMonster::nlc_evade_debug())
                 Msg("~ [run_attack] [%s]: no lunge line at all, the lunge ends", m_object->cName().c_str());
+            nlc_zone_msg("~ [charge] [%s]: no line at all, it ends: %s", m_object->cName().c_str(), first_fail);
+            m_time_next_attack = std::max(m_time_next_attack, u32(time() + 4000)); // each try is a hitch in its run
             m_man->notify(ControlCom::eventRunAttackEnd, 0);
         }
         else
@@ -302,8 +377,16 @@ void CControlRunAttack::on_event(ControlCom::EEventType type, ControlCom::IEvent
 
             SControlMovementData* ctrl_move = (SControlMovementData*)m_man->data(this, ControlCom::eControlMovement);
             VERIFY(ctrl_move);
-            ctrl_move->velocity_target = velocity.velocity.linear;
+            // NLC: a shorter line at full speed was over long before the clip, the rest of the charge played on the spot: it runs slower instead
+            m_nlc_run_speed = velocity.velocity.linear * std::clamp(way / std::max(full, 0.1f), 0.55f, 1.f);
+            ctrl_move->velocity_target = m_nlc_run_speed;
             ctrl_move->acc = flt_max;
+            m_nlc_run.start(me, way, std::min(anim_time, way / std::max(m_nlc_run_speed * m_object->nlc_move_speed_k(), 0.1f)));
+            m_nlc_run_to = line_end(way);
+            m_nlc_run_over = false;
+            m_nlc_run_short = way < full - 0.1f && float(m_nlc_run.end - m_nlc_run.began) * 0.001f < anim_time - 0.2f;
+            if (way < full - 0.1f)
+                nlc_zone_msg("~ [charge] [%s]: line %.1f m of %.1f m, %.1f m/s, enemy at %.1f m; the full line: %s", m_object->cName().c_str(), way, full, m_nlc_run_speed, to_enemy, first_fail);
         }
     }
     break;

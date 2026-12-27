@@ -17,6 +17,7 @@
 #include "phmovementcontrol.h"
 #include "xrmessages.h"
 #include "PhysicsShellHolder.h"
+#include "Bolt.h"
 #include "Level.h"
 #include "CharacterPhysicsSupport.h"
 CBaseGraviZone ::CBaseGraviZone(void) { m_dwTeleTime = 0; }
@@ -34,6 +35,8 @@ void CBaseGraviZone ::Load(LPCSTR section)
     m_fTeleHeight = pSettings->r_float(section, "tele_height"); // 1.5f;
     m_dwTimeToTele = pSettings->r_u32(section, "time_to_tele"); // 7000;
     m_dwTelePause = pSettings->r_u32(section, "tele_pause"); // 1000
+    // NLC (docs/ANOMALY_VISUALS_DESIGN.md 6.6): the pull ends with the explosion instead of running to the end of blowout_time
+    m_nlc_pull_ends_at_blast = READ_IF_EXISTS(pSettings, r_bool, section, "nlc_pull_ends_at_blast", false);
 
     if (pSettings->line_exist(section, "tele_particles_big"))
         m_sTeleParticlesBig = pSettings->r_string(section, "tele_particles_big");
@@ -110,6 +113,10 @@ bool CBaseGraviZone ::IdleState()
             {
                 CPhysicsShellHolder* GO = smart_cast<CPhysicsShellHolder*>((*it).object);
 
+                // NLC: the tugs move the bolts ( nlc_tug_bolts ). A weightless one would fly off with the first tug
+                if (nlc_skip_tele(GO) || (m_nlc_bolt_pull > 0.f && smart_cast<CBolt*>(GO)))
+                    continue;
+
                 if (GO && GO->PPhysicsShell() && !Telekinesis().is_active_object(GO))
                 {
                     Telekinesis().activate(GO, 0.1f, m_fTeleHeight, m_dwTimeToTele);
@@ -128,7 +135,11 @@ bool CBaseGraviZone::CheckAffectField(CPhysicsShellHolder* GO, float dist_to_rad
 void CBaseGraviZone ::Affect(SZoneObjectInfo* O)
 {
     CPhysicsShellHolder* GO = smart_cast<CPhysicsShellHolder*>(O->object);
-    if (!GO)
+    if (!GO || nlc_zone_spares(GO)) // NLC: living rats
+        return;
+
+    // NLC: spent. The state time starts at 0 again in the frame that leaves the blowout, hence the state test
+    if (m_nlc_pull_ends_at_blast && (m_eZoneState != eZoneStateBlowout || m_dwBlowoutExplosionTime < (u32)m_iPreviousStateTime))
         return;
 
     //////////////////////////////////////////////////////////////////////////

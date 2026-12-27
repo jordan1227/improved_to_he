@@ -238,10 +238,13 @@ void CHudItem::nlc_follow_field_factor()
     if (object().H_Parent() != Actor() || m_nlc_field_k_start <= 0.f)
         return;
     const float cur = nlc_hud_speed_k(NLC_SPEED_FIELD);
-    if (_abs(cur - m_nlc_field_k_start) < 0.005f * m_nlc_field_k_start)
+    const float cur_shot = nlc_field_k(true);
+    const bool same = _abs(cur - m_nlc_field_k_start) < 0.005f * m_nlc_field_k_start, same_shot = _abs(cur_shot - m_nlc_time_k_start) < 0.005f * m_nlc_time_k_start;
+    if (same && same_shot)
         return;
-    const float ratio = cur / m_nlc_field_k_start;
+    const float ratio = nlc_shot_runs() ? cur_shot / m_nlc_time_k_start : cur / m_nlc_field_k_start;
     m_nlc_field_k_start = cur;
+    m_nlc_time_k_start = cur_shot;
 
     // the item model's idle loops carry the factor too (anim_play), so it follows whether a motion runs or not
     if (HudItemData() && HudItemData()->m_model)
@@ -526,6 +529,8 @@ u32 CHudItem::PlayHUDMotion_base(const char* M, const bool bMixIn, const u32 sta
         m_dwMotionEndTm = m_dwMotionStartTm + anim_time;
         m_startedMotionState = state;
         m_nlc_field_k_start = object().H_Parent() == Actor() ? nlc_hud_speed_k(NLC_SPEED_FIELD) : 1.f; // NLC flytrap
+        m_nlc_time_k_start = object().H_Parent() == Actor() ? nlc_field_k(true) : 1.f;
+        m_nlc_shot = nlc_shot_motion(M);
         // NLC (docs/ANOMALY_DESIGN.md 23): motion marks (reload refill, visible rounds) follow the clip, not real time
         m_nlc_mark_time = 0.f;
         m_nlc_mark_k = nlc_actor_motion_speed_k(this, M);

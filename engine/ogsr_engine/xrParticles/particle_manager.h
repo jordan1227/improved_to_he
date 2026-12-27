@@ -37,7 +37,7 @@ public:
     // update&render
     virtual void Update(int effect_id, int alist_id, float dt);
     virtual void Render(int effect_id);
-    virtual void Transform(int alist_id, const Fmatrix& m, const Fvector& velocity);
+    virtual void Transform(int alist_id, const Fmatrix& m, const Fvector& velocity, bool nlc_tilt = false);
 
     // effect
     virtual void RemoveParticle(int effect_id, u32 p_id);

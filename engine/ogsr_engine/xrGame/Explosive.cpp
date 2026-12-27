@@ -363,6 +363,8 @@ float CExplosive::TestPassEffect(const Fvector& source_p, const Fvector& dir, fl
         return dist_factor;
     return shoot_factor * dist_factor;
 }
+extern void nlc_acid_blast(const Fvector& at, CObject* who); // MosquitoBald.cpp
+
 void CExplosive::Explode()
 {
     VERIFY(0xffff != Initiator());
@@ -384,6 +386,7 @@ void CExplosive::Explode()
 
     g_pGamePersistent->GrassBendersAddExplosion(cast_game_object()->ID(), pos, {0, -99, 0}, 1.33f, ps_ssfx_int_grass_params_2.y, ps_ssfx_int_grass_params_2.x, m_fBlastRadius * 2.0f);
     nlc_impact_add(pos, 1.f, 3, std::clamp(m_fBlastRadius / 4.f, 0.5f, 2.f)); // NLC .216: puddle / water rings and splash
+    nlc_acid_blast(pos, Level().Objects.net_Find(Initiator())); // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.11b ): in a fruit punch
 
     //	Msg("---------CExplosive Explode [%d] frame[%d]",cast_game_object()->ID(), Device.dwFrame);
     OnBeforeExplosion();

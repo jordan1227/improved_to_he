@@ -3,6 +3,8 @@
 #include "render.h"
 
 #include "Environment.h"
+#include "nlc_tendrils.h" // NLC
+#include "nlc_lens.h" // NLC
 #include "xr_efflensflare.h"
 #include "rain.h"
 #include "thunderbolt.h"
@@ -963,6 +965,7 @@ void CEnvironment::SetWeatherNext(const shared_str& name)
 // NLC anomaly haze ( docs/ANOMALY_HAZE_DESIGN.md ): zone registry and profiles, see Environment.h
 ENGINE_API int ps_ssfx_haze{1};
 ENGINE_API int ps_ssfx_haze_particles{1};
+ENGINE_API int ps_ssfx_haze_bodies{1};
 
 namespace
 {
@@ -1011,8 +1014,14 @@ void nlc_haze_load_profiles()
         SNlcHazeProfile p;
         p.name = name;
         LPCSTR shape = ini.line_exist(S, "shape") ? ini.r_string(S, "shape") : nullptr;
-        p.shape = (shape && !xr_strcmp(shape, "sphere")) ? 0 : 1;
+        p.shape = !shape ? 1 : !xr_strcmp(shape, "sphere") ? 0 : !xr_strcmp(shape, "fog") ? 2 : !xr_strcmp(shape, "body") ? 3 : !xr_strcmp(shape, "gas") ? 4 : 1;
+        p.gas_reach = std::clamp(nlc_haze_flt(ini, S, "gas_reach", p.gas_reach), 0.2f, 10.f);
+        p.gas_top = std::clamp(nlc_haze_flt(ini, S, "gas_top", p.gas_top), 0.1f, 5.f);
+        p.gas_wisps = std::clamp(int(nlc_haze_flt(ini, S, "gas_wisps", float(p.gas_wisps))), 0, 4);
         p.radius_k = nlc_haze_flt(ini, S, "radius_k", p.radius_k);
+        p.radius_max = std::max(nlc_haze_flt(ini, S, "radius_max", p.radius_max), 0.f);
+        p.dist_max = std::max(nlc_haze_flt(ini, S, "dist_max", p.dist_max), 0.f);
+        p.light_smooth = std::max(nlc_haze_flt(ini, S, "light_smooth", p.light_smooth), 0.001f);
         p.height = std::max(nlc_haze_flt(ini, S, "height", p.height), 0.05f);
         p.density = std::max(nlc_haze_flt(ini, S, "density", p.density), 0.f);
         p.falloff = std::max(nlc_haze_flt(ini, S, "falloff", p.falloff), 0.1f);
@@ -1147,10 +1156,60 @@ void nlc_haze_light(u16 id, const Fvector& pos, const Fvector& colour, float ran
     }
 }
 
+void nlc_haze_floor(u16 id, const Fvector& p, const Fvector& n, bool found)
+{
+    if (SNlcHazeZone* z = nlc_haze_zone(id))
+    {
+        z->floor_p = p;
+        z->floor_n = n;
+        z->floor = found;
+    }
+}
+
+void nlc_haze_shelter(u16 id, float shelter)
+{
+    if (SNlcHazeZone* z = nlc_haze_zone(id))
+        z->shelter = shelter;
+}
+
+void nlc_haze_reach(u16 id, const float* out, float floor_depth)
+{
+    if (SNlcHazeZone* z = nlc_haze_zone(id))
+    {
+        std::copy_n(out, 8, z->out);
+        z->floor_depth = floor_depth;
+    }
+}
+
 void nlc_haze_sun(u16 id, float vis)
 {
     if (SNlcHazeZone* z = nlc_haze_zone(id))
         z->sun_vis_target = vis;
+}
+
+void nlc_haze_shape(u16 id, float radius, float height, float density, float creep, float shade)
+{
+    if (SNlcHazeZone* z = nlc_haze_zone(id))
+    {
+        z->live_radius = radius;
+        z->live_height = height;
+        z->live_density = density;
+        z->live_creep = creep;
+        z->live_shade = shade;
+    }
+}
+
+void nlc_haze_gas(u16 id, float density, float spread, float glow, float shade)
+{
+    SNlcHazeZone* z = nlc_haze_zone(id);
+    const SNlcHazeProfile* p = z ? nlc_haze_profile_get(z->profile) : nullptr;
+    if (!p)
+        return;
+    z->live_radius = p->gas_reach * 1.55f * std::max(spread, 0.4f) + 0.8f; // its tongues and what the wind carries over the edge
+    z->live_density = density;
+    z->live_spread = spread;
+    z->live_glow = glow;
+    z->live_shade = shade;
 }
 
 void nlc_haze_pulse(u16 id)
@@ -1165,6 +1224,16 @@ void nlc_haze_remove(u16 id)
     s_haze_zones.erase(std::remove_if(s_haze_zones.begin(), s_haze_zones.end(), [id](const SNlcHazeZone& z) { return z.id == id; }), s_haze_zones.end());
 }
 
+void nlc_haze_leave(u16 id, float seconds)
+{
+    if (SNlcHazeZone* z = nlc_haze_zone(id))
+    {
+        z->id = u16(-1); // the number may be given to another object while it still fades
+        z->target = 0.f;
+        z->leave = std::max(seconds, 0.1f);
+    }
+}
+
 void nlc_haze_clear()
 {
     s_haze_collected.clear();
@@ -1172,7 +1241,121 @@ void nlc_haze_clear()
     s_haze_filtered = 0;
 }
 
-const xr_vector<SNlcHazeZone*>& nlc_haze_collect(float dt, float max_dist)
+// NLC: the Greedy's tendrils ( nlc_tendrils.h )
+int ps_nlc_tendrils = 1;
+Fvector4 ps_nlc_tendrils_stat{};
+
+xr_vector<SNlcTendrils>& nlc_tendrils_all()
+{
+    static xr_vector<SNlcTendrils> all;
+    return all;
+}
+
+SNlcTendrils& nlc_tendrils_of(u16 id)
+{
+    auto& all = nlc_tendrils_all();
+    const auto it = std::find_if(all.begin(), all.end(), [id](const SNlcTendrils& z) { return z.id == id; });
+    if (it != all.end())
+        return *it;
+    all.emplace_back().id = id;
+    return all.back();
+}
+
+void nlc_tendrils_remove(u16 id)
+{
+    auto& all = nlc_tendrils_all();
+    all.erase(std::remove_if(all.begin(), all.end(), [id](const SNlcTendrils& z) { return z.id == id; }), all.end());
+}
+
+void nlc_tendrils_clear() { nlc_tendrils_all().clear(); }
+
+// NLC: the Flytrap's threads and the Matrix ( nlc_lens.h )
+int ps_nlc_lens = 1;
+Fvector4 ps_nlc_lens_stat{};
+
+SNlcLensCfg& nlc_lens_cfg()
+{
+    static SNlcLensCfg cfg;
+    return cfg;
+}
+
+xr_vector<SNlcLens>& nlc_lens_all()
+{
+    static xr_vector<SNlcLens> all;
+    return all;
+}
+
+SNlcLens* nlc_lens_find(u16 id)
+{
+    auto& all = nlc_lens_all();
+    const auto it = std::find_if(all.begin(), all.end(), [id](const SNlcLens& z) { return z.id == id; });
+    return it != all.end() ? &*it : nullptr;
+}
+
+SNlcLens& nlc_lens_of(u16 id)
+{
+    if (SNlcLens* z = nlc_lens_find(id))
+        return *z;
+    auto& all = nlc_lens_all();
+    all.emplace_back().id = id;
+    return all.back();
+}
+
+void nlc_lens_remove(u16 id)
+{
+    auto& all = nlc_lens_all();
+    all.erase(std::remove_if(all.begin(), all.end(), [id](const SNlcLens& z) { return z.id == id; }), all.end());
+}
+
+void nlc_lens_clear()
+{
+    nlc_lens_all().clear();
+    nlc_ghosts().clear();
+    nlc_tells().clear();
+}
+
+xr_vector<SNlcGhost>& nlc_ghosts()
+{
+    static xr_vector<SNlcGhost> all;
+    return all;
+}
+
+void nlc_ghost_ask(u16 id, const Fvector& c, float r)
+{
+    if (!ps_nlc_lens || nlc_lens_cfg().ghost.y <= 0.f)
+        return;
+    auto& all = nlc_ghosts();
+    all.erase(std::remove_if(all.begin(), all.end(), [id](const SNlcGhost& g) { return g.id == id || (g.at < 0.f && Device.fTimeGlobal - g.asked > 1.f); }), all.end());
+    SNlcGhost& g = all.emplace_back();
+    g.id = id;
+    g.c = c;
+    g.r = r;
+    g.asked = Device.fTimeGlobal;
+}
+
+xr_vector<SNlcTell>& nlc_tells()
+{
+    static xr_vector<SNlcTell> all;
+    return all;
+}
+
+void nlc_tell_ask(u16 id, float k)
+{
+    auto& all = nlc_tells();
+    all.erase(std::remove_if(all.begin(), all.end(), [id](const SNlcTell& t) { return t.id == id || Device.fTimeGlobal - t.at > NLC_TELL_TIME || Device.fTimeGlobal < t.at; }), all.end());
+    if (ps_nlc_lens && k > 0.f) // 0 = it is over
+        all.push_back({id, Device.fTimeGlobal, k});
+}
+
+bool nlc_ghost_kept(u16 id)
+{
+    for (const SNlcGhost& g : nlc_ghosts())
+        if (g.id == id)
+            return g.at >= 0.f || Device.fTimeGlobal - g.asked > 0.15f; // nothing drew it, with thermal vision for one
+    return true;
+}
+
+const xr_vector<SNlcHazeZone*>& nlc_haze_collect(float dt, float max_dist, u32 limit)
 {
     s_haze_collected.clear();
 
@@ -1180,10 +1363,17 @@ const xr_vector<SNlcHazeZone*>& nlc_haze_collect(float dt, float max_dist)
     for (SNlcHazeZone& z : s_haze_zones)
     {
         const SNlcHazeProfile* p = nlc_haze_profile_get(z.profile);
-        const float step = dt / (p ? p->fade_time : 1.f);
+        const float step = dt / (z.leave > 0.f ? z.leave : p ? p->fade_time : 1.f);
+        if (z.leave > 0.f) // heavy, cold air
+        {
+            if (z.live_radius > 0.f)
+                z.live_radius += 0.25f * dt;
+            z.live_density *= std::exp(-dt * 0.3f);
+            z.centre.y -= 0.12f * dt;
+        }
         z.k = z.target > z.k ? std::min(z.k + step, z.target) : std::max(z.k - step, z.target);
         z.sun_vis += (z.sun_vis_target - z.sun_vis) * (1.f - std::exp(-dt / 0.5f));
-        const float lk = 1.f - std::exp(-dt / 0.15f);
+        const float lk = 1.f - std::exp(-dt / (p ? p->light_smooth : 0.15f));
         z.light_col.lerp(z.light_col, z.light_col_target, lk);
         z.light_range += (z.light_range_target - z.light_range) * lk;
         z.pulse *= std::exp(-dt / (p ? p->blowout_time : 1.5f));
@@ -1196,11 +1386,35 @@ const xr_vector<SNlcHazeZone*>& nlc_haze_collect(float dt, float max_dist)
         const SNlcHazeProfile* p = nlc_haze_profile_get(z.profile);
         if (!p || z.k <= 0.f)
             continue;
-        z.dist = cam.distance_to(z.centre) - z.radius * p->radius_k;
-        if (z.dist < max_dist)
+        z.dist = cam.distance_to(z.centre) - nlc_haze_radius(z, *p);
+        const float reach = p->dist_max > 0.f ? std::min(p->dist_max, max_dist) : max_dist;
+        if (z.dist < reach)
+        {
+            const float t = std::clamp((z.dist / reach - 0.6f) / 0.4f, 0.f, 1.f); // the last 40 % fade
+            z.dist_k = 1.f - t * t * (3.f - 2.f * t);
             s_haze_collected.push_back(&z);
+        }
+        else
+            z.vis = -1.f; // comes back at the far edge, where dist_k is 0
     }
     std::sort(s_haze_collected.begin(), s_haze_collected.end(), [](const SNlcHazeZone* a, const SNlcHazeZone* b) { return a->dist < b->dist; });
+
+    const float step = dt / 0.5f;
+    u32 counted = 0;
+    for (SNlcHazeZone* it : s_haze_collected)
+    {
+        SNlcHazeZone& z = *it;
+        // a volume that only its own flashes light is dark most of the time: outside the limit, dist_max keeps those few
+        const SNlcHazeProfile& p = *nlc_haze_profile_get(z.profile);
+        const bool flash_only = p.dist_max > 0.f && p.ambient_k <= 0.f && p.sun_k <= 0.f && p.emissive.magnitude() * p.emissive_k <= 0.0001f;
+        const float target = flash_only || counted++ < limit ? 1.f : 0.f;
+        if (z.vis < 0.f)
+            z.vis = target;
+        else
+            z.vis = target > z.vis ? std::min(z.vis + step, target) : std::max(z.vis - step, target);
+    }
+    s_haze_collected.erase(std::remove_if(s_haze_collected.begin(), s_haze_collected.end(), [](const SNlcHazeZone* z) { return z->vis * z->dist_k <= 0.002f; }),
+        s_haze_collected.end());
     return s_haze_collected;
 }
 
@@ -1214,8 +1428,8 @@ void nlc_haze_dump()
     for (const SNlcHazeZone& z : s_haze_zones)
     {
         const SNlcHazeProfile* p = nlc_haze_profile_get(z.profile);
-        Msg("~ [haze]   [%s] profile [%s] dist %.1f m, radius %.2f ( x%.2f ), fade %.2f / %.0f, sun %.2f, light %.2f,%.2f,%.2f r %.1f", z.zone_name.c_str(),
-            z.profile_name.c_str(), cam.distance_to(z.centre), z.radius, p ? p->radius_k : 0.f, z.k, z.target, z.sun_vis, z.light_col.x, z.light_col.y, z.light_col.z,
+        Msg("~ [haze]   [%s] profile [%s] dist %.1f m, radius %.2f ( x%.2f ), fade %.2f / %.0f, distance %.2f, limit %.2f, sun %.2f, light %.2f,%.2f,%.2f r %.1f", z.zone_name.c_str(),
+            z.profile_name.c_str(), cam.distance_to(z.centre), z.radius, p ? p->radius_k : 0.f, z.k, z.target, z.dist_k, z.vis, z.sun_vis, z.light_col.x, z.light_col.y, z.light_col.z,
             z.light_range);
     }
 }
@@ -1342,6 +1556,7 @@ void nlc_ptcl_load() // under s_ptcl_mx
         rf("strength", cfg.strength, 0.f, 1.f);
         rf("ref_ambient", cfg.ref_ambient, 0.001f, 10.f);
         rf("ref_sun", cfg.ref_sun, 0.001f, 10.f);
+        rf("ref_sky", cfg.ref_sky, 0.f, 1.f);
         rf("curve", cfg.curve, 0.1f, 8.f);
         rf("floor", cfg.floor, 0.f, 1.f);
         rf("torch", cfg.torch, 0.f, 4.f);
@@ -1524,9 +1739,9 @@ void nlc_ptcl_dump()
 {
     const SNlcPtclCfg& c = nlc_ptcl_cfg();
     std::scoped_lock lock(s_ptcl_mx);
-    Msg("~ [ptcl] config: strength %.2f, ref ambient %.3f sun %.3f, curve %.2f, floor %.3f, torch %.2f, fog fix %d, grace %u ms, release %u / idle %u ms, "
+    Msg("~ [ptcl] config: strength %.2f, ref ambient %.3f sun %.3f sky %.2f, curve %.2f, floor %.3f, torch %.2f, fog fix %d, grace %u ms, release %u / idle %u ms, "
         "dist %.0f, max %u, zone soft stop default %d, end fade %u ms / %.2f of life / min age %.2f s",
-        c.strength, c.ref_ambient, c.ref_sun, c.curve, c.floor, c.torch, c.fog_fix ? 1 : 0, c.grace_ms, c.release_ms, c.idle_release_ms, c.release_dist, c.release_max,
+        c.strength, c.ref_ambient, c.ref_sun, c.ref_sky, c.curve, c.floor, c.torch, c.fog_fix ? 1 : 0, c.grace_ms, c.release_ms, c.idle_release_ms, c.release_dist, c.release_max,
         c.object_soft_stop_default ? 1 : 0, c.end_fade_ms, c.end_fade_frac, c.end_fade_min_age);
     Msg("~ [ptcl] classes resolved since the last reload: %u by effect, %u by texture, %u by keyword, %u by shader default, %u unlisted shader; released objects alive %d",
         s_ptcl_stat[0], s_ptcl_stat[1], s_ptcl_stat[2], s_ptcl_stat[3], s_ptcl_stat[4], int(s_ptcl_released));

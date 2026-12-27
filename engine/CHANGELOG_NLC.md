@@ -5,6 +5,527 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.117 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `B79338B7D530FD79383E61471E52FC8D992745BFE9ED390647722EF6218B460E` (archived with its PDB in `nlc_tools/builds/20261227_065314_b79338b7`).
+- **Status:** runtime pending (`docs/ANOMALY_VISUALS_DESIGN.md` 5.35).
+- **Figure in a Matrix:** stays `matrix_figure_time` s, comes and fades softly instead of a blink.
+- **Required game data of this build:** `shaders/r3/nlc_lens.ps`, `misc/nlc_lens.ltx`, and everything of nlc-3.612.116.
+
+## nlc-3.612.116 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `98617DB3194B4D037C31089751742D9AB6E32759A3ADE0DF6DDBF58BF4828404` (archived with its PDB in `nlc_tools/builds/20261227_063602_98617db3`).
+- **Status:** runtime pending (`docs/ANOMALY_VISUALS_DESIGN.md` 5.35).
+- **Afterimage of a phantom:** what the weapon covers is made up from the world's colours before the HUD; random duration (`afterimage = from,to`); four kept pictures.
+- **New:** `level.nlc_phantom_tell(obj, k)`, a phantom slips apart for a moment (`phantom_tell`).
+- **Matrix:** `level.nlc_matrix_mask(k)`, drains harder, `matrix_letgo`, `matrix_echo` (EFX echo slot, `psSoundMatrixEcho`).
+- **Required game data of this build:** `shaders/r3/nlc_ghost.s`, `nlc_ghost.ps`, `nlc_ghost_keep.ps`, `nlc_ghost_tell.ps`, `nlc_ghost_world.h`, `nlc_lens.s`, `misc/nlc_lens.ltx`, `sivol_psy_phantoms.script`, `sivol_controller_psy.script`, `sivol_anom_effects.script`.
+
+## nlc-3.612.115 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `5728846F0F191CD85F4B830C366C7CD1DA94920520C7826661E0D5C3970A8C3A` (archived with its PDB in `nlc_tools/builds/20261227_055124_5728846f`).
+- **Status:** runtime pending (`docs/ANOMALY_VISUALS_DESIGN.md` 5.34).
+- **Matrix:** drains the actor's psy health all the time instead of hitting him; `misc\nlc_lens.ltx` `matrix_drain`, `matrix_drain_edge` (0,0,0 = hits). Others are hit as before.
+- **Renderer:** the afterimage of a phantom fades like a memory; three kept pictures; one log line `[phantom]` per vanishing.
+- **Required game data of this build:** `shaders/r3/nlc_lens.s`, `nlc_ghost.ps`, `misc/nlc_lens.ltx`, `misc/zone_telepatic.ltx`, `sivol_psy_phantoms.script`.
+
+## nlc-3.612.114 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `7F93566DA948578B2409D8D3547A355BAE42DC9F606DF94A9AD81010A61EDF8E` (archived with its PDB in `nlc_tools/builds/20261227_051629_7f93566d`).
+- **Status:** runtime pending. Matrix outline, afterimage of psy phantoms, wheel of the raised watch (`docs/ANOMALY_VISUALS_DESIGN.md` 5.33).
+- **Renderer:** `nlc_ghost.ps` (elements 2 and 3 of `nlc_lens.s`): the shape of a phantom that is gone, cut out of a kept picture by its depth. Matrix: uneven outline per zone, one clock for the figure. `misc\nlc_lens.ltx`: new `matrix_figure_weak / _average / _strong`, `afterimage`; `matrix_figure` and `matrix_figure_pause` are gone.
+- **Script API:** `level.consume_wheel()`, `level.nlc_afterimage(obj)`, `level.nlc_afterimage_kept(id)`.
+- **Phantoms** (`nlc_set_phantom`): their death or a hit on them changes no relations, is reported to no mates and leaves no corpse alarm.
+- **Monsters:** catches of one zone within 1 s count once for the pack.
+- **Required game data of this build:** `shaders/r3/nlc_lens.ps`, `nlc_lens.s`, `nlc_ghost.ps`, `misc/nlc_lens.ltx`, `sivol_psy_phantoms.script`, `he_watch_display.script`, `bind_monster.script`, `xr_motivator.script`, `sounds/monsters/nlc_phantom_gone_1..3.ogg`.
+
+## nlc-3.612.113 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `BB94B4A544322AE500EB966C4BB52C4789B531ECDB410A3343254EF03BC045C9` (archived with its PDB in `nlc_tools/builds/20261227_042757_bb94b4a5`).
+- **Status:** runtime pending. New looks of Flytrap and Matrix, attention of mutants in a fight, pack memory (`docs/ANOMALY_VISUALS_DESIGN.md` 5.32).
+- **Renderer:** `phase_nlc_lens` (`nlc_lens.s`, `nlc_lens.ps`, `nlc_lens_keep.ps`): zones that only bend the finished picture, after the anti-aliasing. Zone keys `nlc_lens = flytrap | matrix`, `nlc_lens_tier`; numbers in `misc\nlc_lens.ltx`. Console `nlc_lens` 0 / 1, `nlc_lens_info`.
+- **Monsters:** chance to notice an anomaly in a fight = danger + (1 - danger) x attention x how well it is seen: new keys `nlc_fight_attention` (creature), `monster_fight_danger`, `monster_calm_attention` (zone). The mates of a caught mutant avoid the zone longer with every catch (12, 24, 48 s x `monster_memory_k`).
+- **Zones:** the Greedy has a sound of its own for a caught bolt (`snatch` in `[greedy_sounds]`).
+- **Script API:** `level.nlc_lens_reload()`.
+- **Required game data:** the three shader files, `misc\nlc_lens.ltx`, `misc\zones.ltx`, `misc\zone_*.ltx`, `creatures\m_*.ltx`, `sounds\anomaly\nlc_greedy`.
+
+## nlc-3.612.112 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `621BF153A4A7E29C8C21965C818F7DC4B5522820DFFA5FABEAE76086E4723ACD` (archived with its PDB in `nlc_tools/builds/20261226_095058_621bf153`).
+- **Status:** runtime pending. Sounds of the Greedy (`docs/ANOMALY_VISUALS_DESIGN.md` 5.22, batch 6).
+- **Zones:** `CNlcGreedy` plays its own sounds, section `[greedy_sounds]` of `misc\nlc_greedy.ltx` (files and volumes, read again by `level.nlc_tendrils_reload`): breath at rest, notice, grab, heaves, roar while it holds, cut, gulp, body sucked dry, spit, full.
+- **Script API:** `level.nlc_greedy_sound(id, name)`.
+- **Required game data:** `sounds\anomaly\nlc_greedy`, `misc\nlc_greedy.ltx`, `misc\zone_greedy.ltx`, `binders\bind_greedy.script`.
+
+## nlc-3.612.111 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `2CE3B8226F705F61AB48F5196CAE878BDBFAB427F5CDC9B4C8D69D5ADB5E16F6` (archived with its PDB in `nlc_tools/builds/20261226_090335_2ce3b822`).
+- **Status:** runtime pending. Balance of the Greedy (`docs/ANOMALY_VISUALS_DESIGN.md` 5.22, batch 5).
+- **Creatures:** new keys `nlc_fight_notice` and `nlc_fight_notice_<kind>`: the chance to notice an anomaly in a fight; the kind is the zone's new `monster_notice_kind`. `nlc_greedy_hold` takes one number or three (weak, average, strong); new `nlc_greedy_bite`.
+- **Zones:** `misc\nlc_greedy.ltx`: new `pause` (after the player has cut all strands) and `meal` (x a body's share).
+
+## nlc-3.612.110 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `D9AE0D37FCDE70DD2D3C922264455478F23E7A840BCC0CB616D8EE9D77BA76D3` (archived with its PDB in `nlc_tools/builds/20261226_080600_d9ae0d37`).
+- **Status:** runtime pending. The Greedy after the test of .109 (`docs/ANOMALY_VISUALS_DESIGN.md` 5.22, batch 4).
+- **Zones:** a thing that does not get on slides through everything into the hole; the nearest Greedy takes it; a strand snatches a flying bolt; cut pieces of strands stay. `misc\nlc_greedy.ltx`: `bite` is now health per second; new `odds`, `lose`, `bolts`, `pieces`.
+- **Creatures:** held mutants may not get away (`nlc_greedy_lost`) and are eaten; species without `stand_drag_0` struggle with their back to the hole (`nlc_grip_clip`, `nlc_grip_rate`).
+- **Required game data:** as nlc-3.612.109, and `creatures\m_bloodsucker.ltx`, `m_chimera.ltx`, `m_controller.ltx`.
+
+## nlc-3.612.109 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `35946F69591B2F9441ED9C34AAAC57660C14356ABFC0C6213647B9E9AA075C58` (archived with its PDB in `nlc_tools/builds/20261226_071643_35946f69`).
+- **Status:** runtime pending. The Greedy takes mutants and bodies, new look (`docs/ANOMALY_VISUALS_DESIGN.md` 5.22, build 3).
+- **Zones:** living mutants are held and tear loose (`CBaseMonster::nlc_grip*`), small bodies are swallowed, large ones and stalkers sucked dry. A pulled thing passes through characters (`CPhysicsShell::nlc_pass_characters`). `misc\nlc_greedy.ltx`: `still` takes `hybrid`; new `color_dark`, `color_light`, `gloss`, `glow`, `glow_color`, `tough`, `mobs`, `bite`, `bodies`, `body_time`; `choose` is read by the engine too.
+- **Creatures:** new keys `nlc_greedy_hold`, `nlc_greedy_meal`, `nlc_drag_pace`. A mutant's body that Kisel or a Greedy leaves whole can be searched again.
+- **Player:** the knife meets strands along the way of the blade; slash 1, stab 2 against `tough`.
+- **Renderer:** strands matt, their cracks glow while they hold something (one more vertex attribute); a dry kind of dissolving body (`L_hotness.z` + 1000).
+- **Script:** `level.nlc_greedy_meal(id)`.
+- **Required game data:** `misc\nlc_greedy.ltx`, `misc\zone_greedy.ltx`, `creatures\m_*.ltx` (12 files), `shaders\r3\nlc_tendril.{h,ps,vs}`, `nlc_eaten.h`, `nlc_eaten_deffer.h`, `bind_greedy.script`, `amk_anoms.script`, `sivol_anom_effects.script`, `string_table_enc_zone.xml` (eng, rus). Engine, shaders and scripts belong together.
+
+## nlc-3.612.108 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `173BA551039341ED65ED0183C8ECFC6B93424F97C8C03D70761BF9CC47F5ABD5` (archived with its PDB in `nlc_tools/builds/20261226_055427_173ba551`).
+- **Status:** runtime pending. The Greedy grabs, drags and eats (`docs/ANOMALY_VISUALS_DESIGN.md` 5.22, build 2); only the player and things.
+- **Zones:** `CNlcGreedy` (`xrGame/NlcGreedy.*`): strands wind round his legs, heaves drag him to the middle, things that lie there are pulled into the hole. New keys in `misc\nlc_greedy.ltx`: `still` (tendrils at rest do not move), `arms`, `reach`, `notice`, `drag`, `weight`, `squeeze`, `mouse`, `regrow`, `numb`.
+- **Player:** a stroke of the knife cuts a strand; numb legs (no sprint, slower) after it lets go; a squeeze opens no wound and does not stop him.
+- **Script:** `level.nlc_greedy_grip(id)`, `nlc_greedy_middle(id)`, `nlc_greedy_offer(id, thing, whole, keep)`, `nlc_greedy_eaten(id)`, `nlc_greedy_calm(bool)`.
+- **Required game data:** `misc\nlc_greedy.ltx`, `scripts\binders\bind_greedy.script`, `scripts\amk\amk_anoms.script`, `scripts\sivol\sivol_psy_vision.script`, `string_table_enc_zone.xml` (eng, rus). The scripts need this engine.
+
+## nlc-3.612.107 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `1BF2EE2F6AD6C487693A77B2FA4E33A6407F99E64103CA355C4FE2397EFDB980` (archived with its PDB in `nlc_tools/builds/20261226_045002_1bf2ee2f`).
+- **Status:** runtime pending. The Greedy of .106 was invisible (`docs/ANOMALY_VISUALS_DESIGN.md` 5.22).
+- **Zones:** `nlc_tendrils`, `nlc_grass_tug` and `nlc_grass_rest` are read also for a zone without `nlc_beat_particles`; before, the Greedy never got its tendrils. Log line `~ [tendrils] <zone>: [section]`.
+- **Required game data:** as nlc-3.612.106.
+
+## nlc-3.612.106 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `A293EECE43DC3CD0655B1DCAD395987BD3602FC68BC747D4582C7154DCFA377B` (archived with its PDB in `nlc_tools/builds/20261226_043623_a293eece`).
+- **Status:** runtime pending. The Greedy at rest: tendrils, hole and dead ground (`docs/ANOMALY_VISUALS_DESIGN.md` 5.22, build 1).
+- **Zones:** keys `nlc_tendrils` (a section of `misc\nlc_greedy.ltx`) and `nlc_grass_rest`; `CNlcTendrils` measures ground, walls and steps by rays and moves the tendrils (`xrGame/NlcTendrils.*`). A zone with tendrils is updated within 50 m also while it is switched off.
+- **Renderer:** two new passes, `phase_nlc_tendrils_ground` (before the lighting) and `phase_nlc_tendrils` (before the forward pass), also in the scope picture (`r4_rendertarget_phase_nlc_tendrils.cpp`).
+- **Script:** `level.nlc_tendrils_reload()`, `level.nlc_tendrils_hide(id, bool)`. **Console:** `nlc_tendrils` 0/1, `nlc_tendrils_info`.
+- **Required game data:** `shaders\r3\nlc_tendril*`, `misc\nlc_greedy.ltx`, `misc\zones.ltx`, `misc\zone_greedy.ltx`, `scripts\binders\bind_greedy.script`, `scripts\sivol\sivol.script`. The scripts need this engine.
+
+## nlc-3.612.105 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `61559203226EABB4C621B051F9359D36316ABCBCC6C5B2D1A53045D0C80AF3B7` (archived with its PDB in `nlc_tools/builds/20261226_025423_61559203`).
+- **Status:** runtime pending. Sleeping anomalies, clearer resting grass of the Whirligig, a Springboard throws a charging mutant (`docs/ANOMALY_VISUALS_DESIGN.md` 5.29, 5.30).
+- **Zones:** new state "asleep" (`CCustomZone::nlc_sleep`, script `obj:nlc_anomaly_sleep(0 .. 1)`): switched off like by `disable_anomaly`, but the traces stay and come back to life with the value; `enable_anomaly` arms it, `disable_anomaly` takes the traces away. Keys `nlc_trace_particles`, `nlc_trace_grass_particles` (always there), `nlc_sleep_particles`, `nlc_sleep_gap`. A zone that is switched off lets its bent grass get up.
+- **Particles:** `IParticleCustom::nlc_set_tall`; `SNlcSwarmState::asleep`.
+- **Grass:** `benders_map.cs`: shape of the swirl at rest, `floor( dir.z ) / 32`.
+- **Required game data:** `shaders\r3\benders_map.cs`, `scripts\sivol\sivol_tide.script`, `misc\nlc_whirl.ltx`, `misc\zone_witchesgalantine.ltx`, `misc\zone_breathe.ltx`, `particles\nlc\electra_*_scorch*`, `electra_*_sleep*`, `sleep_dust.pg`. The script needs this engine.
+
+## nlc-3.612.104 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `A65D64F0154B7AD6956C6872791A7E9CD0EB6FAB42A95FDFB91408220E83C11A` (archived with its PDB in `nlc_tools/builds/20261226_022817_a65d64f0`).
+- **Status:** runtime pending. Resting grass of the Whirligig, charge past a target at the edge of an anomaly, boars in the strong Whirligig (`docs/ANOMALY_VISUALS_DESIGN.md` 5.29).
+- **Zones:** `CMincer` with `nlc_whirl` moves its grass itself all the time (`nlc_whirl_grass_rest`, key `rest`); the standard bender of the zone is no longer used there. A mutant in its running attack can be lifted, the attack is cut (`CBaseMonster::nlc_throw`, `cuts_charge`).
+- **Charge (`CControlRunAttack`):** the way must be clear of anomalies only up to 1 m before the target; no line ends more than 1 m short of the target, else there is no charge and the next try waits 4 s; a shortened charge ends when its way is over (not before 65 % of the clip, after the hits).
+- **Required game data:** `misc\nlc_whirl.ltx` (`rest`; `heavy = 0.75` in the strong one).
+
+## nlc-3.612.103 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0F5F211A4ED984B20718595606185EB2F3BD65803764AF7CE9DCB1DE5DBE79F7` (archived with its PDB in `nlc_tools/builds/20261226_014109_0f5f211a`).
+- **Status:** runtime pending. The Whirligig's swarm by ground: grit, chips and a few leaves on concrete and asphalt (`docs/ANOMALY_VISUALS_DESIGN.md` 5.28).
+- **Zones:** `CMincer::nlc_swarm_show` takes the variant for the ground (`nlc_ground_fx`), as the idle and blowout particles do.
+- **Required game data:** `misc\zone_mincer.ltx`, `particles\nlc\whirl_*_hard.*`, `whirl_*_asph.*` (52 files).
+
+## nlc-3.612.102 (2026-12-26)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `CA7BC53A693FE5C52123A3C524C0ABAFB2D65C1E250A72CE418A3AF3FB1ECB1D` (archived with its PDB in `nlc_tools/builds/20261226_013000_ca7bc53a`).
+- **Status:** runtime pending. Whirligig: mutants of any size go limp in the air, harder pull on them, stalkers left out of the pull, struggle by changing keys, swirling grass (`docs/ANOMALY_VISUALS_DESIGN.md` 5.28).
+- **Zones:** `CMincer`: a mutant raised by 1 m dies and its ragdoll is led round the middle (`CTeleWhirlwindObject::nlc_lead`); jumps through the inner part are caught; one log line for every mutant in reach. `misc\nlc_whirl.ltx`: new `lift_from_mutants`, `lift_mass` is gone, keys and mouse count half each. `nlc_carry_*` (bolts) of `zone_mincer.ltx` are back, without sound.
+- **Creatures:** section key `nlc_whirl_lift` (default true): false = held on the ground, never lifted.
+- **Bodies:** the burst throws a whole body by its own mass, so light ones with a heavy ragdoll fly too.
+- **Player:** `CActor::m_nlc_key_changes`, `m_nlc_keys_held`.
+- **Shaders:** `benders_map.cs`: a zone can lay the grass in an uneven swirl (`dir.y` between -60 and -10).
+- **Required game data:** `misc\nlc_whirl.ltx`, `misc\zone_mincer.ltx`, `creatures\m_chimera.ltx`, `creatures\m_pseudodogfrend.ltx`, `shaders\r3\benders_map.cs`.
+
+## nlc-3.612.101 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `86C7FF3D2DAFF1544F3373883B5C638DA6717BF1A1A6C3599BA49CECAE263160` (archived with its PDB in `nlc_tools/builds/20261225_223300_86c7ff3d`).
+- **Status:** runtime pending. Whirligig: the struggle fills a bar, light mutants are lifted too, whoever it kills is torn at once, leaves only come from the ground (`docs/ANOMALY_VISUALS_DESIGN.md` 5.27).
+- **Zones:** `misc\nlc_whirl.ltx`: new `lift_time`, `lift_mass`, `struggle_time`, `struggle_sag`, `enough`, `deadly`, `breaks_loose`, `burst`, `burst_mutants`, `loose`, `shake`; `struggle_mouse` is degrees/s now; `struggle`, `slip`, `burst_far` are gone. The keys `nlc_carry_*` (bolts) of `zone_mincer.ltx` are gone. `CCustomZone::nlc_hit_guarded`: a zone without the one-shot guard can let it count for a hit.
+- **Mutants:** `CBaseMonster::nlc_throw_on`: a carried one flies on by itself.
+- **Player:** `CActor::m_nlc_mouse_turn` (degrees the mouse has turned the view), trembling in `nlc_air_view`, death kind `eTorn`.
+- **Particles:** `[nlc_swarm] lie`: pieces that always lie below; the swarm takes its new ones from the ground.
+- **Script:** the engine asks `params.speed_line()` for the log.
+- **Required game data:** `misc\nlc_whirl.ltx`, `misc\zone_mincer.ltx`, `scripts\params\params.script`, `particles\nlc\whirl_*_leaf.pe`, `whirl_average_wood.pe`, `whirl_strong_wood.pe`, `whirl_strong_stone.pe`.
+
+## nlc-3.612.100 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `BFB9BD28D6F83E9268241EB39E2925287EC152DA0A51902B03A90014D7C9C16A` (archived with its PDB in `nlc_tools/builds/20261225_212755_bfb9bd28`).
+- **Status:** runtime pending. The Whirligig lifts the player and carries him round (`docs/ANOMALY_VISUALS_DESIGN.md` 5.26).
+- **Zones:** `CMincer::nlc_air_*`: lift, struggle with movement keys and mouse, burst in the air; keys `mutants`, `lift*`, `turn`, `hold`, `struggle*`, `slip`, `look`, `lean`, `drag`, `burst_far`, `hurl`, `land`, `land_free` in `misc\nlc_whirl.ltx`; `throw`, `throw_land` are gone.
+- **Player:** `CActor::nlc_air_view` (slower look, leaning view), `m_nlc_mouse` (counts of the mouse).
+- **Script:** the engine calls `sivol_anom_effects.whirl_burst(id, distance, radius)` and asks `sivol_anom_effects.whirl_view()`.
+- **Required game data:** `misc\nlc_whirl.ltx`, `misc\zone_mincer.ltx`, `misc\zone_hit_profiles.ltx`, `scripts\sivol\sivol_anom_effects.script`, `anims\camera_effects\nlc_whirl_slam.anm`.
+
+## nlc-3.612.99 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `9060B96C1604AE14AB7BBAAD8B5814C1D027E1270C76E769F09057C8E78ADC44` (archived with its PDB in `nlc_tools/builds/20261225_203256_9060b96c`).
+- **Status:** runtime pending. Whirligig: the burst throws the player, the pull grows, running log (`docs/ANOMALY_VISUALS_DESIGN.md` 5.25).
+- **Zones:** the Springboard's flight planning moved to `CCustomZone`; the Whirligig uses it for the player (`throw`, `throw_land`, `grow` in `misc\nlc_whirl.ltx`).
+- **Log:** `[whirl_live]`: pull, real speed and commanded speed while a Whirligig draws the player.
+- **Required game data:** `misc\nlc_whirl.ltx`, `misc\zone_mincer.ltx`, `misc\nlc_log.ltx`.
+
+## nlc-3.612.98 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `65A1FA902D52764B2413472961562498B3D63AE3595EFA770FBBEE6855B9CA90` (archived with its PDB in `nlc_tools/builds/20261225_200145_65a1fa90`).
+- **Status:** runtime pending. Whirligig: sprinting against it works, burst in two sounds (`docs/ANOMALY_VISUALS_DESIGN.md` 5.24).
+- **Player movement:** while a Whirligig draws the player (`nlc_pulled`), the inertia stage does not limit the commanded speed by the real one.
+- **Zones:** new key `nlc_burst_sound`: a second sound at `blowout_explosion_time`.
+- **Required game data:** `misc\nlc_whirl.ltx`, `zone_mincer.ltx`, `sounds\anomaly\nlc_whirligig\blast_*`, `wave_*` (new).
+
+## nlc-3.612.97 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `772553604CD8759F6E9FA40CCC6C376F84DC4AE2927E11995C34AF102D3F7214` (archived with its PDB in `nlc_tools/builds/20261225_052301_77255360`).
+- **Status:** runtime pending. The Whirligig draws in in surges and from beyond its edge (`docs/ANOMALY_VISUALS_DESIGN.md` 5.23).
+- **Whirligig:** key `nlc_whirl` names a section of `misc\nlc_whirl.ltx` (`SNlcWhirl`); without it a zone of this class pulls as before. Lua: `level.nlc_whirls_reload()`.
+- **Movement:** `CPHMovementControl::nlc_pull`: a steady pull that also moves creatures on their path. `CActor::nlc_strain`: walking costs more stamina for a moment.
+- **Swarm particles:** `SNlcSwarmState::wide`, `surge`: leaves come in over the ground from farther out.
+- **Required game data:** `misc\nlc_whirl.ltx` (new), `zones.ltx`, `zone_mincer.ltx`, `nlc_log.ltx`, `sivol.script`.
+
+## nlc-3.612.96 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `C73F19922EAEB4BE9C0A8B9490716BA58AC14F11EE0621D0D42B120E91C1E6F0` (archived with its PDB in `nlc_tools/builds/20261225_044226_c73f1992`).
+- **Status:** runtime pending. Glass of the watch, Snezhnaya in the rain, wind on its fog (`docs/ANOMALY_VISUALS_DESIGN.md` 5.11g).
+- **HUD:** the glass of the watch (`model_hud_glass`) is drawn after all pieces of its display. Its case takes the rime of the player's hands, the display and the glass do not (`dxRender_Visual::nlc_set_eaten`).
+- **Snezhnaya:** rain leaves clear ice on it (`CMosquitoBald::nlc_ice_glaze_update`, to the shader through `nlc_set_touch`); its fog is up to 1.3 x thicker in rain.
+- **Required game data:** `nlc_watch_glass.h`, `nlc_watch_glass.vs`, `nlc_bead.ps`, `particles_nlc_bead.s` (new), `ssfx_hud_glass.ps`, `model_hud_glass.s`, `he_watch_common.h`, `models_watch_ui.*`, `model_clock.ps`, `model_blood_icon.ps`, `nlc_ice.h`, `ssfx_haze.h`, `system.ltx`, `ogsr_shaders_control.script`, `sivol_chill.script`, `particles\nlc\ice_*`.
+
+## nlc-3.612.95 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `5752BA227483AC1ABC0D6497E8C9882A76149024C1B66AB213846D86957EEE4C` (archived with its PDB in `nlc_tools/builds/20261225_035107_5752ba22`).
+- **Status:** runtime pending. Fruit punch gas, bolts in acid, Snezhnaya in the rain (`docs/ANOMALY_VISUALS_DESIGN.md` 5.11f).
+- **Gas:** its reach is measured once per place in 8 directions (`CCustomZone::nlc_gas_measure`): it ends softly at walls, steps and edges, haze (`haze_p12`, `haze_p13`) and sprites (`nlc_ptcl_out`, `nlc_ptcl_out2`, `IParticleCustom::nlc_set_reach`) alike. Log line `~ [gas]`.
+- **Ground plane of zones (`nlc_ground_measure`):** a hard floor that is level around the middle stays level beside stairs or an edge.
+- **Bolts in acid:** key `nlc_bolt_melt_time` (seconds from the touch) replaces `nlc_bolt_melt` (number of discharges). A bolt in flight is never dissolved. What is not alive is heard when it touches the pool, not when it enters the zone.
+- **Snezhnaya in the rain:** `nlc_ice_rain` (damage and chill), `nlc_ice_rain_cold` (points of cold for creatures); none under a roof.
+- **Required game data:** `nlc_gas_reach.h` (new), `ssfx_haze.h`, `nlc_gas.ps`, `nlc_particle_ps.h`, `anomaly_haze.ltx`, `zone_buzz.ltx`, `zone_sakbuzz.ltx`, `zone_ice.ltx`, `sivol_rain.script`, `sivol_chill.script`, `sivol_anom_effects.script`, `particles\nlc\punch_gas_*`.
+
+## nlc-3.612.94 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `3B15DEEE2B97F4280169161C7A00430406B06825EFA829646D746F65D9F641CD` (archived with its PDB in `nlc_tools/builds/20261225_023621_3b15deee`).
+- **Status:** runtime pending. Camera, anomalies, boar charge (`docs/ANOMALY_VISUALS_DESIGN.md` 5.11d).
+- **Camera:** looking straight down no longer flips to the sky when an effect or the recoil pushes the view past its lower limit. The pitch was turned by a whole circle first and then clamped at the wrong end (`nlc_unwind_pitch` in `CameraBase.h`; first person, actor cameras, `EffectorShotX`).
+- **Charge (`CControlRunAttack`):** noticing or forgetting a zone no longer takes the way away in mid-charge (`nlc_rolling`); a lost line is built anew once; a shortened line is run slower instead of finishing long before the clip. Log lines `~ [charge]`.
+- **Fruit punch:** haze shape `gas` (4): a torn low layer with wisps, lit from the pool, thrown apart by an explosion. Without haze: effects with the section `[nlc_fumes]` (wind, light from the pool).
+- **Kisel's film** on mutants and the player's visible body: body shader kind `nlcWet`, `CCustomMonster::nlc_wet_*`, key `look` in `nlc_acids.ltx`. Rime wins over it.
+- **Rime on what the player holds** (`attachable_hud_item`), as on the hands.
+- **Zones:** `nlc_touch_sounds`, `nlc_touch_sound_gap`: varied contact sounds with a pause. Rain on Snezhnaya (`nlc_rain_particles`): drops freeze, a clear coat on the crust.
+- **Required game data:** `ssfx_haze.h`, `nlc_gas.ps`, `particles_nlc_gas.s`, `nlc_particle_ps.h`, `nlc_ice_gloss.ps`, `*_nlc_wet.*`, `anomaly_haze.ltx`, `particle_light.ltx`, `nlc_acids.ltx`, `nlc_log.ltx`, `zone_buzz.ltx`, `zone_sakbuzz.ltx`, `zone_ice.ltx`, `particles\nlc\punch_gas_*`, `particles\nlc\punch_*_gas*`, `particles\nlc\ice_*_rain*`, `sounds\anomaly\nlc_kisel\*`.
+
+## nlc-3.612.93 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `262C2FCB947218A0236C4843E0512C1580598091F474E942CC48620D07CAED8B` (archived with its PDB in `nlc_tools/builds/20261225_014344_262c2fcb`).
+- **Status:** runtime pending. Anomalies, acids and Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.11c).
+- **Health bar:** `DisplayHealth` counts head and torso from their death thresholds: 0 on the bar is death. Display only. Lua `body_health.display()`.
+- **Fruit punch:** its aura takes health without opening wounds (`level.nlc_acid_breath(share, wear)`); its gas drifts and leans with the wind (`haze_p11`, haze shape 1).
+- **Rime on the player:** `level.nlc_actor_rime(share, melts)`, `CActor::nlc_rime`, `player_hud::nlc_rime_update`, `CCustomMonster::nlc_body_rime`: hands, sleeves and the visible body. The watch stays clear.
+- **Mutants and Kisel:** in a fight they may overlook it (`nlc_is_acid`, `SAnomalyInfo::acid`), the first bite of a visit teaches the mutant and its pack; calm ones notice every one. `mobs_bite` in `nlc_acids.ltx`.
+- **Particles:** a group whose effects all start later (Time0) has a place from its first frame; before, it counted as out of view and started up to 1.5 s late.
+- **Required game data:** `ssfx_haze.h`, `deffer_grass.vs`, `nlc_frosted_deffer.h`, `models_selflight_det_3_nlc_frosted.s`, `nlc_acids.ltx`, `zone_sakbuzz.ltx`, `sivol_anom_effects.script`, `sivol_chill.script`, `sivol_hand_status.script`, `sivol_body_text.script`, `particles\nlc\punch_*_crown*`, `sounds\anomaly\nlc_kisel\*`, `sounds\anomaly\nlc_buzz\splash.ogg`.
+
+## nlc-3.612.92 (2026-12-25)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0A63836AEBA56C701EB39546C9A7D4BA721663A134C5D02F039C8C8DCDA47C1A` (archived with its PDB in `nlc_tools/builds/20261225_000721_0a63836a`).
+- **Status:** runtime pending. Anomalies, Kisel and fruit punch (`docs/ANOMALY_VISUALS_DESIGN.md` 5.11b).
+- **Acid on the player:** zones with the key `nlc_acid` no longer bite the player. `CActor::nlc_film_*` keeps a film (fills inside, dries outside) and gives small doses through `CActorCondition::nlc_acid_dose`: health from the whole body, wounds on one leg, wear of the suit; slowness by place and film, no sprint above `no_sprint`. Replaces `nlc_film_speed`, `nlc_film_grace`, `nlc_film_wear`.
+- **Mutants** carry the slowness of a Kisel out.
+- **Explosions in a fruit punch:** `nlc_acid_blast` from `CExplosive::Explode`: a crown of acid, then the pool is empty for `blast_empty` s. `CEntityCondition::nlc_blame`: harm without a hit is credited to somebody.
+- **Numbers** in `misc\nlc_acids.ltx` (`nlc_acid.h`), read again while the game runs.
+- **Lua:** `level.nlc_acids_reload()`, `level.nlc_acid_blast_test()`, `level.nlc_film()`, `level.nlc_film_clean(share)`.
+- **Required game data:** `nlc_acids.ltx`, `zones.ltx`, `zone_sakbuzz.ltx`, `zone_buzz.ltx`, `items.ltx`, `allcore_hide.script`, `sivol.script`, `particles\nlc\punch_*_crown*`, `textures\fx\nlc_acid_splash.dds`, `sounds\anomaly\nlc_buzz\splash.ogg`.
+
+## nlc-3.612.91 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `CE36E3984C242B3036123ACDB88212607F3B7D56C39BF82BD83C58A82CDE45E8` (archived with its PDB in `nlc_tools/builds/20261224_215214_ce36e398`).
+- **Status:** runtime pending. Anomalies, Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.12k).
+- **Broken frozen bodies:** their cold air stays behind and drifts apart: `nlc_haze_leave` ( a haze entry without an owner that spreads, sinks and thins out ), `CCustomMonster::nlc_vapour_leave`; the particles go through `SoftRelease`.
+- **Log:** a mutant that sees a statue in an ice zone and does not mind it is logged too (`~ [ice]`).
+- **Required game data:** `particles\nlc\ice_break_*_dust.pe`.
+
+## nlc-3.612.90 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `C895F785BF0A9FCC47E74FDEF4B1EA3880A9CB4833626CE9C92F3EA7FC92A8E8` (archived with its PDB in `nlc_tools/builds/20261224_211954_c895f785`).
+- **Status:** accepted 12-24. Anomalies, Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.12k).
+- **Particles:** key `nlc_rest` of `[collision]` in a text `.pe`: a particle that has come to rest on the ground stays there without collision tests, is drawn a little higher and keeps real time while nobody looks.
+- **Broken frozen bodies:** the pieces are played as `nlc\ice_pieces_*` (they vanished at once: the group had the name of its effect) and lie about 30 s. `break_shots` 0.75: one bullet for most, two for a boar; nothing but an explosion moves or breaks a statue in its first 0.4 s.
+- **Statue as a warning:** `CCustomZone::nlc_statues`, `nlc_statue_chance`, `CAnomalyDetector::nlc_statue_look`, zone key `nlc_ice_statue_warns`: mutants that overlooked an ice zone notice it while they see a statue in it, and forget it 2-3 s after the last one is gone.
+- **Frosted creatures** take more damage: `CCustomMonster::nlc_cold_brittle`, keys `frost_shots`, `frost_blows` in `[nlc_ice_statue]`.
+- **Ice zones:** only movement makes noise, standing up costs half of it; the outer ring of the burst leaves out the player's visible body.
+- **Required game data:** `zone_ice.ltx`, `particles\nlc\ice_break_*`, `ice_pieces_*`.
+
+## nlc-3.612.89 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `EB6B8A9B895930447AD56BB6E35654AFE2EFDA3366139F389F4A7C5E57E58E19` (archived with its PDB in `nlc_tools/builds/20261224_202002_eb6b8a9b`).
+- **Status:** runtime pending. Anomalies, Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.12i, 5.12j).
+- **Frozen bodies break:** `CCharacterPhysicsSupport::nlc_statue_harm`, `nlc_statue_break`, `nlc_statue_pieces`: bullets, blows, explosions and hard impacts add up; pieces per bone from the volume of its collision shape. Keys in `[nlc_ice_statue]`: `break_shots`, `break_blows`, `break_blast`, `break_speed`, `break_sound`, `pieces`. Vortex and Whirligig pull statues off the ground and break them without blood.
+- **Ice zones:** the burst reaches further than the trigger (`nlc_ice_reach`); the player can steal through crouched (`nlc_ice_sneak`, `nlc_ice_creep`, `nlc_ice_step_sound`, hook `CCustomZone::nlc_sets_off`).
+- **Chilled creatures:** all clips and leaps are slowed, not only walking; the rime shows earlier. The Flytrap slows clips with a speed of their own too. A clip played after a flight ends when it is over, also when slowed.
+- **Player:** zone key `actor_hit_no_guard` (no one-shot guard for its hits), `nlc_eat_player` (s his body takes to dissolve), tutorial `game_over_film`.
+- **Script:** `game_object:nlc_ice_shatter()`, for tests.
+- **Required game data:** `zone_ice.ltx`, `zone_hit_profiles.ltx`, `zone_buzz.ltx`, `zone_sakbuzz.ltx`, `game_tutorials.xml`, `shaders\r3\nlc_frosted_deffer.h`, `particles\nlc\ice_break_*`, `ice_*_front`, `textures\fx\nlc_ice_chunk.dds`, `sounds\anomaly\nlc_ice`, `sivol_chill.script`, `sivol_anom_effects.script`, `monster_parts.script`.
+
+## nlc-3.612.88 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `4C022280CB01BEE8E95DADC2DA0B42E0475FC3E7011A37A3ECBDA6CF24A4F3D4` (archived with its PDB in `nlc_tools/builds/20261224_184213_4c022280`).
+- **Status:** runtime pending. Anomalies, Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.12g, 5.12h).
+- **Freezing to death:** the creature's time runs down to zero first: `CCustomMonster::nlc_cold_stiffen`, `nlc_cold_time_k`, hook `nlc_on_stiffen`; also for stalkers.
+- **Statues:** all species; models without a physics body at the root bone work. Impact sound `[nlc_ice_statue] impact_sound`, contact sounds at half volume.
+- **Player:** `CActor::nlc_death_*`: killed by an ice zone he becomes a statue, killed by a film zone his body dissolves (`nlc_eaten_skeleton`, `nlc_eaten_pose` in `[actor]`); tutorial `game_over_slow` for both.
+- **Use key:** with Shift a dead body in reach is dragged before its own use runs.
+- **Ice zones:** keys `nlc_ice_ground_soft_particles`, `nlc_ice_crack_sound`, `nlc_ice_crack_mob_sound`, `nlc_ice_grow_sound`; the regrowth sends the state at rest.
+- **Script:** `game_object:nlc_frozen()`.
+- **Required game data:** `zone_ice.ltx`, `actor.ltx`, `game_tutorials.xml`, `shaders\r3` (`nlc_ice.h`, `nlc_ice_soft.ps`, `particles_nlc_ice_soft.s`, `nlc_frost.ps`, `deffer_grass.vs`), `particles\nlc\ice_*_ground_soft`, `sounds\anomaly\nlc_ice`, `sivol_chill.script`, `sivol_anom_effects.script`, `sivol_psy_vision.script`, `nlc_corpse_clock.script`, `monster_parts.script`.
+
+## nlc-3.612.87 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `955ACF37FA38C292A73ADAECC7BA51B3E105D4B1E76ABF78FD33D94FF2492CB4` (archived with its PDB in `nlc_tools/builds/20261224_104722_955acf37`).
+- **Status:** runtime pending. Anomalies, Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.12f).
+- **Frozen statue:** a species in `[nlc_ice_statue]` that an ice zone freezes to death becomes one rigid body in its pose: `CPHShell::nlc_build_statue`, `CCharacterPhysicsSupport::nlc_statue_*`. It is fixed to the ground until it is knocked over and becomes the usual ragdoll when it thaws.
+- **Saves:** `CPHSkeleton::nlc_saved_states`: a statue is saved as the ragdoll it will be. Save format unchanged.
+- **Script:** `game_object:nlc_ice_statue(freeze)`, for tests.
+- **Burer:** does not take a statue as a barricade.
+- **Required game data:** `zone_ice.ltx`, `sivol_anim_test.script`.
+
+## nlc-3.612.86 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `AC022AE93E4828416A5A935D80571D5FF502F915F6F7CC68641643B573AD89BA` (archived with its PDB in `nlc_tools/builds/20261224_094742_ac022ae9`).
+- **Status:** runtime pending. Anomalies, Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.12e).
+- **Ice zones:** keys `nlc_ice_fuse_mob`, `nlc_ice_grip`, `nlc_ice_catch_time`, `nlc_ice_tear`: a shorter fuse for creatures, which holds them, a catch window after the burst, the crust torn off from the middle.
+- **Bodies in ice zones:** ignored once frozen through, no thawing inside; others set the zone off until they are. Hook `CCustomZone::nlc_look_at`; `CCustomMonster::nlc_cold_through`, `nlc_cold_keep`, `nlc_cold_grip`, `nlc_lay_here`.
+- **Particles:** `IParticleCustom::nlc_set_size`, zone key `nlc_fx_radius`; shader constant `nlc_ptcl_up.w` = scale of the effect.
+- **Renderer:** the four `*_nlc_frosted` pixel shaders are created with the level.
+- **Log:** ice zones write `[ice]` where mutants learn; no such line for one that froze to death.
+- **Required game data:** `shaders\r3` (`nlc_ice.h`, `nlc_film.h`, `deffer_grass.vs`), `zone_ice.ltx`, `sivol_anom_effects.script`, `sivol_chill.script`, `sivol.script`, `amk_anoms.script`.
+
+## nlc-3.612.85 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `9AD1F515E7551B91585F4333997886B6DF96AF080F7E70B7E8D3E20191D97CC0` (archived with its PDB in `nlc_tools/builds/20261224_085049_9ad1f515`).
+- **Status:** runtime pending. Anomalies, Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.12d).
+- **Cold level:** `CCustomMonster::nlc_cold_*` for mutants and stalkers: points per burst (zone key `nlc_ice_cold`), limits in section `nlc_ice_limits`, death at the limit. Asks `sivol_anom_effects.why_not_frozen`. Replaces `CBaseMonster::nlc_freeze` and the keys `nlc_ice_heavy`, `nlc_ice_stiff`, `nlc_ice_again_mob`.
+- **Damage:** `nlc_mob_damage` works for stalkers in ice zones too. Burn from an ice zone makes no fire, no wound, no blood.
+- **Haze:** shapes `fog` and `body`, `nlc_haze_shape`; zone keys `nlc_ice_fog`, `nlc_ice_fog_time`, `nlc_haze_blowout_particles`; console `ssfx_haze_bodies` (saved).
+- **Frosted bodies:** body kind `nlcFrosted`, model shaders `*_nlc_frosted`.
+- **Monsters and zones:** keys `monster_fight_notice_k`, `monster_learn`, `monster_learn_pack`.
+- **Mask:** the frost stays while aiming, without the lens (`nlc_find_lens`, shader constant `nlc_lens`).
+- **Hands:** the field factor `chill` no longer changes rate of fire, shots and detectors. Lua `level.nlc_set_look_factor_by( name, k )`, the lowest counts.
+- **Log:** `nlc_zone_msg`, lines switched per tag in section `nlc_log`; a body that waits at a resting pool is reported.
+- **Required game data:** `shaders\r3` (`ssfx_haze.h`, `nlc_frost.*`, `nlc_ice*`, `3dss_reticle.ps`, `*_nlc_frosted*`, `nlc_cold.ps`, `particles_nlc_cold.s`, `deffer_grass.vs`), `textures\fx\nlc_ice_*`, `particles\nlc\ice_*`, `zone_ice.ltx`, `nlc_log.ltx`, `zones.ltx`, `anomaly_haze.ltx`, `particle_light.ltx`, `sivol_chill.script`, `sivol_anom_effects.script`, `vergas_masks.script`, `ogse_critical_hit.script`, options menu files.
+
+## nlc-3.612.84 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `01A82772BBC03C302B053A22A92B053AC8704F41B68B7912A01FC6847E4CC220` (archived with its PDB in `nlc_tools/builds/20261224_045718_01a82772`).
+- **Status:** runtime pending. Anomalies, Snezhnaya (`docs/ANOMALY_VISUALS_DESIGN.md` 5.12b).
+- **Ice zones:** zone keys `nlc_ice`, `nlc_ice_*` (`CMosquitoBald`): fuse, burst, rest, growing back. Calls `sivol_chill.caught`; Lua `level.nlc_actor_chill( k )`. A burst set off by a bolt gives no artefact.
+- **Monsters:** `CBaseMonster::nlc_freeze` (stiff, then slow; x1.5 from strikes and explosions while stiff), key `nlc_ice_heavy`.
+- **Grass:** `nlc_grass_frost`, a negative strength in `nlc_grass_eat` means frost; shader constants `nlc_frost_at`, `nlc_frost_state`.
+- **Mask:** pass `phase_nlc_frost` (shader `nlc_frost`, parameters `m_nlc_frost`, `m_nlc_frost_2`); the rain drops also show while it melts, with the option off.
+- **Particles:** `.pe` section `[nlc_needles]`.
+- **Zones** ignore campfires. **Skeleton** of a dissolving body in the pose of the body (key `nlc_eaten_pose`).
+- **Player:** Kisel, chill and Flytrap no longer multiply, the lowest speed counts.
+- **Required game data:** `shaders\r3\nlc_frost.s` and `.ps` (the engine does not start without them), `nlc_ice*`, `particles_nlc_ice*.s`, `deffer_grass.vs` and `.ps`, `textures\fx\nlc_ice_*`, `particles\nlc\ice_*`, `zone_ice.ltx`, `system.ltx`, `sivol_chill.script`.
+
+## nlc-3.612.83 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `9C86A9F059DCC50EC5B5D4CFAB6C78C7D29BB3BA9D6C6E96C43DF3F52958ACA9` (archived with its PDB in `nlc_tools/builds/20261224_033834_9c86a9f0`).
+- **Status:** runtime pending. Anomalies, Kisel and fruit punch (`docs/ANOMALY_VISUALS_DESIGN.md` 5.21).
+- **Dissolving bodies** moved from `CBaseMonster` to `CCustomMonster`: dead stalkers too. Calls `sivol_anom_effects.why_not_eaten` (replaces `may_be_eaten`) and `spill_body`. No loot window on a body that dissolves (`CActor`, `OpenInvBox`).
+- **Skeleton:** a real `ph_skeleton_object` slumps out of the body and crumbles (`nlc_crumble.h`, `CPhysicsSkeletonObject::nlc_crumble`, `CPHSkeleton::nlc_remove_in`); not saved.
+- **Bones and skeleton pieces** in the liquid crumble: `[nlc_dissolve] bones`.
+- **Launcher grenades** in the liquid go off: `[nlc_dissolve_rounds]`, `CExplosiveRocket` named `nlc_lit_<zone id>`.
+- **Monsters:** key `nlc_spring_risk` (a leap at a target closed only by Springboards, by chance), key `nlc_zone_vulnerable_tiers` (Springboard damage for a weak, an average and a strong one).
+- **Required game data:** `zone_sakbuzz.ltx`, `m_snork.ltx`, `m_stalker.ltx`, `m_bloodsucker.ltx`, `m_zombie.ltx`, `m_controller.ltx`, `m_burer.ltx`, `particles\nlc\kisel_*`, `punch_*`, `shaders\r3` (`nlc_film*`, `particles_nlc_film*.s`), `sivol_anom_effects.script`.
+
+## nlc-3.612.82 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `7F94DF40C0D043B25C8C9E3E6CD66F8AEA8221AF272CCB67DB6CB15A290615BF` (archived with its PDB in `nlc_tools/builds/20261224_022249_7f94df40`).
+- **Status:** runtime pending. Anomalies, Kisel and fruit punch (`docs/ANOMALY_VISUALS_DESIGN.md` 5.20).
+- **Touch wave:** zone keys `nlc_touch_wave_particles`, `nlc_touch_particles`, `nlc_touch_light_color`, `nlc_touch_light_range`; shader constant `nlc_ptcl_touch`; shader `particles\nlc_film_wave`.
+- **Gloss:** shader `particles\nlc_film_gloss`, a reflection in the film on hard ground.
+- **Loose items:** zone key `nlc_dissolve_items`. Calls `sivol_anom_effects.dissolve_time`. Explosives go off (`CExplosive::nlc_detonate`). Mutant parts are no food any more; `nlc_feed_part` is gone.
+- **Detectors** beep at a quarter of the rate at a zone that eats or is sated.
+- **Snork:** no avoidance of anomalies closes its way during the landing roll; if the way is lost all the same it lands on its feet.
+- **Fix:** a loose item without a physics shell wrote a save that could not be read back; a stalker's alarm at a grenade without a living thrower.
+- **Required game data:** `zone_sakbuzz.ltx`, `zone_buzz.ltx`, `particles\nlc\kisel_*`, `punch_*`, `shaders\r3` (`nlc_film*`, `particles_nlc_film*.s`, `particles_nlc_bubble.s`), `sivol_anom_effects.script`, `sivol.script`.
+
+## nlc-3.612.81 (2026-12-24)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `63FCA1BB655B97660A31A77F887D8814C3113B11E3688D119AB8F5C89A94580A` (archived with its PDB in `nlc_tools/builds/20261224_002651_63fca1bb`).
+- **Status:** runtime pending. Anomalies, Kisel and fruit punch (`docs/ANOMALY_VISUALS_DESIGN.md` 5.19).
+- **Grass:** `nlc_grass_eat( id, at, radius, strength )`; zone keys `nlc_grass_eaten`, `nlc_grass_eaten_radius`: blades over a zone are missing, shorter and browner.
+- **Particles:** shaders `particles\nlc_film` (a decal on the ground, into albedo and gloss), `particles\nlc_film_glow`, `particles\nlc_bubble`; `.pe` sections `[nlc_bubbles]`, `[nlc_fade_out]` (fades once it is stopped); shader constants `nlc_ptcl_at`, `nlc_ptcl_up`.
+- **Dissolving bodies:** `IRenderVisual::nlc_set_eaten`, `IRenderable::nlc_eaten`, model shaders `*_nlc_eaten`, `*_nlc_eaten2`; creature keys `nlc_eaten_skeleton`, `nlc_eaten_size`.
+- **Zones of the class of Springboard and Burner:** `nlc_film_speed`, `nlc_film_grace`, `nlc_film_wear`, `nlc_feed_time`, `nlc_feed_sated`, `nlc_feed_part`, `nlc_feed_particles`. A zone that eats or is sated is silent and harmless. Calls `sivol_anom_effects.may_be_eaten`. Lua: `level.nlc_zone_quiet( id )`.
+- **Player:** `CActor::nlc_film_slow( k )`, a slowness that ends by itself.
+- **Snork:** the roll after a throw and after its own leap carries the body on; no room: the short landing.
+- **Required game data:** `zone_sakbuzz.ltx`, `zone_buzz.ltx`, `particle_light.ltx`, `creatures\m_*.ltx` (10 files), `particles\nlc\kisel_*`, `punch_*`, `shaders\r3` (`nlc_eaten*`, `nlc_film*`, `nlc_bubble.ps`, `*_nlc_eaten*`, `particles_nlc_film*.s`, `particles_nlc_bubble.s`, `deffer_grass.*`), `textures\fx\nlc_film_noise.dds`, `nlc_skelet_hoof_*.ogf`, `sivol_anom_effects.script`.
+
+## nlc-3.612.80 (2026-12-23)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `82006CF050FD3051AE61DE2E451619CD691708F725B180A37EF4CF428257724D` (archived with its PDB in `nlc_tools/builds/20261223_224909_82006cf0`).
+- **Status:** runtime pending. Anomalies, the Springboard batch (`docs/ANOMALY_VISUALS_DESIGN.md` 5.10b).
+- **Springboard, player:** a punch that does not throw him says why in the log. Artifacts on the belt with the key `nlc_spring_proof` take the whole damage of a punch, its landing and the fall for some condition (zone key `nlc_launch_art_wear`); `nlc_spring_lift` throws higher.
+- **Slow fall:** artifact keys `nlc_slow_fall` (m/s, after the first 1.5 m of any fall) and `nlc_slow_fall_wear` (condition a fall of more than 5 m costs).
+- **Springboard, mutants:** they land on any floor, also off the AI map or where an anomaly they avoid closes the ground (it is let go of until they stand outside), and can be thrown again 0.5 s after the landing.
+- **Mutants' memory of zones with `monster_detect_attention`:** in a fight it runs out although the zone is near, by how often they were caught (16-24 s, 48 s, the whole fight; mates 12 s), and the roll to notice it is repeated. Keys `nlc_memory_k`, `nlc_never_learns_springs` (creature), `monster_memory_k`, `monster_notice_k` (zone).
+- **Fix:** a mutant that learned of a zone from a mate within its detection radius (Springboard, Flytrap) did not avoid it.
+- **Whirligig:** `nlc_pull_min` (m/s2) and `nlc_pull_drag` (1/s) for lifted bodies: they no longer hang in the air beside the middle.
+- **Lua:** `level.nlc_forget_springs()`, for tests.
+- **Required game data:** `zone_mosquitobald.ltx`, `zone_mincer.ltx`, `zone_breathe.ltx`, `artefacts.ltx`, `artefacts_unique.ltx`, `creatures\m_*.ltx` (13 files), `sivol.script`.
+
+## nlc-3.612.79 (2026-12-23)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `1E84FCDFBB8BBF85E70C5F0E02A199C435DF300BAA46CF7E92FF16A425365A00` (archived with its PDB in `nlc_tools/builds/20261223_205642_1e84fcdf`).
+- **Status:** runtime pending. Anomaly visuals after the test of .78 (`docs/ANOMALY_VISUALS_DESIGN.md` 5.9).
+- **Particle light:** the sky part of the weather light is multiplied by the brightness of the weather's ambient sky picture (`nlc_sky_ambient`), as the ground already is; key `ref_sky` in `particle_light.ltx` (0 = as before). Lit particles no longer glow before dawn and at dusk. `ssfx_ptcl_info` shows the factor.
+- **Springboard, living:** the player and mutants keep a share of the sideways speed they came with (key `nlc_launch_carry`); a wall or no safe ground that way: half of it, then only outwards, then straight up. The flight time counts the height at which a jump was caught. A mutant that avoids the zone is thrown past the margin it keeps to it instead of straight up. The log names the speed it came with.
+- **Springboard, bodies and loose things:** lean outwards towards the edge (key `nlc_throw_lean`) and keep the sideways speed they have. Bolts still go straight up.
+- **Required game data:** `particle_light.ltx`, `zone_mosquitobald.ltx`.
+
+## nlc-3.612.78 (2026-12-23)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `60C8E4B9A6B9655F992B67AAB306BB14092A2C7D90587B864092410AB8323B0E` (archived with its PDB in `nlc_tools/builds/20261223_194542_60c8e4b9`).
+- **Status:** runtime pending. Anomaly visuals, debris that fits the ground (`docs/ANOMALY_VISUALS_DESIGN.md` 5.8).
+- **Zones:** key `nlc_ground_fx`: idle, beat and blowout particles get the variant `<name>_hard` (concrete, tiles, brick, plaster, gravel, slate, metal) or `<name>_asph` (asphalt) by the material under the zone. A missing variant falls back to the normal particles with a `! [ground]` line. `~ [ground]` names the material per zone.
+- **Burner:** `nlc_fire_ground_grass_particles` is used on `earth`, `dirt`, `sand` and `bush` too, not only on `grass`.
+- **Required game data:** `zone_gravi.ltx`, `zone_mosquitobald.ltx`, `particles\nlc\vortex_*`, `spring_*_hard*`, `spring_*_asph*`, `textures\fx\nlc_ground_chip`, `nlc_ground_grit`.
+
+## nlc-3.612.77 (2026-12-23)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `F2E55B6ECF6F13ACF4E4012A419C6832D55528784D34BBF93CC9415193BFF4A1` (archived with its PDB in `nlc_tools/builds/20261223_075206_f2e55b6e`).
+- **Status:** runtime pending. Anomaly visuals, batch 5 (`docs/ANOMALY_VISUALS_DESIGN.md` 5.2e, 5.3i, 5.5g), and a crash fix.
+- **Crash fix, psy phantoms:** `enable_memory_object` on a dead monster (visual, sound and hit memory) does nothing instead of crashing: a dead monster has no squad memory any more.
+- **Springboard, mutants:** species keys `nlc_thrown_land_k` (speed of the landing clip) and `nlc_thrown_blend` (blend rate of the clips of a throw, which then start at their first frame). A mutant in a jump or winding up for one is thrown too; the jump is ended first.
+- **Springboard, dead bodies:** `nlc_throw_height_body`; no air drag during the flight, restored at the landing.
+- **Burner:** `nlc_fire_breath` (s): the ground glow swells and sinks on one smooth curve; `nlc_fire_light_range`, `nlc_fire_light_color`: its own light follows that glow; `nlc_fire_ground_grass_particles`: another ground effect where the ground material is grass.
+- **Whirligig, Vortex:** `nlc_tear_particles` (small, middle, big body) and `nlc_tear_pool` (m): blood where a body is torn, a pool on the ground below. `~ [tear]` log lines.
+- **Zone sounds:** they fade out smoothly over the last `nlc_sound_fade` (0.4) of their range, and the range is `nlc_sound_reach` (1.4) times longer. All other sounds are unchanged.
+- **Required game data:** `zone_zharka_static.ltx`, `zone_mosquitobald.ltx`, `zone_gravi.ltx`, `zone_mincer.ltx`, `creatures\m_{boar,cat,dog,flesh,snork,tushkano}.ltx`, `particle_light.ltx`, `sivol.script`, `particles\nlc\tear_*`, `zhar_*`, `textures\fx\nlc_tear_burst`, `nlc_zhar_ash`, `nlc_zhar_coal`, `sounds\anomaly\nlc_whirligig`, `anims\camera_effects\nlc_whirl_*`.
+
+## nlc-3.612.76 (2026-12-23)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `C42E723180BE77CA880EBAF0E4E3FE6765B73EB4FBF5EB7BA905877FF7DFEF68` (archived with its PDB in `nlc_tools/builds/20261223_061746_c42e7231`).
+- **Status:** runtime pending. Anomaly visuals, the Whirligig (`docs/ANOMALY_VISUALS_DESIGN.md` 5.5f).
+- **Particles:** `[nlc_swarm]` in a `.pe`: pieces hang overhead round two wandering middles, rise from the ground, gather in a knot, burst flat, fall and lie, all in one effect. Driven by the zone through `IParticleCustom::nlc_swarm`.
+- **Whirligig** (`CMincer`, `nlc_swarm_*` keys): height of the swarm, of lifted bodies and of born artifacts is one number, lowered under a ceiling; the pull is scaled for the shorter way. The idle sound goes round. `nlc_carry_*`: at rest a bolt is lifted and carried round, always the same for a strength. Without the keys (the Vortex) nothing changes.
+- **Lua:** `level.nlc_zone_tug(id)` also answers for zones with a swarm.
+- **Required game data:** `zone_mincer.ltx`, `sivol_anom_effects.script`, `particles\nlc\whirl_*`, `sounds\anomaly\nlc_whirligig`, `anims\camera_effects\nlc_whirl_*`.
+
+## nlc-3.612.75 (2026-12-23)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0FFC99BCB13BCDADE08B6278829A21F5EC3447A047C77BF471B6C7B3FA0C9BBC` (archived with its PDB in `nlc_tools/builds/20261223_041057_0ffc99bc`).
+- **Status:** runtime pending. Anomaly visuals, batch 3 (`docs/ANOMALY_VISUALS_DESIGN.md` 5.2d, 5.3h, 6.6c).
+- **Burner** (`CMosquitoBald`, `nlc_fire_*` keys): a fire that stands for `nlc_fire_time` ms and charges `nlc_fire_first` of the damage at the first touch, the rest over the burn, only while inside. `nlc_fire_bolt`: a bolt sets it off or only gets a small flame. A lasting ground effect whose glow is the heat. `~ [burner]` log lines.
+- **Zones:** `nlc_blowout_upright`, `nlc_blowout_height`, `nlc_blowout_low_particles` (low variant under a ceiling); `nlc_rain_particles`, `nlc_rain_beat_particles` (steam in rain). The player's visible body no longer counts as caught.
+- **Springboard, mutants:** `nlc_mob_damage`: a share of full health instead of strike, x the species key `nlc_zone_vulnerable`. `nlc_throw_k` scales the height of a thrown mutant. The 4 s between two throws count per zone.
+- **Torn bodies** (`CMincer`): `nlc_tear`, `nlc_skeleton_time` (skeletons are not saved and vanish out of sight), species key `nlc_torn_no_skeleton`; `sivol_anom_effects.before_tear` is called first so that quest things fall out.
+- **Lua:** `level.nlc_zone_fire(id)` (-1 no Burner, 0..1 burning).
+- **Required game data:** `zone_zharka_static.ltx`, `zone_mosquitobald.ltx`, `zone_gravi.ltx`, `zone_mincer.ltx`, `creatures\m_*.ltx` (17 files), `sivol_anom_effects.script`, `particles\nlc\zhar_*`, `textures\fx\nlc_zhar_*`, `sounds\anomaly\nlc_zhar`, `shaders\r3\nlc_fire.ps`, `particles_nlc_fire.s`, `meshes\physics\dead_body\nlc_skelet_*`.
+
+## nlc-3.612.74 (2026-12-23)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `43DAFC1AF721F9A5EC7BBACC0973C2DBB7DBB949DB54321B23DC7FBC56324DA5` (archived with its PDB in `nlc_tools/builds/20261223_014812_43dafc1a`).
+- **Status:** runtime pending. Anomaly visuals, batches 2.1 and 2.2 (`docs/ANOMALY_VISUALS_DESIGN.md` 5.3f, `docs/PARTICLE_LIGHTING_DESIGN.md` 16).
+- **Springboard, living mutants:** `nlc_launch_height_mob` throws them (heavy ones lower, `nlc_throw_k = 0` never). `CBaseMonster::nlc_throw`; species keys `nlc_thrown_anim`, `nlc_thrown_land_anim`. Player and mutants share one check for room and landing place.
+- **Mutants and zones:** `monster_detect_attention` with the species key `nlc_anomaly_attention` lets careless species overlook a zone; the one caught and its mates nearby learn it (`nlc_learn_pack`, shared with the Flytrap).
+- **Particles:** `nlc_fx_room_light`: the lit particles of a zone get the share of sky light and static lamps at its place, measured once (`nlc_sky_share`, `IParticleCustom::nlc_set_shade`, `nlc_ptcl_class.y`, `nlc_ptcl_env3.y`).
+- **Hit profiles:** `wound_legs`: the wound and the injury of a split hit sit on a leg.
+- **Required game data:** `zone_mosquitobald.ltx`, `zone_gravi.ltx`, `zone_hit_profiles.ltx`, `creatures\m_*.ltx` (12 files), `shaders\r3\particle_nlc.vs`, `nlc_particle.h`, `nlc_particle_ps.h`.
+
+## nlc-3.612.73 (2026-12-23)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `7AB3A3F0FA3AADEB6735A609D2C4D78F024D117281C6E8C050828BF5E0D5FE69` (archived with its PDB in `nlc_tools/builds/20261223_003606_7ab3a3f0`).
+- **Status:** runtime pending. Anomaly visuals, batch 2 (`docs/ANOMALY_VISUALS_DESIGN.md` 5.3d, 5.4f).
+- **Particles:** a `[nlc_litter]` block in a text `.pe` makes pieces that lie on the ground and are thrown by `IParticleCustom::nlc_kick`. `nlc_set_tilt`: the whole effect turns with its matrix, whatever its actions say.
+- **Zones, hops** (`nlc_hop_height`, `nlc_hop_punch`, `nlc_hop_field`, `nlc_hop_press`): each beat presses the air down and throws the pieces up, the blowout throws them higher. A zone remembers what it threw; it is not set off by it again.
+- **Zones, ground:** `nlc_ground_tilt` tilts a whole idle effect with the slope, console `nlc_zone_tilt` 0/1. `nlc_bolt_hop`: how high a tug lifts a bolt; tugs move bolts as long as they exist.
+- **Springboard** (`CMosquitoBald`): `nlc_throw_height`, `nlc_throw_bolt`: the blowout throws bodies, loose things and bolts straight up (never artefacts, other items only after 1 s inside). `nlc_launch_height`, `nlc_launch_land`, `nlc_launch_again`, `nlc_hit_profile_land`: it throws the player up and outwards, part of the damage comes at the landing on the legs; `~ [springboard]` log lines.
+- **Acid:** `nlc_bolt_melt`, `nlc_bolt_melt_particles`, `nlc_bolt_melt_sound`: the n-th splash dissolves a bolt.
+- **Required game data:** `zone_mosquitobald.ltx`, `zone_gravi.ltx`, `zone_witchesgalantine.ltx`, `zone_buzz.ltx`, `zone_sakbuzz.ltx`, `zone_hit_profiles.ltx`, `w_bolt.ltx`, `sivol_anom_effects.script`, `sivol_tide.script`, `particles\nlc\spring_*`, `bolt_melt*`, `electra_*`, `sounds\anomaly\nlc_springboard`, `nlc_buzz`, `anims\camera_effects\nlc_spring_*`, `nlc_vortex_*`.
+
+## nlc-3.612.72 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `27209F31331286C4370F1C40F2300200A46859DB8D0D683F5CA11A8A8A43393C` (archived with its PDB in `nlc_tools/builds/20261222_225345_27209f31`).
+- **Status:** runtime accepted (2026-12-22). Anomaly visuals, batch 1.2 (`docs/ANOMALY_VISUALS_DESIGN.md` 5.4e; `docs/ANOMALY_HAZE_DESIGN.md` 22).
+- **Zones, tugs:** `nlc_bolt_pull`: a tug moves the bolts inside a fixed share of the way to the middle, first 6 s only; such zones no longer lift bolts by their idle telekinesis. `nlc_grass_tug`: the grass leans in with the tugs and the pull, and is released when the zone is switched off or out of range.
+- **Anomaly haze:** no haze more than 35 cm below the floor under a zone (`haze_p10`). The ground under a zone is looked for from below a ceiling.
+- **Lua:** `level.nlc_zone_tug(id)` (-1 no tugs, 0..1 tug, 1..2 drawing in), `level.nlc_add_cam_effector(file, id, strength)`.
+- **Required game data:** `zone_gravi.ltx`, `zone_witchesgalantine.ltx`, `shaders\r3\ssfx_haze.h`, `sivol_anom_effects.script`, `anims\camera_effects\nlc_vortex_*`, `sounds\anomaly\nlc_vortex`, `sounds\anomaly\nlc_electra\blast_*`.
+
+## nlc-3.612.71 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `8A5240E0EDA9DD3377C8CE0C6B45DDD94A4EEB4EB278595F3FD06A098B033AAF` (archived with its PDB in `nlc_tools/builds/20261222_212604_8a5240e0`).
+- **Status:** runtime pending. Anomaly visuals, batch 1.1 and the Vortex (`docs/ANOMALY_VISUALS_DESIGN.md` 5.1e, 5.4c).
+- **Zones, update distance:** a zone in fast mode is now updated every frame at any distance. Between 30 and 50 m its clock ran about 14 times too slowly. A zone at work is in fast mode up to 150 m, a resting one up to 50 m or `nlc_beat_dist`.
+- **Zones, spent state** (`nlc_spent`, `nlc_spent_particles`, `nlc_spent_warn`): from the explosion to the end of the accumulate state the idle particles, hum, haze and beats show that the zone is empty. Replaces `nlc_idle_pause`. Beats only at rest. `nlc_beat_sound` takes a list, pitch varies.
+- **Zones, idle clock** (`nlc_beat_tug`, `nlc_pull_clock`): the idle particles stand still, jump at each beat and run faster towards the explosion. An ignored object entering gives one more beat. `nlc_ground_fit`: idle, beat and blowout particles follow the slope under the zone.
+- **Ambient creatures** (`nlc_zone_ambient`, rats): alive they do not set off zones, are not hurt or pulled, and the Flytrap does not teach them. Flytrap mates are also compared by `species`. The entrance effect of ignored objects plays at most once in 0.3 s per zone.
+- **Particles:** `IParticleCustom::nlc_set_time_k`, the speed of a group's effects.
+- **Required game data:** `zone_gravi.ltx`, `zone_witchesgalantine.ltx`, `m_rat.ltx`, `particle_light.ltx`, `particles\nlc\vortex_*`, `electra_*_spent*`, `textures\fx\nlc_vortex_*`, `sounds\anomaly\nlc_vortex`, `sounds\anomaly\nlc_electra\blast_*`, `shaders\r3\nlc_litter.ps`, `particles_nlc_litter.s`.
+
+## nlc-3.612.70 (2026-12-22)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `8422743ED99F9C3812B97D58691D8D30CB0E5928A24CA914306DB3AB9B063728` (archived with its PDB in `nlc_tools/builds/20261222_123758_8422743e`).
+- **Status:** runtime pending. Anomaly visuals, batch 1 (`docs/ANOMALY_VISUALS_DESIGN.md` 5.1c, 6.6; `docs/ANOMALY_HAZE_DESIGN.md` 21).
+- **Whirligig, Vortex:** no pull after the explosion of a blowout (`nlc_pull_ends_at_blast`). The Whirligig's lift no longer depends on the height of the map above zero.
+- **Anomaly haze:** fades out over the last 40 % of its range, volumes entering or leaving the draw limit fade over 0.5 s, small ones take fewer samples. `ssfx_haze_range` (110) and `ssfx_haze_limit` (24) replace `ssfx_haze_dist` and `ssfx_haze_max`. Profile keys `radius_max`, `dist_max`, `light_smooth`.
+- **Zones, beats:** small events while an anomaly rests, one particle group, light flash and sound in time with each other (`nlc_beat_*`). `nlc_idle_pause`: the idle particles leave with the blowout and come back later (not used yet).
+- **Particles:** several animations in one sheet (`[frame] nlc_block`).
+- **Required game data:** `zone_witchesgalantine.ltx`, `zone_mincer.ltx`, `zone_gravi.ltx`, `zone_zharka_static.ltx`, `anomaly_haze.ltx`, `particles\nlc\electra_*`, `textures\fx\nlc_electra_*`, `sounds\anomaly\nlc_electra`, `shaders\r3\nlc_arc.ps`, `particles_nlc_arc.s`, the settings menu files.
+
 ## nlc-3.612.69 (2026-12-22)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

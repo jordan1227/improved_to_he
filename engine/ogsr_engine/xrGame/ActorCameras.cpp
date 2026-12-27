@@ -412,6 +412,27 @@ void CActor::cam_Update(float dt, float fFOV)
         dangle.z = (PI_DIV_2 - ((PI + valid_angle) / 2));
     }
 
+    // NLC: a Whirligig carries him round
+    m_nlc_lean += ((Device.dwTimeGlobal < m_nlc_air_end ? m_nlc_air_lean : 0.f) - m_nlc_lean) * std::clamp(dt * 3.5f, 0.f, 1.f);
+    if (_abs(m_nlc_lean) > 0.0005f)
+        dangle.z += m_nlc_lean;
+    m_nlc_shake += ((Device.dwTimeGlobal < m_nlc_air_end ? m_nlc_air_shake : 0.f) - m_nlc_shake) * std::clamp(dt * 5.f, 0.f, 1.f);
+    m_nlc_jolt = std::max(m_nlc_jolt - dt / 0.45f, 0.f);
+    if (m_nlc_shake > 0.0005f) // no two beats alike, and a harder one now and then
+    {
+        const float t = Device.fTimeGlobal, gust = powf(std::max(_sin(t * 2.3f + 1.7f * _sin(t * 0.9f)), 0.f), 6.f);
+        const float a = m_nlc_shake * (0.75f + 0.6f * gust + 1.4f * m_nlc_jolt * m_nlc_jolt);
+        dangle.x += a * (0.6f * _sin(t * 23.1f) + 0.4f * _sin(t * 37.7f + 1.3f));
+        dangle.y += a * 0.75f * (0.6f * _sin(t * 19.3f + 0.7f) + 0.4f * _sin(t * 31.9f + 2.1f));
+        dangle.z += a * 0.6f * (0.7f * _sin(t * 14.9f + 0.4f) + 0.3f * _sin(t * 27.1f));
+    }
+
+    // a heave of a Greedy: down in a tenth of a second, slowly up again
+    m_nlc_nod_to = std::max(m_nlc_nod_to - m_nlc_nod_to * std::min(dt * 5.f, 1.f), 0.f);
+    m_nlc_nod += (m_nlc_nod_to - m_nlc_nod) * std::clamp(dt * 12.f, 0.f, 1.f);
+    if (m_nlc_nod > 0.0005f)
+        dangle.x += m_nlc_nod;
+
     float flCurrentPlayerY = xform.c.y;
 
     // Smooth out stair step ups
@@ -526,12 +547,7 @@ void CActor::update_camera(CCameraShotEffector* effector)
         return;
 
     if (pACam->bClampPitch)
-    {
-        while (pACam->pitch < pACam->lim_pitch[0])
-            pACam->pitch += PI_MUL_2;
-        while (pACam->pitch > pACam->lim_pitch[1])
-            pACam->pitch -= PI_MUL_2;
-    };
+        pACam->nlc_unwind_pitch();
 
     effector->ApplyLastAngles(&(pACam->pitch), &(pACam->yaw));
 

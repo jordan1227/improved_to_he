@@ -178,6 +178,7 @@ void CRenderTarget::ssfx_create_targets(const u32 w, const u32 h)
     s_ssfx_fog.create("ssfx_fog_scattering");
     s_ssfx_haze.create("ssfx_haze"); // NLC anomaly haze, live switch
     s_nlc_rain_far.create("nlc_rain_far"); // NLC: distant rain, live switches
+    nlc_tendrils_create(); // NLC: the Greedy
     // NLC .237: sky + clouds behind the scene for the fog colour ( combine_1, distant rain veil ); always on, ~2.4 k pixels
     rt_nlc_sky_bg.create(r2_RT_nlc_sky_bg, 80, 45, DXGI_FORMAT_R16G16B16A16_FLOAT);
     s_nlc_sky_bg.create("nlc_sky_bg");
@@ -1071,7 +1072,7 @@ bool CRenderTarget::phase_ssfx_haze(CBackend& cmd_list)
     const float dt = last_frame != Device.dwFrame ? Device.fTimeDelta : 0.f;
     last_frame = Device.dwFrame;
 
-    const xr_vector<SNlcHazeZone*>& zones = nlc_haze_collect(dt, ps_ssfx_haze_dist);
+    const xr_vector<SNlcHazeZone*>& zones = nlc_haze_collect(dt, ps_ssfx_haze_range, u32(ps_ssfx_haze_limit));
     if (zones.empty())
         return false;
 
@@ -1093,10 +1094,11 @@ bool CRenderTarget::phase_ssfx_haze(CBackend& cmd_list)
 
     for (const SNlcHazeZone* z : zones)
     {
-        if (int(items.size()) >= ps_ssfx_haze_max)
-            break;
         const SNlcHazeProfile* p = nlc_haze_profile_get(z->profile);
-        const float R = z->radius * p->radius_k;
+        // nothing lights it now ( charged air between two flashes ): no draw
+        if (p->ambient_k <= 0.f && p->sun_k <= 0.f && p->emissive.magnitude() * p->emissive_k <= 0.0001f && z->light_col.magnitude() <= 0.001f && !ps_ssfx_haze_debug)
+            continue;
+        const float R = nlc_haze_radius(*z, *p);
         if (R <= 0.01f || !RImplementation.ViewBase.testSphere_dirty(z->centre, R))
             continue;
 
@@ -1175,6 +1177,20 @@ bool CRenderTarget::phase_ssfx_haze(CBackend& cmd_list)
     const float time = std::fmod(Device.fTimeGlobal, 3600.f);
     const float frame = float(Device.dwFrame % 64);
 
+    // the wind ( docs/ANOMALY_VISUALS_DESIGN.md 5.11c ): vapour on the ground drifts with it and leans the more the higher it is.
+    // Summed up per frame, so a turning wind does not make the pattern jump; none underground
+    static double wind_x = 0., wind_z = 0.;
+    static u32 wind_frame = 0;
+    const Fvector& downwind = g_pGamePersistent->Environment().nlc_downwind;
+    const float wind = ps_ssfx_is_underground ? 0.f : std::clamp(env.wind_velocity * 0.001f, 0.f, 1.f);
+    if (wind_frame != Device.dwFrame)
+    {
+        wind_frame = Device.dwFrame;
+        const float step = 0.9f * wind * std::min(Device.fTimeDelta, 0.25f); // m
+        wind_x = std::fmod(wind_x + downwind.x * step, 4096.);
+        wind_z = std::fmod(wind_z + downwind.z * step, 4096.);
+    }
+
     for (auto it = items.begin(); it != items.end(); ++it)
     {
         const SNlcHazeZone& z = *it->z;
@@ -1184,25 +1200,59 @@ bool CRenderTarget::phase_ssfx_haze(CBackend& cmd_list)
         const float sun_vis = z.sun_vis * sun_k;
         // per-profile multipliers ( E5 ), blowout pulse ( E4 )
         const float k_amb = LK.x * p.ambient_k, k_sun = LK.y * p.sun_k, k_em = LK.w * p.emissive_k;
-        const float dens = p.density * z.k * ps_ssfx_haze_density * (1.f + (p.blowout_density - 1.f) * z.pulse);
+        const bool cold = p.shape >= 2; // Snezhnaya: lit as the particles are, by the weather and the player's torch ( ssfx_haze_cold ), no glow
+        const bool gas = p.shape == 4; // over the fruit punch: lit the same way, and from below by the pool ( ssfx_haze_gas )
+        const float dens = (gas ? p.density * z.live_density : cold ? z.live_density : p.density) * z.k * z.vis * z.dist_k * ps_ssfx_haze_density * (1.f + (p.blowout_density - 1.f) * z.pulse);
+        if (dens <= 0.0005f)
+            continue;
         const float ls = p.light_scatter * LK.z * p.light_k * (1.f + (p.blowout_light - 1.f) * z.pulse);
         const float lrange = z.light_col.magnitude() > 0.001f ? z.light_range * p.light_range_k : 0.f;
+        // detail by size on the screen: the full sample count from 6 % of the screen up, half of it for the smallest
+        const float cover = float((rc.x2 - rc.x1) * (rc.y2 - rc.y1)) / (W * H);
+        const float full = float(ps_ssfx_haze_samples);
+        float samples = std::clamp(std::ceil(full * (0.5f + 0.5f * std::min(cover / 0.06f, 1.f))), std::min(3.f, full), full);
+        if (p.shape == 2 || gas)
+            samples = std::min(samples * 1.5f, 16.f); // a thin layer with a torn upper side
 
         RenderScreenTriangle(cmd_list, rt_Generic_0, s_ssfx_haze->E[0], [&]() {
             cmd_list.set_Scissor(&rc);
             cmd_list.set_c("haze_p0", z.centre.x, z.centre.y, z.centre.z, it->R);
-            cmd_list.set_c("haze_p1", p.height, dens, p.falloff, p.noise_amount);
-            cmd_list.set_c("haze_p2", amb.x * a.x * k_amb, amb.y * a.y * k_amb, amb.z * a.z * k_amb, float(p.shape));
-            cmd_list.set_c("haze_p3", env.sun_color.x * a.x * sun_vis * k_sun, env.sun_color.y * a.y * sun_vis * k_sun, env.sun_color.z * a.z * sun_vis * k_sun, p.sun_g);
-            cmd_list.set_c("haze_p4", p.noise_scale, p.noise_drift.x, p.noise_drift.y, p.noise_drift.z);
-            cmd_list.set_c("haze_p5", p.emissive.x * k_em, p.emissive.y * k_em, p.emissive.z * k_em, float(ps_ssfx_haze_samples));
+            if (gas)
+                cmd_list.set_c("haze_p1", p.height, dens, p.gas_reach * z.live_spread, p.gas_top);
+            else
+                cmd_list.set_c("haze_p1", cold ? z.live_height : p.height, dens, p.falloff, p.noise_amount);
+            if (gas)
+            {
+                cmd_list.set_c("haze_p2", a.x * k_amb, a.y * k_amb, a.z * k_amb, float(p.shape));
+                cmd_list.set_c("haze_p3", z.live_glow, float(p.gas_wisps), z.live_spread, sun_vis);
+                cmd_list.set_c("haze_p4", std::clamp(p.emissive.y / 0.3f, 0.f, 1.f), z.floor_depth, 0.f, 0.f);
+                cmd_list.set_c("haze_p12", z.out[0], z.out[1], z.out[2], z.out[3]);
+                cmd_list.set_c("haze_p13", z.out[4], z.out[5], z.out[6], z.out[7]);
+            }
+            else if (cold)
+            {
+                cmd_list.set_c("haze_p2", a.x * k_amb, a.y * k_amb, a.z * k_amb, float(p.shape));
+                cmd_list.set_c("haze_p3", 0.f, 0.f, 0.f, sun_vis);
+                cmd_list.set_c("haze_p4", p.noise_scale, z.live_creep, p.noise_drift.y, 0.f);
+            }
+            else
+            {
+                cmd_list.set_c("haze_p2", amb.x * a.x * k_amb, amb.y * a.y * k_amb, amb.z * a.z * k_amb, float(p.shape));
+                cmd_list.set_c("haze_p3", env.sun_color.x * a.x * sun_vis * k_sun, env.sun_color.y * a.y * sun_vis * k_sun, env.sun_color.z * a.z * sun_vis * k_sun, p.sun_g);
+                cmd_list.set_c("haze_p4", p.noise_scale, p.noise_drift.x, p.noise_drift.y, p.noise_drift.z);
+            }
+            cmd_list.set_c("haze_p5", p.emissive.x * k_em, p.emissive.y * k_em, p.emissive.z * k_em, samples);
             cmd_list.set_c("haze_p6", z.light_pos.x, z.light_pos.y, z.light_pos.z, lrange);
             cmd_list.set_c("haze_p7", z.light_col.x * a.x * ls, z.light_col.y * a.y * ls, z.light_col.z * a.z * ls, float(ps_ssfx_haze_debug));
             cmd_list.set_c("haze_p8", to_sun.x, to_sun.y, to_sun.z, 0.f);
-            cmd_list.set_c("haze_p9", time, frame, split, 0.f);
+            cmd_list.set_c("haze_p9", time, frame, split, z.live_shade);
+            // the floor as a plane: dot( n, x ) + w = height above it; w is huge without one
+            cmd_list.set_c("haze_p10", z.floor_n.x, z.floor_n.y, z.floor_n.z, z.floor ? -z.floor_n.dotproduct(z.floor_p) : 1000000.f);
+            const float open = 1.f - z.shelter, lean = wind * open * (gas ? 1.f : 0.8f);
+            cmd_list.set_c("haze_p11", float(wind_x) * open, float(wind_z) * open, downwind.x * lean, downwind.z * lean);
         });
 
-        ps_ssfx_haze_stat_cover += float((rc.x2 - rc.x1) * (rc.y2 - rc.y1)) / (W * H);
+        ps_ssfx_haze_stat_cover += cover;
         ++ps_ssfx_haze_stat_drawn;
     }
 

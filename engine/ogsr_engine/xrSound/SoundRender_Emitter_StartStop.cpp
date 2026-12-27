@@ -28,7 +28,8 @@ void CSoundRender_Emitter::start(ref_sound* _owner, BOOL _loop, float delay, u32
     //	source					= (CSoundRender_Source*)owner_data->handle;
     p_source.position.set(0, 0, 0);
     p_source.min_distance = source()->m_fMinDist; // DS3D_DEFAULTMINDISTANCE;
-    p_source.max_distance = source()->m_fMaxDist; // 300.f;
+    p_source.max_distance = source()->m_fMaxDist * owner_data->nlc_reach; // 300.f;
+    nlc_fade = owner_data->nlc_fade;
     p_source.base_volume = source()->m_fBaseVolume * owner_data->nlc_hear_k; // 1.f; NLC: audible gain only (snd_steps_k)
     p_source.volume = 1.f; // 1.f
     p_source.freq = 1.f;

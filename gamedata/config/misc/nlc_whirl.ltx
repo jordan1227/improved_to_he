@@ -1,0 +1,187 @@
+; NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.16, 5.18, 5.24, 5.26, 5.27 - 5.29, engine nlc-3.612.104 ): how a Whirligig draws in once it is set off, until its burst 6 s later.
+; Change a number, save the file, then in the console of the running game: fl sivol.whirl_reload()   It counts at once, in all of them.
+; For comparison: the player walks 1.4 m/s, runs 2.6, sprints 5.2 .. 8 ( load, tiredness, thirst, hunger; the log tells what it is made of ).
+; The burst takes who is within 0.6 of the radius ( actor_blowout_radius_percent in misc\zone_mincer.ltx )
+;
+; ON THE GROUND
+; core            m/s in the middle
+; edge            share of it towards the edge, evenly less on the way there; over the last tenth of the radius it passes into the value outside
+; grow            inside the edge the pull is so many times as strong when it bursts, most of that in the last seconds; 1 = the same all the time
+; mutants         core, edge, grow for them. Stalkers are not drawn at all
+; surge           s of full pull, s of slack, over and over; 1, 0 = it draws evenly. Only the player feels them, mutants are drawn evenly
+; slack           share of the pull that is left in the slack
+; ease            s from one to the other
+; stamina         a step during a surge costs so many times as much, in whatever direction
+; air             how much of the pull the player feels in a jump, 0 = a jump escapes it, 1 = he loses about its speed within a second
+; reach           how far it draws, x radius; 1 = nothing beyond the edge
+; outside         share of core right outside the edge, less and less up to the reach
+; outside_player  share of that for the player
+; heavy, giant    share that chimera and boar, and the pseudogiant feel; 0 = nothing. From the next time it is set off
+; rest            degrees the grass leans by at most while it is at rest: combed into a swirl, less and less to a little beyond the reach
+; IN THE AIR
+; lift            m up, 0 = it never lifts anybody. Under a low ceiling less, and below about 3.2 m of room not at all
+; lift_from       s after it was set off: from then on it lifts
+; lift_in         whoever is within so many radii of the middle
+; lift_time       s until he is up there
+; lift_from_mutants  the same for mutants. Raised by 1 m they die, and the body is carried round until the burst. Who is too heavy for that is only held on
+;                 the ground: nlc_whirl_lift = false in its section ( chimera_normal, chimera_strong )
+; turn            s for one round at first, faster towards the burst, slower far out
+; hold            radii from the middle, where he hangs when he does nothing
+; HIS STRUGGLE fills a bar. How far out he circles shows it: empty = hold, full = the edge
+; struggle_time   s with all his might for the whole bar
+; struggle_sag    share of the bar he loses per s when he does nothing
+; struggle_keys   share of his might that the movement keys give; the rest comes from tearing the mouse about
+; struggle_tugs   so many times a second he has to press another movement key than the last one for all of that share
+; struggle_hold   share of it for merely holding a key
+; struggle_mouse  degrees/s the mouse has to turn the view by for all of that rest. The slower the view follows ( look ), the harder it gets
+; struggle_stamina  stamina per s of it, out of 1; without stamina he does not get anywhere
+; look            the mouse turns the view so many times slower right before the burst, little by little from 1; on the ground too
+; breaks_loose    1 = the whole bar lets him go before the burst, 0 = never
+; lean, drag      degrees the view leans towards the middle; share of the turning it is dragged along with
+; shake           degrees the view trembles by, just lifted, right before the burst. lean, drag, shake: not with the anomaly shake switched off in the options
+; THE BURST ( he is in the air ), damage x its power ( max_start_power in misc\zone_mincer.ltx )
+; enough          share of the bar he needs not to get all of it
+; deadly          1 = with less he dies, whatever he wears
+; burst           damage with less than enough, with just enough, with the whole bar; evenly in between. With enough the one-shot guard counts
+; burst_mutants   share of its health a mutant loses that is still alive up there, 1 = it dies. On the ground the pull hurts them all the time instead
+; loose           damage when he breaks loose, besides the landing
+; hurl            m/s along the circle and a little outwards
+; land, land_free damage of the landing: hurled off; broken loose
+; ruby            share of the pull left for the player with a working Ruby Spring on the belt ( or another artifact that wards off a Springboard );
+;                 he struggles so much better too
+; Lines in the log: [whirl] and, five a second while it draws the player, [whirl_live]; switches in misc\nlc_log.ltx
+
+[nlc_whirl_weak]
+core            = 5
+edge            = 0.35
+grow            = 1
+mutants         = 2.4, 0.4, 1
+surge           = 1.1, 0.7
+slack           = 0.4
+ease            = 0.15
+stamina         = 2
+air             = 1
+reach           = 1.35
+outside         = 0.4
+outside_player  = 0.2
+heavy           = 0.5
+giant           = 0
+rest            = 36
+ruby            = 0.75
+lift            = 1.2
+lift_from       = 3
+lift_from_mutants = 3
+lift_in         = 0.5
+lift_time       = 0.8
+turn            = 2.4
+hold            = 0.2
+struggle_time   = 1.5
+struggle_sag    = 0.1
+struggle_keys   = 0.5
+struggle_tugs   = 4
+struggle_hold   = 0.25
+struggle_mouse  = 600
+struggle_stamina= 0.16
+look            = 2.5
+breaks_loose    = 1
+lean            = 8
+drag            = 0.3
+shake           = 1, 2.5
+enough          = 0.2
+deadly          = 0
+burst           = 1.85, 1.08, 0.4
+burst_mutants   = 0.5
+loose           = 0.2
+hurl            = 5
+land            = 0.12
+land_free       = 0.25
+
+[nlc_whirl_average]
+core            = 11
+edge            = 0.2
+grow            = 1.2
+mutants         = 9, 0.5, 1.3
+surge           = 1.5, 0.5
+slack           = 0.6
+ease            = 0.15
+stamina         = 2
+air             = 1
+reach           = 1.5
+outside         = 0.32
+outside_player  = 0.17
+heavy           = 0.5
+giant           = 0
+rest            = 46
+ruby            = 0.75
+lift            = 3
+lift_from       = 2
+lift_from_mutants = 0.8
+lift_in         = 0.6
+lift_time       = 0.8
+turn            = 2
+hold            = 0.2
+struggle_time   = 2.2
+struggle_sag    = 0.1
+struggle_keys   = 0.5
+struggle_tugs   = 4
+struggle_hold   = 0.25
+struggle_mouse  = 600
+struggle_stamina= 0.16
+look            = 4
+breaks_loose    = 1
+lean            = 14
+drag            = 0.3
+shake           = 2, 4
+enough          = 0.2
+deadly          = 0
+burst           = 1.5, 1.08, 0.42
+burst_mutants   = 1
+loose           = 0.21
+hurl            = 7
+land            = 0.12
+land_free       = 0.25
+
+[nlc_whirl_strong]
+core            = 13
+edge            = 0.3
+grow            = 1.2
+mutants         = 11, 0.45, 1.3
+surge           = 1.5, 0.5
+slack           = 0.7
+ease            = 0.15
+stamina         = 2
+air             = 1
+reach           = 1.8
+outside         = 0.48
+outside_player  = 0.16
+heavy           = 0.75
+giant           = 0
+rest            = 56
+ruby            = 0.75
+lift            = 4.5
+lift_from       = 1.3
+lift_from_mutants = 0.7
+lift_in         = 0.65
+lift_time       = 0.8
+turn            = 2
+hold            = 0.2
+struggle_time   = 3.5
+struggle_sag    = 0.1
+struggle_keys   = 0.5
+struggle_tugs   = 4
+struggle_hold   = 0.25
+struggle_mouse  = 600
+struggle_stamina= 0.16
+look            = 4
+breaks_loose    = 0
+lean            = 14
+drag            = 0.3
+shake           = 2, 5
+enough          = 0.2
+deadly          = 1
+burst           = 1, 0.56, 0.14
+burst_mutants   = 1
+loose           = 0
+hurl            = 8
+land            = 0.12
+land_free       = 0.25

@@ -26,6 +26,16 @@
 #endif // DEBUG
 
 #include "../xr_3da/device.h"
+#include "ParticlesObject.h" // NLC: a frozen body
+#include "PHDynamicData.h"
+#include "script_engine.h"
+#include "script_game_object.h"
+#include "ai_space.h"
+#include "HUDManager.h"
+#include "UIGameSP.h"
+#include "ui/UICarBodyWnd.h"
+
+extern float nlc_sky_share(const Fvector& at); // Layers/xrRender/LightTrack.cpp
 
 //#define USE_SMART_HITS
 #define USE_IK
@@ -55,6 +65,14 @@ void OnCharacterContactInDeath(bool& do_colide, bool bo1, dContact& c, SGameMtl*
     }
 
     surface.mu = l_character_physic_support->m_curr_skin_friction_in_death;
+
+    if (l_character_physic_support->nlc_statue()) // NLC: whoever runs into a frozen body knocks it over
+    {
+        const dGeomID g = bo1 ? c.geom.g2 : c.geom.g1;
+        const dxGeomUserData* data = retrieveGeomUserData(g);
+        if (data && data->ph_ref_object && l_character_physic_support->nlc_statue_touched(g, smart_cast<CEntityAlive*>(data->ph_ref_object)))
+            return;
+    }
 
     // NLC: corpses_collision_actor_only, living NPCs and mutants pass through corpses, the player and other bodies do not
     if (Core.Features.test(xrCore::Feature::corpses_collision_actor_only))
@@ -122,6 +140,8 @@ CCharacterPhysicsSupport::CCharacterPhysicsSupport(EType atype, CEntityAlive* ae
 
 void CCharacterPhysicsSupport::SetRemoved()
 {
+    m_nlc_statue = {}; // NLC
+    m_ph_sound_player.m_nlc_volume = 1.f;
     m_eState = esRemoved;
     if (m_flags.test(fl_skeleton_in_shell)) // b_skeleton_in_shell
     {
@@ -290,6 +310,8 @@ void CCharacterPhysicsSupport::in_NetDestroy()
     }
 
     m_flags.set(fl_skeleton_in_shell, FALSE);
+    m_nlc_statue = {}; // NLC
+    m_ph_sound_player.m_nlc_volume = 1.f;
     CPHSkeleton::RespawnInit();
     CPHDestroyable::RespawnInit();
     m_eState = esAlive;
@@ -454,6 +476,11 @@ void CCharacterPhysicsSupport::in_Hit(SHit& H, bool is_killing)
 {
     if (m_EntityAlife.use_simplified_visual())
         return;
+    if (m_nlc_statue.on)
+    {
+        nlc_statue_hit(H);
+        return;
+    }
     if (m_flags.test(fl_block_hit))
     {
         VERIFY(!m_EntityAlife.g_Alive());
@@ -475,6 +502,8 @@ void CCharacterPhysicsSupport::in_Hit(SHit& H, bool is_killing)
 
     if (!m_pPhysicsShell && is_killing)
     {
+        if (nlc_statue_make()) // NLC
+            return;
         KillHit(H);
     }
 
@@ -513,7 +542,9 @@ void CCharacterPhysicsSupport::in_UpdateCL()
     }
     update_animation_collision();
     CalculateTimeDelta();
-    if (m_pPhysicsShell)
+    if (m_pPhysicsShell && m_nlc_statue.on)
+        nlc_statue_update(); // NLC
+    else if (m_pPhysicsShell)
     {
         VERIFY(m_pPhysicsShell->isFullActive());
         m_pPhysicsShell->SetRagDoll(); //Теперь шела относиться к классу объектов cbClassRagDoll
@@ -528,8 +559,11 @@ void CCharacterPhysicsSupport::in_UpdateCL()
     }
     else if (!m_EntityAlife.g_Alive() && !m_EntityAlife.use_simplified_visual())
     {
-        ActivateShell(NULL);
-        m_PhysicMovementControl->DestroyCharacter();
+        if (!nlc_statue_make()) // NLC
+        {
+            ActivateShell(NULL);
+            m_PhysicMovementControl->DestroyCharacter();
+        }
     }
     else if (ik_controller())
     {
@@ -811,8 +845,540 @@ void CCharacterPhysicsSupport::ActivateShell(CObject* who)
         mXFORM.set(sv_xform);
     }
 }
+static LPCSTR nlc_ice_size_name(float litres);
+// NLC: a frozen body. All speeds in m/s, so nothing here depends on the weight of a species
+constexpr float NLC_STATUE_HOLD = 0.6f; // what it takes to break it off the ground
+constexpr float NLC_STATUE_FALL = 1.f; // it goes over at least this fast, faster if its feet stand far apart ( nlc_statue_topple )
+constexpr float NLC_STATUE_MU = 0.8f; // it must tip over its feet, not slide on them
+
+void CCharacterPhysicsSupport::nlc_statue_want() { m_nlc_statue.want = std::max(Device.dwTimeGlobal, 1u); }
+bool CCharacterPhysicsSupport::nlc_statue_wanted() const { return m_nlc_statue.want && Device.dwTimeGlobal <= m_nlc_statue.want + 1500; }
+
+bool CCharacterPhysicsSupport::nlc_stands() const
+{
+    collide::rq_result rq;
+    return Level().ObjectSpace.RayPick(Fvector{mXFORM.c.x, mXFORM.c.y + 0.4f, mXFORM.c.z}, Fvector{0.f, -1.f, 0.f}, 0.75f, collide::rqtStatic, rq, &m_EntityAlife);
+}
+
+bool CCharacterPhysicsSupport::nlc_statue_make()
+{
+    const u32 want = m_nlc_statue.want;
+    m_nlc_statue.want = 0;
+    if (!want || Device.dwTimeGlobal > want + 1500 || m_pPhysicsShell || m_eState == esRemoved)
+        return false;
+    if (m_eType == etActor) // every burst asks for it that catches him, but only the hit of the ice makes a statue of him
+    {
+        CActor* A = smart_cast<CActor*>(&m_EntityAlife);
+        if (!A || A->Holder() || !A->nlc_killed_by_ice())
+            return false;
+    }
+    IKinematics* K = smart_cast<IKinematics*>(m_EntityAlife.Visual());
+    if (!K)
+        return false;
+
+    K->CalculateBones_Invalidate();
+    K->CalculateBones(TRUE);
+    xr_vector<Fmatrix> pose(K->LL_BoneCount());
+    for (u16 i = 0; i < u16(pose.size()); ++i)
+    {
+        pose[i].set(K->LL_GetTransform(i));
+        if (!_valid(pose[i]))
+            return false;
+    }
+    CPhysicsShell* shell = P_create_Shell();
+    if (!shell->nlc_build_statue(K, pose))
+    {
+        xr_delete(shell);
+        return false;
+    }
+
+    // from here on it is ActivateShell without everything that would move the body or its limbs
+    const Fmatrix place = mXFORM;
+    Fvector velocity;
+    m_PhysicMovementControl->GetCharacterVelocity(velocity);
+    DestroyIKController();
+    destroy_animation_collision();
+    if (m_EntityAlife.animation_movement_controlled())
+        m_EntityAlife.destroy_anim_mov_ctrl();
+    m_PhysicMovementControl->DestroyCharacter();
+    mXFORM.set(place);
+
+    shell->mXFORM.set(mXFORM);
+    shell->SetAirResistance(skel_airr_lin_factor, std::max(skel_airr_ang_factor, 2.f));
+    shell->set_PhysicsRefObject(&m_EntityAlife);
+    SAllDDOParams disable_params;
+    disable_params.Load(K->LL_UserData());
+    shell->set_DisableParams(disable_params);
+    shell->Build();
+    m_pPhysicsShell = shell;
+    m_pPhysicsShell->set_Kinematics(K);
+    m_pPhysicsShell->RunSimulation();
+    m_pPhysicsShell->mXFORM.set(mXFORM);
+    m_pPhysicsShell->nlc_statue_callbacks();
+    K->CalculateBones_Invalidate();
+    K->CalculateBones(TRUE); // puts the element where the body is
+
+    m_flags.set(fl_death_anim_on, TRUE); // none for it
+    m_eState = esDead;
+    m_flags.set(fl_skeleton_in_shell, TRUE);
+    if (!Core.Features.test(xrCore::Feature::corpses_collision))
+        m_pPhysicsShell->SetIgnoreDynamic();
+    m_pPhysicsShell->SetIgnoreSmall();
+    m_pPhysicsShell->GetGlobalTransformDynamic(&mXFORM);
+    m_curr_skin_friction_in_death = NLC_STATUE_MU;
+    m_pPhysicsShell->add_ObjectContactCallback(OnCharacterContactInDeath);
+    m_pPhysicsShell->set_CallbackData((void*)this);
+
+    m_nlc_statue = {};
+    m_nlc_statue.on = true;
+    m_nlc_statue.pose = std::move(pose);
+    m_nlc_statue.run = std::max(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "push_speed", 2.5f), 0.5f);
+    m_nlc_statue.shots = std::max(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "shots", 12.f), 1.f);
+    m_nlc_statue.made_at = Device.dwTimeGlobal;
+    m_nlc_statue.rest_at = Device.dwTimeGlobal + 300;
+    if (LPCSTR name = READ_IF_EXISTS(pSettings, r_string, "nlc_ice_statue", "impact_sound", nullptr); name && *name && !m_nlc_statue_snd._handle())
+        m_nlc_statue_snd.create(name, st_Effect, sg_SourceType);
+    m_ph_sound_player.m_nlc_volume = 0.5f;
+    {
+        xr_vector<SNlcPart> parts;
+        nlc_statue_parts(parts);
+        for (const SNlcPart& part : parts)
+            m_nlc_statue.litres += part.litres;
+        m_nlc_statue.size = std::clamp(powf(m_nlc_statue.litres / 100.f, 0.35f), 0.4f, 2.2f);
+        m_nlc_statue.fall = std::max(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "break_speed", 7.f), 2.f);
+        if (LPCSTR name = READ_IF_EXISTS(pSettings, r_string, "nlc_ice_statue", "break_sound", nullptr); name && *name && !m_nlc_break_snd._handle())
+        {
+            string_path full;
+            xr_strconcat(full, name, nlc_ice_size_name(m_nlc_statue.litres));
+            m_nlc_break_snd.create(full, st_Effect, sg_SourceType);
+        }
+    }
+    const bool stands = nlc_stands();
+    if (stands)
+        m_pPhysicsShell->get_ElementByStoreOrder(0)->Fix();
+    else
+        m_pPhysicsShell->set_LinearVel(velocity); // caught in a jump
+    nlc_zone_msg("~ [ice] %s is a statue, %.0f kg, %.0f litres, %s", m_EntityAlife.cName().c_str(), m_pPhysicsShell->getMass(), m_nlc_statue.litres, stands ? "frozen to the ground" : "in the air");
+    return true;
+}
+
+void CCharacterPhysicsSupport::nlc_statue_update()
+{
+    if (m_nlc_statue.gone)
+        return;
+    const u32 now = Device.dwTimeGlobal;
+    m_pPhysicsShell->SetRagDoll();
+    m_pPhysicsShell->InterpolateGlobalTransform(&mXFORM);
+    if (m_nlc_statue.harm >= 1.f && nlc_statue_break())
+        return;
+    if (m_nlc_statue.knock > 0.f)
+    {
+        nlc_statue_topple(m_nlc_statue.knock_dir, m_nlc_statue.knock);
+        m_nlc_statue.knock = 0.f;
+    }
+    if (m_pPhysicsShell->get_ElementByStoreOrder(0)->isFixed())
+    {
+        if (m_pPhysicsShell->isEnabled() && now > m_nlc_statue.rest_at && m_nlc_statue.harm < 1.f) // a fixed body never goes to sleep by itself
+        {
+            m_nlc_statue.rest_at = now + 500;
+            m_pPhysicsShell->Disable();
+        }
+        return;
+    }
+    Fvector v;
+    m_pPhysicsShell->get_LinearVel(v);
+    const float speed = v.magnitude();
+    if (m_nlc_statue.speed - speed > 1.2f && now > m_nlc_statue.dust_at) // it landed: the rime comes off it
+    {
+        m_nlc_statue.dust_at = now + 1200;
+        Fvector at;
+        m_pPhysicsShell->GetGlobalPositionDynamic(&at);
+        CParticlesObject::Create("nlc\\ice_caught", TRUE)->play_at_pos(at);
+        float volume = std::clamp((m_nlc_statue.speed - speed) / 4.f, 0.35f, 1.f);
+        if (m_nlc_statue_snd._handle())
+        {
+            float pitch = ::Random.randF(0.88f, 1.1f);
+            m_nlc_statue_snd.play_no_feedback(nullptr, 0, 0, &at, &volume, &pitch);
+        }
+    }
+    if (m_nlc_statue.speed - speed > m_nlc_statue.fall)
+        nlc_statue_harm(1.f, v);
+    m_nlc_statue.speed = speed;
+}
+
+// ---- 5.12j: frozen through, it breaks to pieces. How many and how big comes from the bodies of its bones: a tushkano is a handful, a boar a heap
+static LPCSTR nlc_ice_size_name(float litres) { return litres < 40.f ? "_small" : litres < 300.f ? "_mid" : "_big"; }
+
+// their boxes in the model are no measure ( a cat's are bigger than a dog's ), the shapes made for the physics are
+void CCharacterPhysicsSupport::nlc_statue_parts(xr_vector<SNlcPart>& parts) const
+{
+    IKinematics* K = smart_cast<IKinematics*>(m_EntityAlife.Visual());
+    if (!K)
+        return;
+    for (u16 i = 0, n = std::min(K->LL_BoneCount(), u16(m_nlc_statue.pose.size())); i < n; ++i)
+    {
+        const SBoneShape& s = K->LL_GetData(i).shape;
+        if (!K->LL_GetBoneVisible(i) || s.flags.test(SBoneShape::sfNoPhysics))
+            continue;
+        SNlcPart part{i};
+        switch (s.type)
+        {
+        case SBoneShape::stBox:
+            part.center = s.box.m_translate;
+            part.litres = 8000.f * s.box.m_halfsize.x * s.box.m_halfsize.y * s.box.m_halfsize.z;
+            break;
+        case SBoneShape::stSphere:
+            part.center = s.sphere.P;
+            part.litres = 4188.8f * s.sphere.R * s.sphere.R * s.sphere.R;
+            break;
+        case SBoneShape::stCylinder:
+            part.center = s.cylinder.m_center;
+            part.litres = 3141.6f * _sqr(s.cylinder.m_radius) * s.cylinder.m_height;
+            break;
+        default: continue;
+        }
+        if (part.litres < 0.01f)
+            continue;
+        m_nlc_statue.pose[i].transform_tiny(part.center);
+        parts.push_back(part);
+    }
+    std::sort(parts.begin(), parts.end(), [](const SNlcPart& a, const SNlcPart& b) { return a.litres > b.litres; });
+}
+
+void CCharacterPhysicsSupport::nlc_statue_pieces(const Fvector& push)
+{
+    m_nlc_statue.gone = true;
+    if (CCustomMonster* M = smart_cast<CCustomMonster*>(&m_EntityAlife))
+        M->nlc_vapour_leave();
+    xr_vector<SNlcPart> parts;
+    nlc_statue_parts(parts);
+    if (parts.empty())
+        return;
+    float litres = 0.f, shares = 0.f;
+    Fvector middle{};
+    for (const SNlcPart& part : parts)
+    {
+        litres += part.litres;
+        shares += powf(part.litres, 0.6f);
+        middle.mad(part.center, part.litres);
+    }
+    mXFORM.transform_tiny(middle.div(litres));
+
+    static const float many = std::clamp(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "pieces", 1.f), 0.1f, 2.f);
+    const float shade = 1.f - _sqrt(nlc_sky_share(Fvector{middle.x, middle.y + 0.3f, middle.z})), total = 2.4f * powf(litres, 0.63f) * many;
+    int objects = 0, count = 0;
+    const auto play = [&](LPCSTR name, const Fvector& at, const Fvector& v) {
+        Fmatrix M;
+        M.rotateY(::Random.randF(0.f, PI_MUL_2));
+        M.c.set(at);
+        CParticlesObject* p = CParticlesObject::Create(name, TRUE);
+        p->nlc_set_shade(shade);
+        p->UpdateParent(M, v);
+        p->Play(false);
+        ++objects;
+    };
+    string64 name;
+    float left = 0.f; // what the small bones have too little of for a piece of their own goes to the next one
+    for (const SNlcPart& part : parts)
+    {
+        left += total * powf(part.litres, 0.6f) / shares;
+        const float r = 0.0620f * powf(part.litres, 1.f / 3.f); // m, as a ball
+        const char size = r < 0.07f ? 'a' : r < 0.12f ? 'b' : r < 0.2f ? 'c' : 'd';
+        Fvector at, v;
+        mXFORM.transform_tiny(at, part.center);
+        v.sub(at, middle).normalize_safe();
+        v.mul(1.1f).add(push);
+        v.y += 0.5f;
+        while (left >= 2.f && objects < 20)
+        {
+            const int n = left >= 9.f ? 11 : left >= 4.5f ? 6 : 3;
+            xr_sprintf(name, "nlc\\ice_pieces_%c%d", size, n);
+            play(name, at, v);
+            left -= float(n);
+            count += n;
+        }
+    }
+    xr_strconcat(name, "nlc\\ice_break", nlc_ice_size_name(litres));
+    play(name, middle, Fvector{push.x * 0.4f, 0.f, push.z * 0.4f});
+    if (m_nlc_break_snd._handle())
+    {
+        float pitch = ::Random.randF(0.94f, 1.07f);
+        m_nlc_break_snd.play_no_feedback(nullptr, 0, 0, &middle, nullptr, &pitch);
+    }
+    nlc_zone_msg("~ [ice] %s breaks: %.0f litres in %d parts, %d pieces, %d effects", m_EntityAlife.cName().c_str(), litres, int(parts.size()), count, objects);
+}
+
+bool CCharacterPhysicsSupport::nlc_dragged() const
+{
+    for (u32 i = 0, n = Level().Objects.o_count(); i < n; ++i)
+        if (CEntityAlive* E = smart_cast<CEntityAlive*>(Level().Objects.o_get_by_iterator(i)); E && E->character_physics_support())
+            if (const CPHCapture* held = E->character_physics_support()->movement()->PHCapture(); held && held->taget_object() == &m_EntityAlife)
+                return true;
+    return false;
+}
+
+// Never at once: whoever hits it still works with it. It breaks in its next update
+void CCharacterPhysicsSupport::nlc_statue_harm(float harm, const Fvector& push)
+{
+    if (m_eType == etActor || m_nlc_statue.whole || m_nlc_statue.gone)
+        return;
+    m_nlc_statue.harm += harm;
+    m_nlc_statue.push = push;
+    if (m_nlc_statue.harm >= 1.f && m_pPhysicsShell)
+        m_pPhysicsShell->Enable(); // asleep it would not be updated
+}
+
+bool CCharacterPhysicsSupport::nlc_statue_break()
+{
+    const u32 now = Device.dwTimeGlobal;
+    if (now < m_nlc_statue.break_at)
+        return false;
+    m_nlc_statue.break_at = now + 300;
+    if (m_EntityAlife.getDestroy() || !m_EntityAlife.Local() || Level().is_removing_objects() || nlc_dragged())
+        return false;
+    if (const CUIGameSP* ui = smart_cast<CUIGameSP*>(HUD().GetUI() ? HUD().GetUI()->UIGame() : nullptr); ui && ui->UICarBodyMenu && ui->UICarBodyMenu->IsShown())
+        return false; // he may be searching this very body, the window would keep a dead pointer
+
+    luabind::functor<LPCSTR> ask;
+    luabind::functor<void> before;
+    if (!ai().script_engine().functor("sivol_anom_effects.why_not_shattered", ask) || !ai().script_engine().functor("sivol_anom_effects.before_shatter", before))
+    {
+        Msg("! [ice] sivol_anom_effects.why_not_shattered or before_shatter is missing: nothing breaks");
+        m_nlc_statue.whole = true;
+        m_nlc_statue.harm = 0.f;
+        return false;
+    }
+    if (LPCSTR no = ask(m_EntityAlife.lua_game_object()); no && *no)
+    {
+        if (!xr_strcmp(no, "later")) // the player cuts something off it
+            return false;
+        nlc_zone_msg("~ [ice] %s does not break: %s", m_EntityAlife.cName().c_str(), no);
+        m_nlc_statue.harm = 0.f;
+        m_nlc_statue.break_at = now + 3000; // most reasons end some time, so it asks again after the next blows
+        return false;
+    }
+    before(m_EntityAlife.lua_game_object());
+    nlc_statue_pieces(m_nlc_statue.push);
+    m_pPhysicsShell->Disable();
+    m_pPhysicsShell->DisableCollision();
+    m_EntityAlife.setVisible(FALSE);
+    m_EntityAlife.setEnabled(FALSE);
+    m_EntityAlife.DestroyObject();
+    return true;
+}
+
+void CCharacterPhysicsSupport::nlc_statue_loosen()
+{
+    if (!m_nlc_statue.on || !m_pPhysicsShell || !m_pPhysicsShell->get_ElementByStoreOrder(0)->isFixed())
+        return;
+    m_pPhysicsShell->get_ElementByStoreOrder(0)->ReleaseFixed();
+    m_pPhysicsShell->Enable();
+}
+
+// Over its feet: the body turns about them instead of sliding away
+void CCharacterPhysicsSupport::nlc_statue_topple(const Fvector& dir, float speed)
+{
+    nlc_statue_loosen();
+    m_pPhysicsShell->Enable();
+    CPhysicsElement* E = m_pPhysicsShell->get_ElementByStoreOrder(0);
+    Fvector side{dir.x, 0.f, dir.z};
+    if (side.square_magnitude() < 0.01f) // from above or below: onto its flank
+        side.set(mXFORM.i.x, 0.f, mXFORM.i.z);
+    side.normalize_safe();
+    Fvector center;
+    E->GetGlobalPositionDynamic(&center);
+    // Its feet: the lowest bones. What it takes to lift its center over the outermost one, else it rocks back ( calculated for the boar: 2 m/s to the side, 3.5 lengthwise )
+    float low = flt_max, reach = 0.1f;
+    Fvector at;
+    for (const Fmatrix& bone : m_nlc_statue.pose)
+    {
+        mXFORM.transform_tiny(at, bone.c);
+        low = std::min(low, at.y);
+    }
+    for (const Fmatrix& bone : m_nlc_statue.pose)
+    {
+        mXFORM.transform_tiny(at, bone.c);
+        if (at.y < low + 0.2f)
+            reach = std::max(reach, (at.x - center.x) * side.x + (at.z - center.z) * side.z + 0.05f);
+    }
+    const float height = std::clamp(center.y - low, 0.25f, 1.5f), arm = height * height + reach * reach;
+    if (mXFORM.j.y > 0.8f)
+        speed = std::max(speed, std::min(1.35f * height * _sqrt(2.f * ph_world->Gravity() * (_sqrt(arm) - height) * 1.3f * arm) / (height * height + 0.3f * arm), 5.f));
+    E->set_LinearVel(Fvector{side.x * speed, 0.f, side.z * speed});
+    E->set_AngularVel(Fvector{side.z * speed / height, 0.f, -side.x * speed / height});
+    m_nlc_statue.knock_at = Device.dwTimeGlobal;
+    m_nlc_statue.load = m_nlc_statue.speed = 0.f;
+    nlc_zone_msg("~ [ice] %s goes over, %.1f m/s", m_EntityAlife.cName().c_str(), speed);
+}
+
+void CCharacterPhysicsSupport::nlc_statue_hit(const SHit& H)
+{
+    if (!m_pPhysicsShell || !m_pPhysicsShell->isFullActive())
+        return;
+    const bool blast = H.type() == ALife::eHitTypeExplosion;
+    // the burst of fire that was meant for the living one does nothing to it before anybody has seen it stand
+    if (!blast && Device.dwTimeGlobal - m_nlc_statue.made_at < 400)
+        return;
+    const float mass = std::max(m_pPhysicsShell->getMass(), 1.f);
+    const float speed = std::max(H.impulse, 0.f) * m_EntityAlife.m_nlc_ph_hit_k / mass;
+    const float top = blast ? 6.f : 3.f;
+    {
+        static const float shots = std::max(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "break_shots", 0.75f), 0.1f),
+                           blows = std::max(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "break_blows", 1.7f), 0.1f),
+                           power = std::max(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "break_blast", 0.8f), 0.01f);
+        float harm = 0.f;
+        switch (H.type())
+        {
+        case ALife::eHitTypeFireWound: harm = 1.f / shots; break;
+        case ALife::eHitTypePhysicStrike:
+        case ALife::eHitTypeStrike:
+        case ALife::eHitTypeWound: // the ticks of an anomaly are no blows, what it throws breaks where it lands
+            harm = smart_cast<const CCustomZone*>(Level().Objects.net_Find(H.weaponID)) ? 0.f : 1.f / blows;
+            break;
+        case ALife::eHitTypeExplosion: harm = H.damage() / power; break; // all or little: it is weaker further away
+        }
+        if (harm > 0.f)
+            nlc_statue_harm(harm / m_nlc_statue.size, Fvector(H.dir).mul(std::min(blast ? 2.f + H.damage() : 0.8f + speed * 0.5f, 5.f)));
+    }
+    if (!m_pPhysicsShell->get_ElementByStoreOrder(0)->isFixed() && mXFORM.j.y < 0.8f) // it lies
+    {
+        m_pPhysicsShell->applyHit(H.p_in_bone_space, H.dir, std::min(speed, top) * mass, H.boneID, H.type());
+        return;
+    }
+    m_nlc_statue.load += speed + (H.type() == ALife::eHitTypeFireWound ? NLC_STATUE_HOLD / m_nlc_statue.shots : 0.f); // a bullet has next to no impulse here
+    if (m_nlc_statue.load >= NLC_STATUE_HOLD)
+        nlc_statue_topple(H.dir, std::clamp(speed, NLC_STATUE_FALL, top));
+}
+
+// Called while the world is stepped ( another thread ), or by an AI character that tries its next place ( main thread ): only notes it
+bool CCharacterPhysicsSupport::nlc_statue_touched(const dGeomID other, const CEntityAlive* alive)
+{
+    const dBodyID body = dGeomGetBody(other);
+    if (!body || !m_pPhysicsShell || m_nlc_statue.knock > 0.f || Device.dwTimeGlobal < m_nlc_statue.knock_at + 700 || (alive && !alive->g_Alive()))
+        return false;
+    CPhysicsElement* E = m_pPhysicsShell->get_ElementByStoreOrder(0);
+    if (!E->isFixed() && (!alive || mXFORM.j.y < 0.8f)) // loose, a crate moves it by itself; one that lies is stepped over
+        return false;
+
+    const dReal *v = dBodyGetLinearVel(body), *p = dBodyGetPosition(body);
+    Fvector to;
+    E->GetGlobalPositionDynamic(&to);
+    to.set(to.x - p[0], 0.f, to.z - p[2]);
+    to.normalize_safe();
+    float toward = v[0] * to.x + v[2] * to.z;
+    // CPHAICharacter::TryPosition moves it by the way of a whole frame in one step: such a velocity is far higher than the real one
+    if (const CCustomMonster* M = ph_world->Processing() ? nullptr : smart_cast<const CCustomMonster*>(alive))
+    {
+        const float s = _sqrt(v[0] * v[0] + v[2] * v[2]);
+        toward = s > EPS_L ? toward / s * std::min(s, M->movement().speed()) : 0.f;
+    }
+    float speed = 0.f;
+    if (alive)
+        speed = toward < m_nlc_statue.run ? 0.f : std::clamp(toward * 0.5f, NLC_STATUE_FALL, 3.f);
+    else
+    {
+        dMass m;
+        dBodyGetMass(body, &m);
+        const float got = m.mass * toward / std::max(m_pPhysicsShell->getMass(), 1.f);
+        speed = got < NLC_STATUE_HOLD ? 0.f : std::clamp(got, NLC_STATUE_FALL, 4.f);
+    }
+    if (speed <= 0.f)
+        return false;
+    m_nlc_statue.knock_dir = to;
+    m_nlc_statue.knock = speed;
+    return true;
+}
+
+void CCharacterPhysicsSupport::nlc_statue_wake()
+{
+    if (m_nlc_statue.on && !m_nlc_statue.gone && (m_nlc_statue.knock > 0.f || (m_nlc_statue.harm >= 1.f && !m_nlc_statue.whole)) && m_pPhysicsShell && !m_pPhysicsShell->isEnabled())
+        m_pPhysicsShell->Enable();
+}
+
+bool CCharacterPhysicsSupport::nlc_statue_thaw()
+{
+    if (!m_nlc_statue.on)
+        return true;
+    if (m_nlc_statue.gone || nlc_dragged()) // whoever drags it holds on to its only element
+        return false;
+
+    const xr_vector<Fmatrix> pose = std::move(m_nlc_statue.pose);
+    m_nlc_statue = {};
+    m_ph_sound_player.m_nlc_volume = 1.f;
+    if (!m_pPhysicsShell)
+        return true;
+    Fmatrix place;
+    Fvector velocity;
+    m_pPhysicsShell->GetGlobalTransformDynamic(&place);
+    m_pPhysicsShell->get_LinearVel(velocity);
+    m_pPhysicsShell->Deactivate();
+    xr_delete(m_pPhysicsShell);
+    m_flags.set(fl_skeleton_in_shell, FALSE);
+    mXFORM.set(place);
+    ActivateShell(nullptr);
+    if (!m_pPhysicsShell)
+        return true;
+    for (u16 i = 0, n = u16(m_pPhysicsShell->Elements().size()); i < n; ++i) // as after a load: each part where it was, whatever pose the animation has
+    {
+        CPhysicsElement* E = m_pPhysicsShell->get_ElementByStoreOrder(i);
+        Fmatrix to, from;
+        to.mul_43(place, pose[E->m_SelfID]);
+        E->GetGlobalTransformDynamic(&from);
+        from.invert();
+        to.mulB_43(from);
+        E->TransformPosition(to);
+    }
+    m_pPhysicsShell->set_LinearVel(velocity);
+    m_pPhysicsShell->set_AngularVel(Fvector{0.f, 0.f, 0.f});
+    m_pPhysicsShell->GetGlobalTransformDynamic(&mXFORM);
+    m_pPhysicsShell->mXFORM.set(mXFORM);
+    if (IKinematics* K = smart_cast<IKinematics*>(m_EntityAlife.Visual())) // else this frame shows the pose of the animation
+    {
+        K->CalculateBones_Invalidate();
+        K->CalculateBones(TRUE);
+    }
+    nlc_zone_msg("~ [ice] %s thaws", m_EntityAlife.cName().c_str());
+    return true;
+}
+
+bool CCharacterPhysicsSupport::nlc_saved_states(xr_vector<SPHNetState>& states)
+{
+    IKinematics* K = smart_cast<IKinematics*>(m_EntityAlife.Visual());
+    if (!m_nlc_statue.on || !m_pPhysicsShell || !K)
+        return false;
+    Fmatrix place;
+    m_pPhysicsShell->GetGlobalTransformDynamic(&place);
+    CPhysicsShell* usual = P_create_Shell(); // only for its parts and their centers of mass, never built
+    usual->preBuild_FromKinematics(K);
+    for (u16 i = 0, n = u16(usual->Elements().size()); i < n; ++i)
+    {
+        CPhysicsElement* E = usual->get_ElementByStoreOrder(i);
+        Fmatrix at;
+        at.mul_43(place, m_nlc_statue.pose[E->m_SelfID]);
+        dMatrix3 R;
+        dQuaternion q;
+        PHDynamicData::FMXtoDMX(at, R);
+        dQfromR(q, R);
+        SPHNetState s;
+        s.linear_vel.set(0.f, 0.f, 0.f);
+        s.angular_vel = s.force = s.torque = s.linear_vel;
+        at.transform_tiny(s.position, E->local_mass_Center());
+        s.previous_position = s.position;
+        s.quaternion.set(-q[0], q[1], q[2], q[3]); // as CPHElement::getQuaternion
+        s.previous_quaternion = s.quaternion;
+        s.enabled = true;
+        states.push_back(s);
+    }
+    xr_delete(usual);
+    return !states.empty();
+}
+
 void CCharacterPhysicsSupport::in_ChangeVisual()
 {
+    const u32 want = m_nlc_statue.on ? 0 : m_nlc_statue.want; // a bloodsucker shows itself when it dies: that is a change of its model too
+    m_nlc_statue = {}; // NLC: the new model gets a usual body below
+    m_nlc_statue.want = want;
+    m_ph_sound_player.m_nlc_volume = 1.f;
     if (m_ik_controller)
     {
         DestroyIKController();

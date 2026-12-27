@@ -1,0 +1,102 @@
+// NLC: the afterimage of a psy phantom that is gone ( docs/ANOMALY_VISUALS_DESIGN.md 5.33 ), CRenderTarget::nlc_ghosts_draw. The picture it was last seen in was kept with its
+// depth: where that picture has a surface that is no longer there now, that was the phantom. Its shape stays like a memory that fades: look A of 5.34
+
+#include "common.h"
+#include "nlc_ghost_world.h"
+
+uniform float4 lens_res;   // xy: size of the picture, z: focal length in half heights, w: its own number
+uniform float4 lens_right; // the camera of now; right and top reach the edges of the picture
+uniform float4 lens_top;
+uniform float4 lens_fwd;
+uniform float4 ghost_zone; // xyz: where it was, from the eye of now; w: radius, m
+uniform float4 ghost_eye;  // xyz: the eye then, from the eye of now; w: 0 .. 1 how old it is
+uniform float4 ghost_right; // the camera then; w: s it lasts
+uniform float4 ghost_top;
+uniform float4 ghost_fwd;
+
+Texture2D s_old0; // a: depth
+
+float h2(float2 p) { float3 q = frac(p.xyx * 0.1031f); q += dot(q, q.yzx + 33.33f); return frac((q.x + q.y) * q.z); }
+float ss(float a, float b, float x) { const float t = saturate((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+float3 way(float2 px) { const float2 q = px / lens_res.xy * 2 - 1; return lens_right.xyz * q.x - lens_top.xyz * q.y + lens_fwd.xyz; } // 1 m deep
+
+// what stood there then in this direction: rgb, a: 1 = it was the phantom
+float4 ghost(float2 px, float here) // here: how deep the picture of now is in the pixel that is drawn
+{
+    const float3 w = way(px);
+    const float3 v = w * dot(ghost_zone.xyz, lens_fwd.xyz) - ghost_eye.xyz; // from the eye then to the upright plane it stood in
+    const float z = dot(v, ghost_fwd.xyz);
+    if (z < 0.2f)
+        return 0;
+    const float2 q = float2(dot(v, ghost_right.xyz) / dot(ghost_right.xyz, ghost_right.xyz), -dot(v, ghost_top.xyz) / dot(ghost_top.xyz, ghost_top.xyz)) / z;
+    if (max(abs(q.x), abs(q.y)) > 0.998f)
+        return 0;
+    const float2 uv = q * 0.5f + 0.5f;
+    const float d = s_old0.SampleLevel(smp_nofilter, uv, 0).a;
+    if (d < 0.6f || d > 900) // not known what the weapon covers there ( nlc_ghost_keep.ps ), the sky
+        return 0;
+    const float3 p = ghost_eye.xyz + (ghost_right.xyz * q.x - ghost_top.xyz * q.y + ghost_fwd.xyz) * d; // that surface, from the eye of now
+    const float deep = dot(p, lens_fwd.xyz);
+    const float r = length(p - ghost_zone.xyz) / ghost_zone.w;
+    if (r > 1.15f || deep < 0.1f || here < deep - 0.35f) // or something nearer covers it
+        return 0;
+    const float2 at = float2(dot(p, lens_right.xyz) / dot(lens_right.xyz, lens_right.xyz), -dot(p, lens_top.xyz) / dot(lens_top.xyz, lens_top.xyz)) / deep * 0.5f + 0.5f;
+    // the nearest of five: far away one row of the ground is deeper than the next by more than the tolerance
+    float2 size;
+    s_position.GetDimensions(size.x, size.y); // s_world is as large
+    const float2 e = 1 / size;
+    float now = 1000;
+    [unroll] for (int i = 0; i < 5; ++i)
+    {
+        const float s1 = world_z(at + e * (i == 0 ? float2(0, 0) : i == 1 ? float2(1, 0) : i == 2 ? float2(-1, 0) : i == 3 ? float2(0, 1) : float2(0, -1)));
+        if (i == 0 || abs(s1 - deep) < max(1, 0.03f * deep))
+            now = min(now, s1);
+    }
+    return float4(s_old0.SampleLevel(smp_rtlinear, uv, 0).rgb, ss(0.04f + 0.002f * deep, 0.10f + 0.005f * deep, now - deep) * ss(1.15f, 0.95f, r));
+}
+
+float n2(float2 p) { const float2 i = floor(p), e = p - i, f = e * e * (3 - 2 * e); return lerp(lerp(h2(i), h2(i + float2(1, 0)), f.x), lerp(h2(i + float2(0, 1)), h2(i + 1), f.x), f.y); }
+float fb(float2 p) { return n2(p) * 0.55f + n2(p * 2.1f + 7.3f) * 0.30f + n2(p * 4.3f + 3.1f) * 0.15f; }
+
+// a soft picture of it: rgb its colour, a how much of it is there
+float4 soft(float2 px, float here, float radius, float turn, int taps)
+{
+    float4 s = 0;
+    [loop] for (int i = 0; i < taps; ++i)
+    {
+        const float r = sqrt((i + 0.5f) / taps) * radius, w = i * 2.39996f + turn;
+        const float4 g = ghost(px + float2(cos(w), sin(w)) * r, here);
+        s += float4(g.rgb * g.a, g.a);
+    }
+    return float4(s.rgb / max(s.a, 0.001f), s.a / taps);
+}
+
+float2 on_screen(float3 v, float3 r, float3 t, float3 f) { return (float2(dot(v, r) / dot(r, r), -dot(v, t) / dot(t, t)) / max(dot(v, f), 0.1f) * 0.5f + 0.5f) * lens_res.xy; }
+
+float4 main(p_screen I) : SV_Target
+{
+    const float2 px = I.hpos.xy;
+    const float3 now = s_image.Load(int3(px, 0)).rgb;
+    const float depth = world_z(px / lens_res.xy);
+    const float a = ghost_eye.w, t = a * ghost_right.w, mid = max(dot(ghost_zone.xyz, lens_fwd.xyz), 0.5f), n = lens_res.w;
+    if (hidden(px / lens_res.xy, depth))
+        return float4(now, 1);
+    const float size = ghost_zone.w * lens_res.z / mid * lens_res.y * 0.5f; // its radius, pixels
+    const float2 mid_ = on_screen(ghost_zone.xyz, lens_right.xyz, lens_top.xyz, lens_fwd.xyz);
+    const float turn = h2(px) * 6.28f;
+    // it wavers like behind hot air, comes a little nearer, loses its colour and goes out in soft patches from the edges in; a stain in the air is left
+    const float2 p = (px - mid_) / size;
+    [branch] if (dot(p, p) > 2.4f)
+        return float4(now, 1);
+    const float2 air = float2(fb(p * float2(2.2f, 3.4f) + float2(n, t * 0.9f)), fb(p * float2(2.0f, 3.0f) + float2(t * 0.6f, n + 9))) - 0.5f;
+    const float2 at = mid_ + (px - mid_) / (1 + 0.13f * ss(0, 1, a)) + air * size * 0.34f * ss(0, 0.7f, a);
+    const float4 g = soft(at, depth, size * (0.012f + 0.13f * a * a), turn, 14);
+    const float patch_ = fb(p * 3.1f + float2(n * 3, -t * 0.25f));
+    const float left = ss(0, 0.42f, g.a * 0.62f + patch_ * 0.75f - 1.02f * ss(-0.12f, 0.95f, a) + 0.05f) * saturate(g.a * 1.5f) * ss(1, 0.72f, a);
+    const float grey = dot(g.rgb, 0.333f);
+    const float3 c = lerp(g.rgb, grey * 0.80f + now * 0.12f, ss(0.02f, 0.45f, a)) * lerp(1, 0.72f, a);
+    float stain = 0;
+    [branch] if (a > 0.15f)
+        stain = soft(at, depth, size * 0.22f, turn + 1, 8).a * ss(0.15f, 0.5f, a) * ss(1, 0.6f, a) * 0.42f;
+    return float4(lerp(now * (1 - stain), c, left), 1);
+}

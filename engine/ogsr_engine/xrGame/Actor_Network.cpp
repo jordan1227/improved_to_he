@@ -238,6 +238,9 @@ void CActor::net_Destroy()
 
 #pragma todo("Dima to MadMax : do not comment inventory owner net_Destroy!!!")
     CInventoryOwner::net_Destroy();
+    nlc_death_clear(); // NLC
+    m_nlc_film[0] = m_nlc_film[1] = {};
+    m_nlc_numb_end = m_nlc_squeeze_at = 0;
     cam_UnsetLadder();
     character_physics_support()->movement()->DestroyCharacter();
     if (m_pPhysicsShell)

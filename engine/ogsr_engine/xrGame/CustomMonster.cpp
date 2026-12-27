@@ -53,6 +53,7 @@
 #include "memory_space_impl.h" // NLC: nlc_reveal_enemy refills a visible-object record
 #include "ai/monsters/controller/controller.h" // NLC: controller thrall script access
 #include "script_game_object.h"
+#include "ai/monsters/basemonster/nlc_eaten_body.h"
 
 #ifdef DEBUG
 #include "debug_renderer.h"
@@ -221,6 +222,7 @@ void CCustomMonster::reinit()
     m_movement_enabled_before_animation_controller = true;
 
     m_anomaly_detector->reinit();
+    m_nlc_cold = {}; // NLC
 }
 
 void CCustomMonster::reload(LPCSTR section)
@@ -305,6 +307,7 @@ void CCustomMonster::nlc_dead_schedule()
 void CCustomMonster::shedule_Update(u32 DT)
 {
     nlc_dead_schedule();
+    nlc_cold_update(); // NLC: a corpse that lies still gets no UpdateCL
     VERIFY(!g_Alive() || processing_enabled());
     // Queue shrink
     VERIFY(_valid(Position()));
@@ -417,6 +420,7 @@ void CCustomMonster::UpdateCL()
     START_PROFILE("CustomMonster/client_update")
     m_client_update_delta = Device.dwTimeGlobal - m_last_client_update_time;
     m_last_client_update_time = Device.dwTimeGlobal;
+    nlc_cold_update(); // NLC
 
     START_PROFILE("CustomMonster/client_update/inherited")
     inherited::UpdateCL();
@@ -672,6 +676,8 @@ BOOL CCustomMonster::net_Spawn(CSE_Abstract* DC)
     movement().m_body.current.yaw = movement().m_body.target.yaw = -E->o_torso.yaw;
     movement().m_body.current.pitch = movement().m_body.target.pitch = 0;
     SetfHealth(E->fHealth);
+    m_nlc_came_dead = !g_Alive(); // NLC
+    m_nlc_came_at = Position();
     if (!g_Alive())
     {
         set_death_time();
@@ -740,6 +746,8 @@ void CCustomMonster::OnEvent(NET_Packet& P, u16 type) { inherited::OnEvent(P, ty
 
 void CCustomMonster::net_Destroy()
 {
+    nlc_cold_clear(); // NLC: the model goes back to the pool
+    nlc_wet_clear();
     inherited::net_Destroy();
     CScriptEntity::net_Destroy();
     sound().unload();
@@ -1287,3 +1295,406 @@ u32 CCustomMonster::nlc_controller_herd_call(u32 duration_ms)
     CController* controller = smart_cast<CController*>(this);
     return controller ? controller->nlc_herd_call(duration_ms) : 0;
 }
+
+// NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.15, 5.21 ): dissolved by Kisel or the fruit punch
+void CCustomMonster::renderable_Render(u32 context_id, IRenderable* root)
+{
+    if (!m_nlc_eaten)
+    {
+        inherited::renderable_Render(context_id, root);
+        return;
+    }
+    MakeMeCrow();
+    m_nlc_eaten->render(context_id, root);
+}
+
+void CCustomMonster::nlc_eaten(float& share, float& ground)
+{
+    if (m_nlc_eaten)
+        m_nlc_eaten->share(share, ground);
+    else if (m_nlc_frosted && m_nlc_frosted == Visual()) // nlc_frosted.h: whole centimetres = its height, fraction = the cold, below 0 = it thaws
+    {
+        if (nlc_visible_body(this))
+        {
+            const float rime = Actor() ? Actor()->nlc_rime() : 0.f;
+            share = (floorf(std::clamp(Visual()->getVisData().box.y2, 0.25f, 2.5f) * 100.f) + _abs(rime) * 0.99f) * (rime < 0.f ? -1.f : 1.f);
+            ground = Position().y;
+            return;
+        }
+        // the first point of cold shows already: by its share alone a boar in a weak zone would have 3 % of its skin white ( 5.12i A )
+        const float cold = std::clamp(nlc_cold_share(), 0.f, 1.f), shown = cold + 0.3f * (1.f - cold) * std::min(cold * 8.f, 1.f);
+        share = floorf(std::clamp(Visual()->getVisData().box.y2, 0.25f, 2.5f) * 100.f) + shown * 0.99f;
+        if (nlc_cold_leaves())
+            share = -share;
+        ground = Position().y;
+    }
+    else if (m_nlc_wet_on && m_nlc_wet_on == Visual()) // nlc_wet_deffer.h
+    {
+        share = floorf(std::clamp(Visual()->getVisData().box.y2, 0.25f, 2.5f) * 100.f) + std::clamp(m_nlc_wet.at, 0.f, 1.f) * 0.99f;
+        ground = Position().y;
+    }
+}
+
+void CCustomMonster::nlc_wet_in(float look, float dry)
+{
+    m_nlc_wet.want = look;
+    m_nlc_wet.dry = std::max(dry, 1.f);
+    m_nlc_wet.seen = Device.dwTimeGlobal;
+}
+
+void CCustomMonster::nlc_wet_update()
+{
+    SNlcWet& w = m_nlc_wet;
+    if (!w.seen)
+        return;
+    const u32 now = Device.dwTimeGlobal;
+    const float dt = w.step ? std::min(float(now - w.step) * 0.001f, 0.5f) : 0.f;
+    w.step = now;
+    if (now - w.seen < 700)
+        w.at = w.want > w.at ? std::min(w.at + dt * 1.2f, w.want) : std::max(w.at - dt / w.dry, w.want);
+    else
+        w.at -= dt * w.top / w.dry;
+    w.top = now - w.seen < 700 ? w.at : w.top;
+    if (w.at <= 0.f && now - w.seen >= 700)
+    {
+        nlc_wet_clear();
+        return;
+    }
+    if (m_nlc_eaten || m_nlc_frosted || !Visual() || getDestroy() || m_nlc_wet_on == Visual())
+        return;
+    m_nlc_wet_on = Visual();
+    Visual()->nlc_set_eaten(IRenderVisual::nlcWet);
+}
+
+void CCustomMonster::nlc_wet_clear()
+{
+    if (m_nlc_wet_on && m_nlc_wet_on == Visual() && !m_nlc_eaten)
+        Visual()->nlc_set_eaten(IRenderVisual::nlcWhole);
+    m_nlc_wet_on = nullptr;
+    m_nlc_wet = {};
+}
+
+constexpr u32 NLC_COLD_CORPSE = 90000; // ms a frozen body stays frozen
+
+static float nlc_cold_smooth(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+void CCustomMonster::nlc_cold_add(float points, float limit, u32 slow_ms, bool kills)
+{
+    const float from = nlc_cold_share(), now = nlc_cold_points() + points;
+    m_nlc_cold.from = from;
+    m_nlc_cold.limit = std::max(limit, 1.f);
+    m_nlc_cold.points = kills ? m_nlc_cold.limit : std::min(now, m_nlc_cold.limit - 0.5f);
+    m_nlc_cold.at = std::max(Device.dwTimeGlobal, 1u);
+    m_nlc_cold.slow_ms = slow_ms;
+    m_nlc_cold.hold = kills ? NLC_COLD_CORPSE : 30000;
+    m_nlc_cold.fade = kills ? 20000 : 5000;
+    m_nlc_cold.rise = 500;
+}
+
+void CCustomMonster::nlc_cold_stiffen(u32 ms, u16 killer, bool statue)
+{
+    if (nlc_cold_stiff())
+        return;
+    const float from = std::max(nlc_cold_time_k(), 0.2f);
+    m_nlc_stiff.at = std::max(Device.dwTimeGlobal, 1u);
+    m_nlc_stiff.to = m_nlc_stiff.at + std::max(ms, 1u);
+    m_nlc_stiff.from = from;
+    m_nlc_stiff.killer = killer;
+    m_nlc_stiff.statue = statue;
+    m_nlc_stiff.done = false;
+    m_nlc_cold.rise = std::max(ms, 1u);
+    nlc_on_stiffen();
+}
+
+// How much slower the cold makes it: from + by x its share for slow_ms, then a third of it for as long as it is cold
+float CCustomMonster::nlc_cold_drag(float from, float by) const
+{
+    if (!m_nlc_cold.at)
+        return 0.f;
+    const float share = nlc_cold_share();
+    if (share < 0.01f)
+        return 0.f;
+    const float left = (float(m_nlc_cold.slow_ms) - float(Device.dwTimeGlobal - m_nlc_cold.at)) / 1500.f;
+    return (from + by * share) * std::min(share * 8.f, 1.f) * (0.35f + 0.65f * std::clamp(left, 0.f, 1.f));
+}
+
+// Of all clips, attacks and turning too. Never quite 0: the clips are divided by it in places
+float CCustomMonster::nlc_cold_time_k() const
+{
+    const u32 now = Device.dwTimeGlobal;
+    if (m_nlc_stiff.to)
+    {
+        const float left = now < m_nlc_stiff.to ? float(m_nlc_stiff.to - now) / float(m_nlc_stiff.to - m_nlc_stiff.at) : 0.f;
+        return std::max(m_nlc_stiff.from * left * left, 0.02f);
+    }
+    const float chilled = 1.f - nlc_cold_drag(0.10f, 0.20f); // always less than its steps lose, so the feet do not slide
+    if (m_nlc_grip_deadly && now < m_nlc_grip_until)
+        return std::clamp(1.f - m_nlc_grip * std::min(float(m_nlc_grip_until - now) / 300.f, 1.f), 0.02f, chilled);
+    return chilled;
+}
+
+float CCustomMonster::nlc_cold_points() const
+{
+    if (!m_nlc_cold.at)
+        return 0.f;
+    const u32 t = Device.dwTimeGlobal - m_nlc_cold.at;
+    return t <= m_nlc_cold.hold ? m_nlc_cold.points : m_nlc_cold.points * (1.f - std::min(float(t - m_nlc_cold.hold) / float(m_nlc_cold.fade), 1.f));
+}
+
+float CCustomMonster::nlc_cold_share() const
+{
+    if (!m_nlc_cold.at)
+        return 0.f;
+    const float k = nlc_cold_smooth(0.f, float(m_nlc_cold.rise), float(Device.dwTimeGlobal - m_nlc_cold.at));
+    return m_nlc_cold.from + (nlc_cold_points() / m_nlc_cold.limit - m_nlc_cold.from) * k;
+}
+
+// By its cold; in full at three quarters of what its kind can take, more is hardly ever seen alive. Anomalies and its own falls do not count
+float CCustomMonster::nlc_cold_brittle(const SHit& H)
+{
+    if (!m_nlc_cold.at || !g_Alive() || H.power <= 0.f)
+        return 1.f;
+    static const float shots = std::clamp(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "frost_shots", 0.f), 0.f, 3.f),
+                       blows = std::clamp(READ_IF_EXISTS(pSettings, r_float, "nlc_ice_statue", "frost_blows", 0.f), 0.f, 3.f);
+    float more = 0.f;
+    switch (H.hit_type)
+    {
+    case ALife::eHitTypeFireWound:
+    case ALife::eHitTypeWound: more = shots; break;
+    case ALife::eHitTypeStrike:
+    case ALife::eHitTypePhysicStrike:
+        if (!H.who) // it ran into something
+            return 1.f;
+        [[fallthrough]];
+    case ALife::eHitTypeExplosion: more = blows; break;
+    }
+    if (more <= 0.f || H.who == this || smart_cast<const CCustomZone*>(H.who) || smart_cast<const CCustomZone*>(Level().Objects.net_Find(H.weaponID)))
+        return 1.f;
+    const float k = 1.f + more * std::clamp(nlc_cold_share() / 0.75f, 0.f, 1.f);
+    if (k > 1.02f && Device.dwTimeGlobal > m_nlc_brittle_log)
+    {
+        m_nlc_brittle_log = Device.dwTimeGlobal + 1000;
+        nlc_zone_msg("~ [ice] [%s] is frosted: hit x%.2f", cName().c_str(), k);
+    }
+    return k;
+}
+
+bool CCustomMonster::nlc_cold_leaves() const { return m_nlc_cold.at && Device.dwTimeGlobal - m_nlc_cold.at > m_nlc_cold.hold; }
+
+bool CCustomMonster::nlc_cold_through() const { return m_nlc_cold.at && !nlc_cold_leaves() && m_nlc_cold.points > m_nlc_cold.limit - 0.01f; }
+
+bool CCustomMonster::nlc_cold_leave_now()
+{
+    if (!m_nlc_cold.at)
+        return false;
+    m_nlc_cold.hold = std::min(m_nlc_cold.hold, Device.dwTimeGlobal - m_nlc_cold.at);
+    return true;
+}
+
+void CCustomMonster::nlc_cold_keep()
+{
+    if (m_nlc_cold.at)
+        m_nlc_cold.hold = Device.dwTimeGlobal - m_nlc_cold.at + NLC_COLD_CORPSE;
+}
+
+// Its steps: 25 .. 60 % slower; what holds it while the ice cracks counts if it is stronger
+float CCustomMonster::nlc_cold_speed_k() const
+{
+    float held = nlc_cold_time_k();
+    if (m_nlc_stiff.to)
+        return held;
+    if (!m_nlc_grip_deadly && Device.dwTimeGlobal < m_nlc_grip_until)
+        held = std::min(held, 1.f - m_nlc_grip * std::min(float(m_nlc_grip_until - Device.dwTimeGlobal) / 300.f, 1.f));
+    return std::min(held, 1.f - nlc_cold_drag(0.25f, 0.35f));
+}
+
+void CCustomMonster::nlc_body_rime()
+{
+    const bool on = Actor() && Actor()->nlc_rime() != 0.f;
+    IRenderVisual* const want = on && !getDestroy() ? Visual() : nullptr;
+    if (m_nlc_frosted == want)
+        return;
+    if (Visual())
+        Visual()->nlc_set_eaten(want ? IRenderVisual::nlcFrosted : IRenderVisual::nlcWhole);
+    m_nlc_frosted = want;
+    m_nlc_wet_on = nullptr; // rime wins, afterwards nlc_wet_update puts the film on again
+}
+
+void CCustomMonster::nlc_cold_update()
+{
+    if (nlc_visible_body(this)) // zones leave it alone ( CCustomZone::feel_touch_contact )
+    {
+        nlc_body_rime();
+        if (const float film = Actor() ? Actor()->nlc_film_look() : 0.f; film > 0.01f) // Kisel's film on his own legs
+            nlc_wet_in(film, 1.f);
+        nlc_wet_update();
+        return;
+    }
+    nlc_wet_update();
+    if (!m_nlc_cold.at)
+        return;
+    CCharacterPhysicsSupport* support = character_physics_support();
+    if (support)
+        support->nlc_statue_wake();
+    if (nlc_cold_stiff() && !m_nlc_stiff.done)
+    {
+        if (support && m_nlc_stiff.statue)
+            support->nlc_statue_want(); // whatever kills it from now on
+        if (Device.dwTimeGlobal >= m_nlc_stiff.to)
+        {
+            m_nlc_stiff.done = true;
+            KillEntity(Level().Objects.net_Find(m_nlc_stiff.killer) ? m_nlc_stiff.killer : ID());
+        }
+    }
+    if (nlc_cold_leaves())
+    {
+        if (support && !support->nlc_statue_thaw())
+            m_nlc_cold.hold = Device.dwTimeGlobal - m_nlc_cold.at + 1000; // somebody drags the frozen body: it waits until he lets go
+        else if (nlc_cold_points() <= 0.f)
+        {
+            nlc_cold_clear();
+            return;
+        }
+    }
+    nlc_vapour_update();
+    if (m_nlc_eaten || !Visual() || m_nlc_frosted == Visual() || getDestroy())
+        return;
+    m_nlc_frosted = Visual();
+    m_nlc_wet_on = nullptr; // rime wins
+    Visual()->nlc_set_eaten(IRenderVisual::nlcFrosted);
+}
+
+void CCustomMonster::nlc_vapour_stop(bool at_once)
+{
+    if (m_nlc_vapour)
+    {
+        if (at_once)
+            CParticlesObject::Destroy(m_nlc_vapour);
+        else if (m_nlc_vapour->IsPlaying())
+            m_nlc_vapour->Stop(); // its last puffs still fade
+    }
+    if (m_nlc_vapour_haze)
+    {
+        if (at_once)
+            nlc_haze_remove(ID());
+        else
+        {
+            Fvector C = Position();
+            if (Visual())
+                XFORM().transform_tiny(C, Visual()->getVisData().sphere.P);
+            nlc_haze_set(ID(), cName().c_str(), "haze_ice_body", C, 1.f, false);
+        }
+    }
+    m_nlc_vapour_haze = false;
+}
+
+void CCustomMonster::nlc_vapour_leave()
+{
+    if (m_nlc_vapour_haze)
+        nlc_haze_leave(ID(), 4.f);
+    m_nlc_vapour_haze = false;
+    CParticlesObject::SoftRelease(m_nlc_vapour, 2500); // its last puffs live 1.9 s
+}
+
+// Thin while it is only chilled, thick once it is frozen, gone with the cold ( docs/ANOMALY_VISUALS_DESIGN.md 5.12d )
+void CCustomMonster::nlc_vapour_update()
+{
+    const float share = nlc_cold_share();
+    const CCharacterPhysicsSupport* support = character_physics_support();
+    if (share < 0.05f || (support && support->nlc_statue_gone()) || !Visual() || m_nlc_eaten || getDestroy() || H_Parent() || Device.vCameraPosition.distance_to_sqr(Position()) > _sqr(45.f))
+    {
+        nlc_vapour_stop(false);
+        return;
+    }
+    const Fsphere& s = Visual()->getVisData().sphere;
+    Fvector C;
+    XFORM().transform_tiny(C, s.P);
+    if (ps_ssfx_haze && ps_ssfx_haze_bodies)
+    {
+        if (m_nlc_vapour && m_nlc_vapour->IsPlaying())
+            m_nlc_vapour->Stop();
+        const float R = std::clamp(s.R * 1.05f, 0.45f, 2.2f);
+        nlc_haze_set(ID(), cName().c_str(), "haze_ice_body", C, R, true);
+        nlc_haze_shape(ID(), R, 0.f, 1.1f * (0.3f + 0.7f * std::max(0.f, share * 2.f - 1.f)) * std::min(share * 3.f, 1.f) / std::max(R, 0.8f), 0.f, 0.f);
+        m_nlc_vapour_haze = true;
+        if (Device.dwTimeGlobal >= m_nlc_vapour_sun) // is it in the sun? as CCustomZone::nlc_haze_update
+        {
+            m_nlc_vapour_sun = Device.dwTimeGlobal + 700 + (ID() % 7) * 20;
+            Fvector dir = g_pGamePersistent->Environment().CurrentEnv->sun_dir;
+            dir.invert();
+            float vis = 0.f;
+            if (dir.y > 0.02f)
+            {
+                dir.normalize();
+                vis = Level().ObjectSpace.RayTest(C, dir, 100.f, collide::rqtStatic, nullptr, this) ? 0.f : 1.f;
+            }
+            nlc_haze_sun(ID(), vis);
+        }
+        return;
+    }
+    if (m_nlc_vapour_haze)
+        nlc_vapour_stop(false);
+    const bool thick = share > 0.65f;
+    if (m_nlc_vapour && thick != m_nlc_vapour_thick)
+        CParticlesObject::Destroy(m_nlc_vapour);
+    if (!m_nlc_vapour)
+        m_nlc_vapour = CParticlesObject::Create(thick ? "nlc\\ice_vapour" : "nlc\\ice_vapour_thin", FALSE);
+    m_nlc_vapour_thick = thick;
+    Fmatrix M;
+    M.identity();
+    M.c = C;
+    if (!m_nlc_vapour->IsPlaying())
+    {
+        m_nlc_vapour->UpdateParent(M, {});
+        m_nlc_vapour->Play(false);
+    }
+    else
+        m_nlc_vapour->UpdateParent(M, {});
+}
+
+void CCustomMonster::nlc_cold_clear()
+{
+    nlc_vapour_stop(true);
+    m_nlc_cold = {};
+    m_nlc_stiff = {};
+    m_nlc_grip_deadly = false;
+    if (m_nlc_frosted && m_nlc_frosted == Visual() && !m_nlc_eaten)
+        Visual()->nlc_set_eaten(IRenderVisual::nlcWhole);
+    m_nlc_frosted = nullptr;
+}
+
+bool CCustomMonster::nlc_eat_start(float seconds, Fvector& ground, bool dry)
+{
+    if (m_nlc_eaten || g_Alive() || H_Parent() || !Visual() || getDestroy())
+        return false;
+    if (CCharacterPhysicsSupport* support = character_physics_support(); support && !support->nlc_statue_thaw())
+        return false;
+    nlc_cold_clear();
+    nlc_wet_clear();
+    LPCSTR bones = READ_IF_EXISTS(pSettings, r_string, cNameSect(), "nlc_eaten_skeleton", "");
+    m_nlc_eaten = xr_new<CNlcEatenBody>(*this, bones, seconds, !!READ_IF_EXISTS(pSettings, r_bool, cNameSect(), "nlc_eaten_pose", false), dry);
+    ground = m_nlc_eaten->ground();
+    m_nlc_eaten_usable = nonscript_usable();
+    if (!cast_stalker()) // no search window on a body that will be gone; the scripts' harvest does not need it. A stalker's: CActor::UpdateCL and OpenInvBox
+        set_nonscript_usable(false);
+    return true;
+}
+
+bool CCustomMonster::nlc_eat_step(float dt) { return m_nlc_eaten && m_nlc_eaten->step(dt); }
+
+void CCustomMonster::nlc_eat_stop()
+{
+    if (m_nlc_eaten && m_nlc_eaten_usable)
+        set_nonscript_usable(true);
+    xr_delete(m_nlc_eaten);
+}
+
+float CCustomMonster::nlc_eat_at() const { return m_nlc_eaten ? m_nlc_eaten->at() : -1.f; }
+
+float CCustomMonster::nlc_flesh_gone() const { return m_nlc_eaten ? m_nlc_eaten->flesh_gone() : 0.f; }
+
+bool CCustomMonster::nlc_eat_bones(CPhysicsShellHolder& bones, SNlcCrumble& c) { return m_nlc_eaten && m_nlc_eaten->take(bones, c); }

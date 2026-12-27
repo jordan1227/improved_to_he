@@ -36,6 +36,7 @@ int psSoundReverbMode = 1;
 float psSoundReverbZoneWeight = 0.5f;
 float psSoundReverbGain = 1.f;
 float psSoundOutdoorEcho = 1.f;
+float psSoundMatrixEcho = 0.f;
 BOOL psSoundReverbLog{};
 float psSoundAirAbsorption = 3.f;
 BOOL psSoundDelay{TRUE};
@@ -521,6 +522,8 @@ void CSoundRender_Core::play_no_feedback(ref_sound& S, CObject* O, u32 flags, fl
     S._p->nlc_ai_dist = orig->nlc_ai_dist; // NLC: per-play AI range (actor steps)
     S._p->nlc_ai_noclip = orig->nlc_ai_noclip;
     S._p->nlc_hear_k = orig->nlc_hear_k;
+    S._p->nlc_fade = orig->nlc_fade;
+    S._p->nlc_reach = orig->nlc_reach;
 
     i_play(&S, flags & sm_Looped, delay, flags);
 
@@ -720,6 +723,7 @@ bool CSoundRender_Core::EFXTestSupport()
     ASSERT_FMT_DBG(err == AL_NO_ERROR, "!![%s] OpenAL EFX error: [%s]", __FUNCTION__, alGetString(err));
 
     // NLC: outdoor echo slot on the second send (loud sounds only, AUDIO_DESIGN 3.2)
+    efx_echo_matrix = false;
     if (efx_sends >= 2 && efx_eax)
     {
         alGenEffects(1, &effect_echo);
@@ -897,6 +901,37 @@ bool CSoundRender_Core::i_efx_commit_setting()
     }
 
     return true;
+}
+
+// NLC: the echo slot is that of the mountains, or of a Matrix ( docs/ANOMALY_VISUALS_DESIGN.md 5.35 ): single repeats, late, dull and a little out of tune
+void CSoundRender_Core::nlc_echo_kind()
+{
+    const bool matrix = psSoundMatrixEcho > 0.01f;
+    if (matrix == efx_echo_matrix || !slot_echo || !effect_echo)
+        return;
+    efx_echo_matrix = matrix;
+    EFXEAXREVERBPROPERTIES echo = EFX_REVERB_PRESET_MOUNTAINS;
+    echo.flEchoDepth = 0.5f; // as in InitAlEFXAPI's slot
+    if (matrix)
+    {
+        echo.flDensity = 0.2f;
+        echo.flDiffusion = 0.1f;
+        echo.flGain = 0.6f;
+        echo.flGainHF = 0.35f;
+        echo.flDecayTime = 2.4f;
+        echo.flDecayHFRatio = 0.4f;
+        echo.flReflectionsGain = 1.6f;
+        echo.flReflectionsDelay = 0.3f;
+        echo.flLateReverbGain = 0.8f;
+        echo.flLateReverbDelay = 0.1f;
+        echo.flEchoTime = 0.25f;
+        echo.flEchoDepth = 1.f;
+        echo.flModulationTime = 0.9f;
+        echo.flModulationDepth = 0.25f;
+    }
+    efx_apply(effect_echo, echo);
+    if (efx_slots_attached)
+        alAuxiliaryEffectSloti(slot_echo, AL_EFFECTSLOT_EFFECT, effect_echo);
 }
 
 // NLC: snd_efx on/off attaches/detaches both effects (before, turning it off kept the last reverb in the slot)

@@ -584,6 +584,7 @@ void attachable_hud_item::load(const shared_str& sect_name)
 
     ::Render->shader_option_hud_loading(true);
     m_model = smart_cast<IKinematics*>(::Render->model_Create(m_visual_name.c_str()));
+    m_nlc_rimed = nullptr; // NLC
     m_model->dcast_RenderVisual()->MarkAsHot(false);
     ::Render->shader_option_hud_loading(false);
 
@@ -599,7 +600,10 @@ void attachable_hud_item::load(const shared_str& sect_name)
 // Kinds: reload (magazine / grenade-launcher reloads, shotgun tube loading) and draw (show / hide).
 // Applied to the actor weapon's HUD motions, their state timing and their sounds (HudSound.cpp).
 float g_nlc_hud_speed_k[NLC_SPEED_KINDS] = {1.f, 1.f, 1.f, 1.f, 1.f};
+float g_nlc_hud_time_k = 1.f; // NLC Snezhnaya: FIELD without "chill" (docs/ANOMALY_VISUALS_DESIGN.md 5.12c)
 static xr_map<shared_str, float> g_nlc_hud_factors[NLC_SPEED_KINDS];
+
+bool nlc_shot_motion(LPCSTR anm_name) { return strstr(anm_name, "shot") || strstr(anm_name, "shoot"); }
 
 void nlc_set_hud_speed_factor(u8 kind, LPCSTR name, float k)
 {
@@ -610,10 +614,16 @@ void nlc_set_hud_speed_factor(u8 kind, LPCSTR name, float k)
         factors.erase(name);
     else
         factors[name] = k;
-    float total = 1.f;
+    float total = 1.f, time = 1.f;
     for (const auto& [n, f] : factors)
+    {
         total *= f;
+        if (xr_strcmp(n, "chill"))
+            time *= f;
+    }
     g_nlc_hud_speed_k[kind] = std::clamp(total, 0.3f, 2.f);
+    if (kind == NLC_SPEED_FIELD)
+        g_nlc_hud_time_k = std::clamp(time, 0.3f, 2.f);
 }
 
 float nlc_get_hud_speed_factor(u8 kind, LPCSTR name)
@@ -646,7 +656,7 @@ float nlc_actor_motion_speed_k(const CHudItem* item, LPCSTR anm_name)
     if (kind == NLC_SPEED_DRAW)
         k *= item->nlc_draw_k(); // NLC: the weapon's own draw speed ( draw_speed_k x mass factor ), kind DRAW implies item
     if (item && item->object().H_Parent() == Actor())
-        k *= nlc_hud_speed_k(NLC_SPEED_FIELD);
+        k *= nlc_field_k(nlc_shot_motion(anm_name));
     return k;
 }
 
@@ -655,7 +665,7 @@ float nlc_actor_fire_interval_k(const CHudItem* item)
 {
     if (!item || item->object().H_Parent() != Actor())
         return 1.f;
-    return 1.f / std::max(nlc_hud_speed_k(NLC_SPEED_FIELD), 0.1f);
+    return 1.f / std::max(g_nlc_hud_time_k, 0.1f);
 }
 
 namespace
@@ -689,14 +699,20 @@ void player_hud::nlc_follow_field_factor()
         return;
     m_nlc_hands_field_frame = Device.dwFrame;
     const float cur = nlc_hud_speed_k(NLC_SPEED_FIELD);
-    if (m_nlc_hands_field_k <= 0.f || _abs(cur - m_nlc_hands_field_k) < 0.005f * m_nlc_hands_field_k)
+    const float time = g_nlc_hud_time_k;
+    if (m_nlc_hands_field_k <= 0.f || m_nlc_hands_time_k <= 0.f ||
+        (_abs(cur - m_nlc_hands_field_k) < 0.005f * m_nlc_hands_field_k && _abs(time - m_nlc_hands_time_k) < 0.005f * m_nlc_hands_time_k))
         return;
     const float ratio = cur / m_nlc_hands_field_k;
+    const float shot_ratio = time / m_nlc_hands_time_k;
     m_nlc_hands_field_k = cur;
+    m_nlc_hands_time_k = time;
 
-    nlc_scale_running_blends(m_model, ratio);
+    const attachable_hud_item* gun = attached_item(0);
+    const float hands_ratio = gun && gun->m_parent_hud_item && gun->m_parent_hud_item->nlc_shot_runs() ? shot_ratio : ratio;
+    nlc_scale_running_blends(m_model, hands_ratio);
     if (m_model_2 && m_model_2 != m_model) // separated hands
-        nlc_scale_running_blends(m_model_2, ratio);
+        nlc_scale_running_blends(m_model_2, hands_ratio);
     if (script_anim_item_model)
         nlc_scale_running_blends(script_anim_item_model, ratio);
     for (auto& e : script_anim_blends)
@@ -967,6 +983,7 @@ void player_hud::load(const shared_str& player_hud_sect, bool force)
     const bool b_reload = m_model != nullptr || m_model_2 != nullptr;
     script_anim_blends.clear(); // E-1: the blends belong to the models deleted below
     script_free_part = u8(-1);
+    m_nlc_rimed[0] = m_nlc_rimed[1] = nullptr; // NLC: in the pool they are whole again
     if (m_model)
     {
         IRenderVisual* v = m_model->dcast_RenderVisual();
@@ -1178,8 +1195,35 @@ u32 player_hud::motion_length(const motion_params& P, const motion_descr& M, con
     return 0;
 }
 
+// NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.11c E ): chilled, his gloves and sleeves get rime, and the case of his watch; its display and glass stay clear ( dxRender_Visual::nlc_set_eaten )
+void player_hud::nlc_rime_update()
+{
+    const bool on = Actor() && Actor()->nlc_rime() != 0.f;
+    IRenderVisual* const hands[2] = {m_model ? m_model->dcast_RenderVisual() : nullptr, m_model_2 ? m_model_2->dcast_RenderVisual() : nullptr};
+    for (int i = 0; i < 2; ++i)
+    {
+        IRenderVisual* const want = on ? hands[i] : nullptr;
+        if (m_nlc_rimed[i] == want)
+            continue;
+        if (hands[i])
+            hands[i]->nlc_set_eaten(want ? IRenderVisual::nlcFrosted : IRenderVisual::nlcWhole);
+        m_nlc_rimed[i] = want;
+    }
+    // and whatever he holds. One he puts away keeps it until he holds it again; lenses, glass and screens have shaders of their own and stay clear
+    for (attachable_hud_item* item : m_attached_items)
+    {
+        IRenderVisual* const model = item && item->m_model ? item->m_model->dcast_RenderVisual() : nullptr;
+        IRenderVisual* const want = on ? model : nullptr;
+        if (!model || item->m_nlc_rimed == want)
+            continue;
+        model->nlc_set_eaten(want ? IRenderVisual::nlcFrosted : IRenderVisual::nlcWhole);
+        item->m_nlc_rimed = want;
+    }
+}
+
 void player_hud::update(const Fmatrix& cam_trans)
 {
+    nlc_rime_update();
     //Костыли для правильной работы системы коллизии худа. Это всё плохо и надо будет как-то переделать в будущем. Здесь два апдейта худа подряд делаются для того, чтобы менеджер
     //коллизи мог получить координаты ствола в обычном режиме, из которых уже будет делаться рейтрейс. skip_updated_frame тоже к этому относится.
     nlc_follow_field_factor(); // NLC flytrap (frame-guarded: this function calls itself once more)

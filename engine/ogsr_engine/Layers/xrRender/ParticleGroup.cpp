@@ -185,6 +185,7 @@ void CParticleGroup::SItem::StartRelatedChild(CParticleEffect* emitter, LPCSTR e
     C->SetHudMode(emitter->GetHudMode());
     C->SetWorldCollision(emitter->GetWorldCollision());
     C->m_nlc_color = emitter->m_nlc_color; // NLC
+    C->m_nlc_shade = emitter->m_nlc_shade;
 
     Fmatrix M;
     M.identity();
@@ -221,6 +222,7 @@ void CParticleGroup::SItem::StartFreeChild(CParticleEffect* emitter, LPCSTR nm, 
     C->SetHudMode(emitter->GetHudMode());
     C->SetWorldCollision(emitter->GetWorldCollision());
     C->m_nlc_color = emitter->m_nlc_color; // NLC
+    C->m_nlc_shade = emitter->m_nlc_shade;
 
     if (!C->IsLooped())
     {
@@ -337,12 +339,16 @@ struct zero_vis_pred
 {
     bool operator()(const dxRender_Visual* x) { return x == nullptr; }
 };
-void CParticleGroup::SItem::OnFrame(u32 u_dt, const CPGDef::SEffect& def, Fbox& box, bool& bPlaying)
+void CParticleGroup::SItem::OnFrame(u32 u_dt, u32 nlc_dt, const CPGDef::SEffect& def, Fbox& box, bool& bPlaying)
 {
     CParticleEffect* E = smart_cast<CParticleEffect*>(_effect);
     if (E)
     {
-        E->OnFrame(u_dt);
+        // NLC: an effect makes at most three steps ( 99 ms ) per call; a fast clock of its own needs more, normal groups keep that limit
+        if (nlc_dt != u_dt)
+            for (; nlc_dt > 99; nlc_dt -= 99)
+                E->OnFrame(99);
+        E->OnFrame(nlc_dt);
 
         if (E->IsPlaying())
         {
@@ -381,7 +387,7 @@ void CParticleGroup::SItem::OnFrame(u32 u_dt, const CPGDef::SEffect& def, Fbox& 
             CParticleEffect* E = smart_cast<CParticleEffect*>(*it);
             if (E)
             {
-                E->OnFrame(u_dt);
+                E->OnFrame(nlc_dt);
                 if (E->IsPlaying())
                 {
                     bPlaying = true;
@@ -506,11 +512,20 @@ void CParticleGroup::OnFrame(u32 u_dt)
             if (!m_RT_Flags.is(flRT_DefferedStop))
                 Stop(true);
 
+        // NLC: the effects' own clock ( nlc_set_time_k )
+        u32 nlc_dt = u_dt;
+        if (m_nlc_time_k != 1.f)
+        {
+            m_nlc_time_rest += float(std::min(u_dt, 99u)) * m_nlc_time_k;
+            nlc_dt = u32(m_nlc_time_rest);
+            m_nlc_time_rest -= float(nlc_dt);
+        }
+
         bool bPlaying = false;
         Fbox box;
         box.invalidate();
         for (SItemVecIt i_it = items.begin(); i_it != items.end(); ++i_it)
-            i_it->OnFrame(u_dt, *m_Def->m_Effects[i_it - items.begin()], box, bPlaying);
+            i_it->OnFrame(u_dt, nlc_dt, *m_Def->m_Effects[i_it - items.begin()], box, bPlaying);
 
         if (m_RT_Flags.is(flRT_DefferedStop) && !bPlaying)
         {
@@ -519,6 +534,13 @@ void CParticleGroup::OnFrame(u32 u_dt)
         if (box.is_valid())
         {
             vis.box.set(box);
+            vis.box.getsphere(vis.sphere.P, vis.sphere.R);
+        }
+        else if (!bPlaying) // NLC: every effect starts later ( Time0 ): without a place it would count as out of view and get one long step after 30-90 frames
+        {
+            const Fvector at = m_nlc_local ? Fvector{} : m_InitialPosition;
+            vis.box.set(at, at);
+            vis.box.grow(EPS_L);
             vis.box.getsphere(vis.sphere.P, vis.sphere.R);
         }
     }
@@ -533,6 +555,7 @@ void CParticleGroup::OnFrame(u32 u_dt)
 void CParticleGroup::UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL bXFORM)
 {
     m_InitialPosition = m.c;
+    m_nlc_local = !!bXFORM;
 
     for (auto& item : items)
         item.UpdateParent(m, velocity, bXFORM);
@@ -668,6 +691,62 @@ void CParticleGroup::nlc_set_color(float r, float g, float b, float a)
             if (CParticleEffect* E = smart_cast<CParticleEffect*>(v))
                 E->nlc_set_color(r, g, b, a);
     }
+}
+
+void CParticleGroup::nlc_set_tilt(bool on)
+{
+    for (const auto& item : items)
+        if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
+            E->nlc_set_tilt(on);
+}
+
+void CParticleGroup::nlc_set_shade(float k)
+{
+    for (const auto& item : items)
+        if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
+            E->nlc_set_shade(k);
+}
+
+void CParticleGroup::nlc_set_size(float k)
+{
+    for (const auto& item : items)
+        if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
+            E->nlc_set_size(k);
+}
+
+void CParticleGroup::nlc_set_tall(float k)
+{
+    for (const auto& item : items)
+        if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
+            E->nlc_set_tall(k);
+}
+
+void CParticleGroup::nlc_set_reach(const float* out)
+{
+    for (const auto& item : items)
+        if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
+            E->nlc_set_reach(out);
+}
+
+void CParticleGroup::nlc_set_touch(const Fvector& at, float size)
+{
+    for (const auto& item : items)
+        if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
+            E->nlc_set_touch(at, size);
+}
+
+void CParticleGroup::nlc_swarm(const SNlcSwarmState& state)
+{
+    for (const auto& item : items)
+        if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
+            E->nlc_swarm(state);
+}
+
+void CParticleGroup::nlc_kick(float height, float radius, float spread, bool all)
+{
+    for (const auto& item : items)
+        if (CParticleEffect* E = smart_cast<CParticleEffect*>(item._effect))
+            E->nlc_kick(height, radius, spread, all);
 }
 
 BOOL CParticleGroup::GetHudMode()

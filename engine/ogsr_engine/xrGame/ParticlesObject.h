@@ -1,6 +1,7 @@
 #pragma once
 
 #include "..\xr_3da\PS_instance.h"
+#include "../Include/xrRender/ParticleCustom.h"
 
 class CParticlesObject : public CPS_Instance
 {
@@ -35,6 +36,15 @@ public:
     IC Fmatrix& XFORM() { return renderable.xform; }
     void UpdateParent(const Fmatrix& m, const Fvector& vel);
     void nlc_set_color(float r, float g, float b, float a); // NLC: IParticleCustom::nlc_set_color
+    void nlc_set_time_k(float k); // NLC: IParticleCustom::nlc_set_time_k
+    void nlc_set_tilt(bool on); // NLC: IParticleCustom::nlc_set_tilt
+    void nlc_set_shade(float k); // NLC: IParticleCustom::nlc_set_shade
+    void nlc_set_size(float k); // NLC: IParticleCustom::nlc_set_size
+    void nlc_set_tall(float k); // NLC: IParticleCustom::nlc_set_tall
+    void nlc_set_reach(const float* out); // NLC: IParticleCustom::nlc_set_reach
+    void nlc_set_touch(const Fvector& at, float size); // NLC: IParticleCustom::nlc_set_touch
+    void nlc_kick(float height, float radius, float spread, bool all); // NLC: IParticleCustom::nlc_kick
+    void nlc_swarm(const IParticleCustom::SNlcSwarmState& state); // NLC: IParticleCustom::nlc_swarm
 
     void play_at_pos(const Fvector& pos, BOOL xform = FALSE);
     void Play(bool hudMode) override;

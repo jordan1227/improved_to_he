@@ -88,6 +88,7 @@ public:
 		enum
 		{
 			ANIMATE_CCW = (1 << 0),
+			NLC_REST = (1 << 1), // NLC: it lies on the ground for good ( [collision] nlc_rest )
 		};
 
 		Rotation rot; // 4
@@ -182,7 +183,7 @@ public:
     // update&render
     virtual void Update(int effect_id, int alist_id, float dt) = 0;
     virtual void Render(int effect_id) = 0;
-    virtual void Transform(int alist_id, const Fmatrix& m, const Fvector& velocity) = 0;
+    virtual void Transform(int alist_id, const Fmatrix& m, const Fvector& velocity, bool nlc_tilt = false) = 0; // NLC: nlc_tilt = every action turns with the matrix
 
     // effect
     virtual void RemoveParticle(int effect_id, u32 p_id) = 0;

@@ -1,0 +1,101 @@
+#include "common.h"
+#include "nlc_film.h"
+
+// NLC: the film on hard ground is wet ( docs/ANOMALY_VISUALS_DESIGN.md 5.20 D ): its thick patches mirror the sky and the screen, as a puddle does, but half as
+// much at most: nearly nothing from above, clearly wet at a flat angle. Blended over the lit ground. vertex red: strength of the zone, green: how much less
+// than on hard ground ( 5.21 A: in eaten grass and on wood a quarter ). Blades of grass never mirror, only the wet ground between them
+
+uniform float4 sky_color;
+TextureCube s_env0;
+TextureCube s_env1;
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+// as compute_ssr of water_puddles.ps; a: how much of it is there
+float4 nlc_gloss_screen(float3 P, float3 R)
+{
+    float len = 0.1f, found = 1.0f;
+    float2 tc = 0.0f;
+    const float depth = mul(m_V, float4(P, 1.0f)).z;
+    [unroll] for (int i = 0; i < 10; i++)
+    {
+        float4 at = mul(m_VP, float4(P + R * len, 1.0f));
+        tc = float2(at.x + at.w, at.w - at.y) * 0.5f / at.w;
+        float hit = s_position.Load(int3(tc * screen_res.xy, 0)).z;
+        hit = lerp(hit, 0.0f, is_sky(hit));
+        if (depth > hit || hit > 150.0f)
+            found = 0.0f;
+        len = abs(hit - depth);
+    }
+    float edge = min(1.0f - max(tc.x, tc.y), min(tc.x, tc.y));
+    return float4(s_image.Load(int3(tc * screen_res.xy, 0)).rgb, found * saturate(edge / 0.09f));
+}
+
+float3 nlc_gloss_sky(float3 R)
+{
+    float2 turn;
+    sincos(sky_color.w, turn.x, turn.y);
+    R.xz = float2(R.x * turn.y - R.z * turn.x, R.x * turn.x + R.z * turn.y);
+    float3 a = abs(R);
+    R /= max(a.x, max(a.y, a.z));
+    R.y = R.y * 2.0f - 1.0f;
+    return lerp(s_env0.SampleLevel(smp_rtlinear, R, 0).rgb, s_env1.SampleLevel(smp_rtlinear, R, 0).rgb, L_ambient.w) * sky_color.rgb;
+}
+
+p_particle_out main(v2p_nlc_film I)
+{
+    SNlcFilm F = nlc_film_at(I);
+    clip(F.keep - 0.01f);
+
+    float2 tc = I.tctexgen.xy / I.tctexgen.w;
+    float4 G = s_position.SampleLevel(smp_nofilter, tc, 0);
+    if (abs(gbuf_unpack_mtl(G.w) - MAT_FLORA) <= MAT_FLORA_ELIPSON)
+        discard;
+
+    const float s = saturate(I.c.r);
+    const float2 x = F.x + nlc_film_own();
+
+    float f = nlc_film_mask(F, x, s) * nlc_film_thick(F, x, s);
+    float q = nlc_ss(0.30f, 1.0f, f / lerp(0.70f, 1.0f, s) + (nlc_film_cloud(F, x, 3.1f).r - 0.5f) * 0.35f) * lerp(0.16f, 0.52f, s) * (1.0f - saturate(I.c.g)) * F.keep * F.keep;
+    clip(q - 0.004f);
+
+    float3 P = eye_position + (I.Pw - eye_position) * (G.z / I.tctexgen.w);
+    float3 V = normalize(P - eye_position);
+
+    // a level skin with flat folds
+    float2 a = nlc_film_creep(F, x);
+    const float e = 0.04f + 0.004f * G.z;
+    float h = nlc_film_fold(F, a), hx = nlc_film_fold(F, a + float2(e, 0.0f)), hz = nlc_film_fold(F, a + float2(0.0f, e));
+    float2 slope = (float2(hx * hx, hz * hz) - h * h) * (0.0013f / e);
+    float3 N = normalize(nlc_ptcl_up.xyz - float3(slope.x, 0.0f, slope.y));
+
+    float nv = clamp(-dot(N, V), 0.01f, 1.0f);
+    float k = saturate(1.0f - 2.0f * nv * nv), u = 1.0f - nv, u2 = u * u;
+    q *= 0.5f * k * k * k + 0.5f * (0.02f + 0.98f * u2 * u2 * u); // the puddles' Fresnel, ssfx_ssr.ps
+    q *= I.c.a * I.fog * I.fog;
+    clip(q - 0.002f);
+
+    float3 R = reflect(V, N);
+    R.y = max(R.y, 0.01f);
+    R = normalize(R);
+
+    // under a roof there is no sky to mirror: what the screen does not show either is left out, not black
+    float have = nlc_ss(0.05f, 0.35f, gbuf_unpack_hemi(G.w));
+    float3 env = nlc_gloss_sky(R);
+#ifdef SSLR_ENABLED
+    float4 seen = nlc_gloss_screen(P, R);
+    env = lerp(env * have, seen.rgb, seen.a);
+    have = lerp(have, 1.0f, seen.a);
+    env /= max(have, 0.001f);
+#endif
+    q *= have;
+
+    p_particle_out O;
+    O.main = float4(env * float3(0.90f, 0.92f, 0.80f), q);
+    O.additional = 0.0f;
+    return O;
+}

@@ -30,8 +30,8 @@ void CPHSoundPlayer::Play(SGameMtlPair* mtl_pair, Fvector* pos, bool check_vel, 
     auto& snd = m_sound[mtl_pair];
     CLONE_MTL_SOUND(snd, mtl_pair, CollideSounds);
     snd.play_at_pos(smart_cast<CPhysicsShellHolder*>(m_object), *pos);
-    if (vol)
-        snd._feedback()->set_volume(*vol);
+    if (snd._feedback() && (vol || m_nlc_volume < 1.f))
+        snd._feedback()->set_volume((vol ? *vol : 1.f) * m_nlc_volume);
 
     Fvector2 dist = m_object->CollideSndDist();
     if (dist.x >= 0.f || dist.y >= 0.f)
@@ -72,5 +72,6 @@ void CPHSoundPlayer::PlayNext(SGameMtlPair* mtl_pair, Fvector* pos, bool check_v
         range = &dist;
     }
 
-    snd.play_no_feedback(nullptr, 0, 0, pos, vol, nullptr, range);
+    float volume = (vol ? *vol : 1.f) * m_nlc_volume;
+    snd.play_no_feedback(nullptr, 0, 0, pos, vol || m_nlc_volume < 1.f ? &volume : nullptr, nullptr, range);
 }

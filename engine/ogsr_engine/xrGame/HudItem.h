@@ -93,6 +93,8 @@ protected: //чтоб нельзя было вызвать на прямую
     // NLC flytrap (docs/ANOMALY_DESIGN.md 22): the field factor the running motion was started with; when it changes
     // (the actor walks out mid-reload) the playing clips, the end time and the motion sound follow
     float m_nlc_field_k_start{1.f};
+    float m_nlc_time_k_start{1.f}; // the same without the chill of Snezhnaya, for shots
+    bool m_nlc_shot{}; // the motion that runs is a shot
     float m_nlc_mark_time{}; // clip seconds of the running motion, for its marks
     float m_nlc_mark_k{1.f}; // the motion's speed factor (nlc_actor_motion_speed_k), follows a field factor change
     struct HUD_SOUND* m_nlc_motion_snd{};
@@ -178,6 +180,7 @@ public:
 
     u32 PlayHUDMotion(std::initializer_list<const char*>, const bool bMixIn, const u32 state, const bool randomAnim = true, float speed = 1.f);
     u32 PlayHUDMotion(const char* M, const bool bMixIn, const u32 state, const bool randomAnim = true, float speed = 1.f);
+    bool nlc_shot_runs() const { return m_nlc_shot && m_bStopAtEndAnimIsRunning; }
     u32 PlayHUDMotion_base(const char* M, const bool bMixIn, const u32 state, const bool randomAnim, float speed);
     u32 PlayHUDMotion_noCB(const shared_str& M, const bool bMixIn, const bool randomAnim = true, float speed = 1.f);
 

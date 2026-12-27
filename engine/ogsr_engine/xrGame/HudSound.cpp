@@ -118,7 +118,7 @@ void HUD_SOUND::PlaySound(HUD_SOUND& hud_snd, const Fvector& position, const COb
     {
         // NLC flytrap (docs/ANOMALY_DESIGN.md 23): the actor's other item sounds (shots, empty clicks) are pitched down by
         // the square root of the field factor (a full factor sounded broken on shots)
-        const float field = nlc_hud_speed_k(NLC_SPEED_FIELD);
+        const float field = g_nlc_hud_time_k; // not the cold hands of Snezhnaya
         if (field < 0.999f)
             freq *= _sqrt(std::max(field, 0.1f));
     }

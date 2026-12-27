@@ -12,8 +12,24 @@ class CTeleWhirlwindObject : public CTelekineticObject
     CTeleWhirlwind* m_telekinesis;
     bool b_destroyable{};
     float throw_power;
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.28 ): the zone leads this body along a way of its own instead of drawing it to the centre
+    bool m_nlc_led{};
+    Fvector m_nlc_to{}, m_nlc_vel{}, m_nlc_acc{}; // of its centre of mass
+    float m_nlc_spin{};
+    void nlc_raise_led();
 
 public:
+    bool nlc_mass_center(Fvector& at, Fvector& vel) const; // false = there is no body
+    void nlc_lead(const Fvector& to, const Fvector& vel, const Fvector& acc, float spin)
+    {
+        m_nlc_led = true;
+        m_nlc_to = to;
+        m_nlc_vel = vel;
+        m_nlc_acc = acc;
+        m_nlc_spin = spin;
+    }
+    bool nlc_led() const { return m_nlc_led; }
+    void nlc_lead_end() { m_nlc_led = false; }
     virtual ~CTeleWhirlwindObject(){};
     CTeleWhirlwindObject();
     virtual bool init(CTelekinesis* tele, CPhysicsShellHolder* obj, float s, float h, u32 ttk, bool rot = true);
@@ -38,9 +54,19 @@ class CTeleWhirlwind : public CTelekinesis
     CGameObject* m_owner_object;
     PH_IMPACT_STORAGE m_saved_impacts;
     shared_str m_destroying_particles;
+    float m_nlc_pull_min{}, m_nlc_pull_drag{}; // NLC
 
 public:
     CTeleWhirlwind();
+    // NLC: what is lifted is drawn in with at least so many m/s2 and slowed by so much of its speed per s, else a body that got a push
+    // drifts past the middle and hangs in the air; 0, 0 = as it was
+    void set_nlc_pull(float least, float drag)
+    {
+        m_nlc_pull_min = least;
+        m_nlc_pull_drag = drag;
+    }
+    float nlc_pull_min() const { return m_nlc_pull_min; }
+    float nlc_pull_drag() const { return m_nlc_pull_drag; }
     CGameObject* OwnerObject() const { return m_owner_object; }
     const Fvector& Center() const { return m_center; }
     void SetCenter(const Fvector center) { m_center.set(center); }
@@ -57,6 +83,8 @@ public:
     virtual CTelekineticObject* alloc_tele_object() { return static_cast<CTelekineticObject*>(xr_new<CTeleWhirlwindObject>()); }
     float keep_radius() { return m_keep_radius; }
     void set_throw_power(float throw_pow);
+    float nlc_throw_power() const { return m_throw_power; }
+    bool nlc_tear(CPhysicsShellHolder* object, const Fvector& dir, float val); // the body falls to pieces; false = it stays whole
 };
 
 #endif

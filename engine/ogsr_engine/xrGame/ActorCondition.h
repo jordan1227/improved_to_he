@@ -87,6 +87,10 @@ public:
     }
     float nlc_head_cover() const { return m_nlc_head_cov; }
     float nlc_head_armour() const { return m_nlc_head_armour; }
+    // NLC: acid that works all the time ( docs/ANOMALY_VISUALS_DESIGN.md 5.11b ): health directly, from the whole body as bleeding does, and a wound on the bone.
+    // No hit: he is not stopped, no script hears of it. suit: what wears the suit; belt: what the artifacts let through. Returns the health lost
+    float nlc_acid_dose(CObject* who, float burn, float wound, float suit, float belt, u16 bone, float& wounds);
+    void nlc_psy_dose(CObject* who, float dose); // NLC: psy health without a hit, through the suit and the difficulty
     // NLC: god mode: fill the last-hit record without changing anything (hit_scale from the damage table)
     void nlc_dry_hit(SHit* pHDS, float hit_scale);
 

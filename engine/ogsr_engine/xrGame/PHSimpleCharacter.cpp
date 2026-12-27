@@ -527,6 +527,20 @@ void CPHSimpleCharacter::PhDataUpdate(dReal /**step/**/)
 
     if (!fis_zero(l_air))
         dBodyAddForce(m_body, -linear_velocity[0] * l_air, -linear_velocity[1] * l_air, -linear_velocity[2] * l_air);
+
+    if (m_nlc_slow_fall > 0.f) // NLC: ground ( not a wall he brushes ), a ladder, a new throw or a teleport ends the fall
+    {
+        const float y = dBodyGetPosition(m_body)[1];
+        const bool ground = was_contact && m_ground_contact_normal[1] > 0.5f; // the most upward contact of this step
+        if (ground || m_nlc_launch || m_elevator_state.ClimbingState() || y > m_nlc_fall_top || _abs(y - m_nlc_fall_y) > 2.f)
+            m_nlc_fall_top = y;
+        else if (m_nlc_fall_top - y > NLC_SLOW_FALL_FREE && linear_velocity[1] < 0.f)
+        {
+            const float g = ph_world->Gravity();
+            dBodyAddForce(m_body, 0.f, mass.mass * (g - nlc_slow_fall_accel(-linear_velocity[1], m_nlc_slow_fall, g)), 0.f);
+        }
+        m_nlc_fall_y = y;
+    }
     m_last_move.sub(cast_fv(dBodyGetPosition(m_body)), m_last_move);
     m_last_move.mul(1.f / fixed_step);
     VERIFY2(dBodyStateValide(m_body), "WRONG BODYSTATE IN PhDataUpdate");
@@ -1083,6 +1097,13 @@ void CPHSimpleCharacter::SetVelocity(Fvector vel)
 }
 
 // NLC: see PHCharacter.h
+void CPHSimpleCharacter::nlc_set_slow_fall(float speed)
+{
+    if (speed > 0.f && m_nlc_slow_fall <= 0.f && b_exist) // switched on in the air: the fall counts from here
+        m_nlc_fall_top = m_nlc_fall_y = dBodyGetPosition(m_body)[1];
+    m_nlc_slow_fall = b_exist ? speed : 0.f;
+}
+
 void CPHSimpleCharacter::nlc_launch(const Fvector& vel, u32 steps)
 {
     if (!b_exist)

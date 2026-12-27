@@ -1,0 +1,331 @@
+-- sivol_chill.script
+-- Snezhnaya, the player's side (docs/ANOMALY_VISUALS_DESIGN.md 5.12b). The first catch chills: slower steps and hands, half the
+-- stamina recovery, a light tremor, ice on the mask. Caught again while chilled it hurts (the engine: nlc_ice_again).
+-- A warm suit (burn protection) shortens the chill by up to half. Afterwards the ice melts into drops that dry by themselves.
+-- Near a zone (sivol_anom_effects.cold_aura, 5.12g C). Seen, whatever he wears: paler light, breath, a rim of frost on the mask that melts slowly
+-- afterwards. Felt, less in a warm suit: the hands tremble a little, a chill hardly wears off.
+-- Who steals through a zone (5.12i E) does not set it off, but after a while the cold gets to him all the same: crept.
+-- The zone itself: CMosquitoBald::nlc_ice_update / nlc_ice_catch; the picture: shaders/r3/nlc_frost.ps, drops: ogsr_rain_drops.ps.
+--
+-- Console:
+--   fl sivol_chill.test()          chilled as by an average one; fl sivol_chill.test(1) by a strong one, (0) by a weak one
+--   fl sivol_chill.clear()         warm again at once
+--   fl sivol_chill.status()
+
+local FADE_IN, FADE_OUT = 1.2, 4 -- s
+local MELT, DRY = 12, 24         -- s after the chill: the ice is gone, the drops are dry
+local AGAIN = 6                  -- s after the chill in which a burst still hurts
+local RIM = 0.22                 -- near a zone: frost on the rim of the mask, share of a chill
+local RIM_IN, RIM_MELT = 0.35, 15 -- it grows so fast (1 / s); away from the zone it is gone after so many s
+
+local chill      -- { t0, end_t, ice, reach, from, quick } while it lasts and while it melts (time_global ms)
+local near, near_ice, rim, rim_ice, rim_left, rim_wet = 0, 0, 0, 0, 1, 0 -- a zone: how near, of what strength; its frost: how far in, how much has not melted, its drops
+local last_time, last_power = 0, nil
+local wet = 0 -- the drops on the glass; they run out when he is caught again
+local sent = {}
+local hands_sent = 1
+
+local function clamp01(v) return math.max(0, math.min(1, v)) end
+local function mix(ice, weak, average, strong)
+	if ice < 0.5 then return weak + (average - weak) * ice * 2 end
+	return average + (strong - average) * (ice * 2 - 1)
+end
+
+-- the glass of the watch ( nlc_watch_glass.h ): the same frost, from its own rim, 15 / 30 / 45 % of the radius; no mask needed. It melts into drops
+local watch_wet, watch_at, watch_sent = 0, 0, {}
+local function send_watch(reach, amount)
+	local now = time_global()
+	local dt = math.max(0, math.min(0.2, (now - watch_at) / 1000))
+	watch_at = now
+	reach = math.min(0.5, reach * 0.55)
+	local there = reach / 0.45 * amount
+	local goal = reach > 0.02 and amount < 0.9 and math.min(0.55, reach * 1.3) or 0
+	watch_wet = goal > watch_wet and math.min(goal, watch_wet + dt * 0.15) or math.max(goal, watch_wet - dt * 0.05)
+	local cold = clamp01(there)
+	local lag = 200 + 700 * cold -- ms the old digits need to go
+	local old = cold > 0.02 and ogsr_shaders_control and ogsr_shaders_control.digits_age and clamp01(1 - ogsr_shaders_control.digits_age() / lag) or 0
+	local v = { reach, 1 - amount, cold, watch_wet, old }
+	local same = true
+	for i = 1, 5 do
+		v[i] = math.floor(v[i] * 500 + 0.5) / 500
+		if watch_sent[i] ~= v[i] then same = false end
+	end
+	if same then return end
+	watch_sent = v
+	shader_set_custom_param("m_nlc_watch", v[1], v[2], v[3], v[4])
+	shader_set_custom_param("m_nlc_watch_2", v[5], 0, 0, 0)
+end
+
+-- ogsr_shaders_control, in the frame the digits change: it runs after us, so without this the new ones flash up for one frame
+function watch_digits_changed()
+	if (watch_sent[3] or 0) <= 0.02 then return end
+	watch_sent[5] = 1
+	shader_set_custom_param("m_nlc_watch_2", 1, 0, 0, 0)
+end
+
+-- the rim of a visor leaves less free glass, so there the ice starts and ends further in (5.12c)
+local function send_fx(reach, amount, glass, breath, drops, ice)
+	send_watch(reach, amount)
+	local kind = glass > 0 and vergas_masks and vergas_masks.visor_kind and vergas_masks.visor_kind() or 0
+	if kind > 0 and ice then reach = reach * mix(ice, 0.76, 0.92, 1.06) / mix(ice, 0.32, 0.55, 0.82) end
+	local cold = near > 0 and mix(near_ice, 0.30, 0.40, 0.50) * near ^ 0.6 or 0 -- how pale the picture gets
+	local v = { reach, amount, glass, breath, drops, cold, kind, near }
+	for i = 1, 8 do v[i] = math.floor(v[i] * 500 + 0.5) / 500 end
+	if v[1] * v[2] < 0.002 then v[1], v[2], v[3], v[4] = 0, 0, 0, 0 end
+	local same = true
+	for i = 1, 8 do if sent[i] ~= v[i] then same = false end end
+	if same then return end
+	sent = v
+	shader_set_custom_param("m_nlc_frost", v[1], v[2], v[3], v[4])
+	shader_set_custom_param("m_nlc_frost_2", v[5], v[6], v[7], v[8])
+end
+
+local function send_hands(k)
+	k = math.floor(k * 50 + 0.5) / 50
+	if k == hands_sent then return end
+	hands_sent = k
+	level.nlc_set_field_speed_factor("chill", k)
+	level.nlc_set_ads_speed_factor("chill", k)
+end
+
+-- rime on his hands and his visible body: it comes with the chill and melts with the ice on the mask (5.11c E)
+local rime, rime_sent = 0, 0
+local function send_rime(share, melts)
+	share = math.floor(share * 200 + 0.5) / 200
+	rime = share
+	local v = melts and -share or share
+	if v == rime_sent then return end
+	rime_sent = v
+	level.nlc_actor_rime(share, melts == true)
+end
+
+local look_sent = 1
+local function send_look(k) -- the mouse
+	k = math.floor(k * 50 + 0.5) / 50
+	if k == look_sent or not level.nlc_set_look_factor_by then return end
+	look_sent = k
+	level.nlc_set_look_factor_by("chill", k)
+end
+
+local function shake(amp, seconds)
+	if sivol_psy_vision and sivol_psy_vision.chill_shake then sivol_psy_vision.chill_shake(amp, seconds) end
+end
+
+local function rim_reach() return RIM * mix(rim_ice, 0.32, 0.55, 0.82) * rim end
+
+-- the frost of the zone alone: it grows while he is near and does not shrink then; away from it the thin tips melt first, a few drops run
+local function rim_update(dt, iced, glass)
+	rim_ice = rim == 0 and near_ice or rim_ice + (near_ice - rim_ice) * math.min(1, dt * 2) -- what is on the glass does not jump at another zone
+	if iced then
+		rim, rim_left = 0, 1 -- it is part of the ice of the chill
+	elseif near > 0.02 then
+		if near > rim then rim = math.min(near, rim + dt * RIM_IN) end
+		rim_left = math.min(1, rim_left + dt * RIM_IN)
+	elseif rim > 0 then
+		rim_left = rim_left - dt / RIM_MELT
+		if rim_left <= 0 then rim, rim_left = 0, 1 end
+	end
+	local runs = glass and rim > 0.3 and near <= 0.02
+	rim_wet = clamp01(rim_wet + dt * (runs and 0.04 or -0.05))
+	if rim_wet > 0.22 then rim_wet = 0.22 end
+	if not glass then rim_wet = 0 end
+end
+
+-- the engine asks once per burst that caught him: was he chilled already? ice: 0 weak .. 1 strong
+function caught(ice, seconds)
+	local actor = db.actor
+	if not (actor and actor:alive()) then return false end
+	local now = time_global()
+	local again = chill ~= nil and now < chill.end_t + AGAIN * 1000
+	if sivol_rain and sivol_rain.freeze then sivol_rain.freeze() end
+	local warm = sivol_anom_effects and sivol_anom_effects.burn_protection and clamp01(sivol_anom_effects.burn_protection(true)) or 0
+	local dur = seconds * (1 - 0.5 * warm)
+	local reach = mix(ice, 0.32, 0.55, 0.82)
+	-- what has not melted yet stays on the glass
+	local rest = chill and chill.reach * clamp01(1 - (now - chill.end_t) / 1000 / MELT) or 0
+	if again and now < chill.end_t then
+		chill.end_t = math.max(chill.end_t, now + dur * 1000)
+		chill.ice = math.max(chill.ice, ice)
+		if reach > chill.reach then chill.from, chill.reach, chill.t0, chill.quick = chill.shown or 0, reach, now, true end
+	else
+		chill = { t0 = now, end_t = now + dur * 1000, ice = ice, reach = math.max(reach, rest), from = math.max(rest, rim_reach() * rim_left), quick = rest > 0 }
+	end
+	rim, rim_left = 0, 1 -- it is part of the ice of the chill now
+	local left = (chill.end_t - now) / 1000
+	shake(mix(chill.ice, 0.30, 0.42, 0.55), left)
+	log2("[sivol_chill] %s: %.0f s (suit %.0f%% warm)", again and "chilled again" or "chilled", left, warm * 100)
+	return again
+end
+
+-- the engine, while he steals through ( CMosquitoBald::nlc_ice_listen ): over = how long he has been in there, 1 = nlc_ice_creep of the zone.
+-- A warm suit keeps the cold out for up to twice as long. true = it has got to him, no need to ask again
+function crept(ice, seconds, over)
+	local actor = db.actor
+	if not (actor and actor:alive()) then return true end
+	local warm = sivol_anom_effects and sivol_anom_effects.burn_protection and clamp01(sivol_anom_effects.burn_protection()) or 0
+	if over < 1 + warm then return false end
+	if not chill or time_global() >= chill.end_t then caught(ice, seconds * 0.5) end
+	return true
+end
+
+-- amk_anoms.set_online_anomaly_status
+function on_amk_status(id, status)
+	if sivol_anom_effects and sivol_anom_effects.on_ice_status then sivol_anom_effects.on_ice_status(id, status) end
+end
+
+local function has_glass()
+	return vergas_masks ~= nil and vergas_masks.glass_on ~= nil and vergas_masks.glass_on()
+end
+
+local function breath_now(now) -- one breath in 2.9 s
+	local b = math.fmod(now / 2900, 1)
+	return b < 0.45 and math.sin(b / 0.45 * math.pi) or 0
+end
+
+-- no chill, or it has melted: what the cold near a zone does alone
+local function send_near(now, drops)
+	drops = math.max(drops, rim_wet)
+	if rim > 0 then
+		send_fx(rim_reach(), rim_left, has_glass() and 1 or 0, breath_now(now) * clamp01(near * 2), drops, rim_ice)
+	else
+		send_fx(0, 0, 0, 0, drops)
+	end
+end
+
+local function let_go()
+	chill, last_power, wet = nil, nil, 0
+	send_hands(1)
+	send_look(1)
+	send_rime(0)
+end
+
+-- the engine: the ice has killed him. For so many s he still looks out of his own eyes: the ice closes over the glass, then he is seen from outside
+local death -- { at, ms, from }
+function died(seconds)
+	let_go()
+	shake(0, 0)
+	death = { at = time_global(), ms = seconds * 1000, from = (sent[1] or 0) * (sent[2] or 0) } -- it closes from where it is
+end
+local function death_ice(now)
+	if not death then return false end
+	local t = (now - death.at) / death.ms
+	if t < 0 or t >= 1 then return false end
+	local glass = has_glass()
+	send_fx(death.from + math.max(0, (glass and 1.7 or 1.3) - death.from) * math.sqrt(t), 1, glass and 1 or 0, 0, 0) -- as the shader takes it
+	return true
+end
+
+local function update()
+	local actor = db.actor
+	local now = time_global()
+	local dt = (now - last_time) / 1000
+	last_time = now
+	if dt > 1 or dt < 0 then dt = 0 end
+
+	if not actor or not actor:alive() then
+		let_go()
+		if death_ice(now) then return end
+		near, rim, rim_left, rim_wet = 0, 0, 1, 0
+		send_fx(0, 0, 0, 0, 0)
+		return
+	end
+	death = nil
+
+	local held, warm = false, 0
+	if sivol_anom_effects and sivol_anom_effects.cold_aura then near, near_ice, held, warm = sivol_anom_effects.cold_aura() end
+	if near > 0 and sivol_psy_vision and sivol_psy_vision.cold_near_shake then
+		sivol_psy_vision.cold_near_shake(mix(near_ice, 0.10, 0.15, 0.20) * near * (1 - warm))
+	end
+
+	if chill and sleep_manager and sleep_manager.is_sleep_active() then let_go() end -- he has slept it off
+	local iced = chill and now < chill.end_t + MELT * 1000 -- the ice of the chill is on the glass
+	local glass = has_glass()
+	rim_update(dt, iced, glass)
+	if not chill then
+		send_near(now, 0)
+		return
+	end
+
+	if held and dt > 0 and now < chill.end_t then
+		chill.end_t = chill.end_t + dt * 1000 * (1 - warm) -- in the cold it only wears off as far as the suit keeps it out
+		if chill.end_t > (chill.shake_to or 0) + 500 then
+			chill.shake_to = chill.end_t
+			shake(mix(chill.ice, 0.30, 0.42, 0.55), (chill.end_t - now) / 1000)
+		end
+	end
+	local left = (chill.end_t - now) / 1000
+	if left <= 0 then
+		-- it melts; nothing holds him any more
+		send_hands(1)
+		send_look(1)
+		last_power = nil
+		local t = -left
+		send_rime((chill.rime or 0) * clamp01(1 - t / MELT), true)
+		if t >= DRY then
+			chill = nil
+			send_near(now, 0)
+			return
+		end
+		local drops = glass and math.min(clamp01(t / 3), clamp01((DRY - t) / 10)) * mix(chill.ice, 0.35, 0.55, 0.8) or 0
+		wet = drops
+		if t >= MELT then
+			send_near(now, drops)
+		else
+			send_fx(chill.reach, clamp01(1 - t / MELT), glass and 1 or 0, 0, drops, chill.ice)
+		end
+		return
+	end
+
+	chill.rime = math.max(rime, mix(chill.ice, 0.35, 0.50, 0.65) * clamp01((now - chill.t0) / 2000))
+	send_rime(chill.rime)
+	local k = math.min(clamp01((now - chill.t0) / 1000 / FADE_IN + (chill.quick and 1 or 0)), clamp01(left / FADE_OUT))
+	level.nlc_actor_chill(1 - (1 - mix(chill.ice, 0.78, 0.68, 0.58)) * k)
+	send_hands(1 - mix(chill.ice, 0.10, 0.20, 0.30) * k) -- motions only: the engine keeps the rate of fire, shots and detectors as they are
+	send_look(1 - mix(chill.ice, 0.10, 0.18, 0.25) * k)
+
+	-- stamina comes back at half speed (the power setter is a delta)
+	local power = actor.power
+	local rush = sivol_adrenaline and sivol_adrenaline.blocks_faint and sivol_adrenaline.blocks_faint()
+	if last_power and power > last_power and power - last_power < 0.05 and not rush then -- a drink or a stimulant works in full
+		local back = (power - last_power) * 0.5 * k
+		actor.power = -back
+		power = power - back
+	end
+	last_power = power
+
+	wet = glass and math.max(0, wet - dt * 0.2) or 0
+	local grow = clamp01((now - chill.t0) / 1500)
+	chill.shown = chill.from + (chill.reach - chill.from) * grow * (2 - grow)
+	send_fx(chill.shown, 1, glass and 1 or 0, breath_now(now) * clamp01(left / FADE_OUT), wet, chill.ice)
+end
+
+local function reset()
+	near, rim, rim_left, rim_wet, last_time, death = 0, 0, 1, 0, 0, nil
+	chill, last_power, wet = nil, nil, 0
+	hands_sent, look_sent, sent, rime_sent = -1, -1, {}, -1
+	watch_sent, watch_wet = {}, 0
+	send_hands(1)
+	send_look(1)
+	send_rime(0)
+	send_fx(0, 0, 0, 0, 0)
+end
+
+function test(ice)
+	ice = tonumber(ice) or 0.5
+	caught(ice, 20 + 20 * ice)
+end
+
+function clear()
+	let_go()
+	shake(0, 0)
+end
+
+function status()
+	log2("[sivol_chill] %s, glass=%s, cold near a zone=%.2f, rim=%.2f", chill and string.format("%.0f s", (chill.end_t - time_global()) / 1000) or "warm",
+		tostring(has_glass()), near, rim)
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = update })
+	sm:subscribe({ signal = "on_spawn", fun = reset })
+end

@@ -40,6 +40,12 @@ function on_actor_before_hit( obj, hd )
 	check_critical( hd.power, hd.who_id, hd.bone_id, hd.hit_type )
 end
 
+-- NLC: Snezhnaya deals burn damage, but cold makes nobody thirsty
+local function from_ice( who_id )
+	local zone = who_id and who_id > 0 and who_id < 65535 and level.object_by_id( who_id )
+	return zone and get_float( zone:section(), "nlc_ice", -1 ) >= 0
+end
+
 function check_critical( amount, who_id, bone_index, hit_type )
 	if not amount or not hit_type then return end
 	if get_console():get_bool( "g_god" ) then return end -- NLC: god mode: no critical effects, no thirst from burns
@@ -47,7 +53,7 @@ function check_critical( amount, who_id, bone_index, hit_type )
 	if game_options.AdditionalMobHits == false then return end
 	if not db.actor then return end
 
-	if hit_type == hit.burn then
+	if hit_type == hit.burn and not from_ice( who_id ) then
 		local t = thirst.get_thirst()
 		if t < 0.5 then
 			thirst.set_thirst( math.min( 0.5, t + amount ) )

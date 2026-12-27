@@ -49,6 +49,8 @@ public:
     IC u16 CurrentParentID() const { return m_iCurrentParentID; }
     // NLC: who set this off: the owner of a hitting explosive (chains: shot canister -> grenade), else the hitter
     static u16 nlc_blame(CObject* who);
+    // NLC: an anomaly sets it off ( docs/ANOMALY_VISUALS_DESIGN.md 5.20 H ); who = the anomaly. false = it does not, or it is about to go off anyway
+    virtual bool nlc_detonate(u16 who) { return false; }
 
     virtual void SetInitiator(u16 id) { SetCurrentParentID(id); }
     virtual u16 Initiator();

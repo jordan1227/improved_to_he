@@ -43,6 +43,14 @@ void CExplosiveItem::Hit(SHit* pHDS)
         SetInitiator(CExplosive::nlc_blame(pHDS->who));
     }
 }
+bool CExplosiveItem::nlc_detonate(u16 who)
+{
+    if (H_Parent() || getDestroy() || CDelayedActionFuse::isActive() || !CDelayedActionFuse::isInitialized() || IsExploded())
+        return false;
+    SetInitiator(who);
+    return CDelayedActionFuse::CheckCondition(0.f); // as if it had been shot: it burns for time_to_explode, then it goes off
+}
+
 void CExplosiveItem::StartTimerEffects() { CParticlesPlayer::StartParticles(pSettings->r_string(*cNameSect(), "set_timer_particles"), Fvector().set(0, 1, 0), ID()); }
 void CExplosiveItem::OnEvent(NET_Packet& P, u16 type)
 {

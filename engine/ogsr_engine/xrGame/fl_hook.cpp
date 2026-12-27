@@ -1301,6 +1301,14 @@ static bool bp_place(float x, float y, float z, float dist, float size, int tex,
     return true;
 }
 
+bool blood_pool(const Fvector& from, float reach, float size, float life, float grow)
+{
+    wm_static_params prm;
+    prm.life = life;
+    prm.grow = grow;
+    return bp_place(from.x, from.y, from.z, clampr(reach, 0.1f, 12.f), clampr(size, 0.05f, 4.f), 0, prm);
+}
+
 static void cmd_bpm(LPCSTR a)
 {
     while (*a == ' ' || *a == '\t')

@@ -634,6 +634,14 @@ void CEntityCondition::remove_links(const CObject* object)
     m_iWhoID = m_object->ID();
 }
 
+void CEntityCondition::nlc_blame(CObject* who)
+{
+    if (!who)
+        return;
+    m_pWho = who;
+    m_iWhoID = who->ID();
+}
+
 using namespace luabind;
 
 void set_entity_health(CEntityCondition* E, float h) { E->health() = h; }

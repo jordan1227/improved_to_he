@@ -152,6 +152,22 @@ public:
     CCharacterPhysicsSupport(EType atype, CEntityAlive* aentity);
     virtual ~CCharacterPhysicsSupport();
 
+    // NLC: a frozen body ( docs/ANOMALY_VISUALS_DESIGN.md 5.12d E ). It keeps the pose it died in as one solid piece and stands frozen to the ground until
+    // something hits it hard enough; when it thaws it becomes the usual body in the same pose. It is saved as that usual body
+    bool nlc_stands() const; // ground under it
+    void nlc_statue_want(); // it is about to be killed by the cold
+    bool nlc_statue_wanted() const; // just now
+    IC bool nlc_statue() const { return m_nlc_statue.on; }
+    void nlc_statue_loosen(); // off the ground, it stands freely
+    void nlc_statue_pieces(const Fvector& push); // it is gone now: the pieces and their sound, the caller removes the body
+    void nlc_statue_shatter() { m_nlc_statue.on ? nlc_statue_harm(1.f, Fvector{}) : void(); }
+    void nlc_statue_wake(); // it sleeps although somebody has run into it, or it has to break yet
+    void nlc_statue_held() { m_nlc_statue.speed = 0.f; } // a telekinesis stops it in the air: not an impact
+    IC bool nlc_statue_gone() const { return m_nlc_statue.gone; } // in pieces, its object goes within the next frames
+    bool nlc_statue_thaw(); // false = not now: somebody drags it
+    bool nlc_statue_touched(const dGeomID other, const CEntityAlive* alive); // from a contact; true = that contact has to count, the statue goes over
+    virtual bool nlc_saved_states(xr_vector<SPHNetState>& states);
+
     IC physics_shell_animated* animation_collision() { return m_physics_shell_animated; }
     IC const physics_shell_animated* animation_collision() const { return m_physics_shell_animated; }
 
@@ -175,4 +191,38 @@ private:
     IC bool DoCharacterShellCollide();
 
     void update_animation_collision();
+
+    struct SNlcStatue
+    {
+        bool on{};
+        u32 want{}; // when it was asked for
+        xr_vector<Fmatrix> pose; // of every bone, model space
+        float run{2.5f}, shots{12.f}; // [nlc_ice_statue]
+        float load{}; // what it has taken while it stands, m/s; it goes over at NLC_STATUE_HOLD
+        Fvector knock_dir{};
+        float knock{}; // somebody ran into it, m/s; done in the next update
+        u32 knock_at{}, rest_at{}, dust_at{}, made_at{};
+        float speed{}; // in the last update
+        // 5.12j: it breaks to pieces at harm 1
+        float litres{}, size{1.f}; // of its body, size: how much it stands against a man
+        float harm{}, fall{7.f};
+        Fvector push{}; // m/s, for the pieces
+        u32 break_at{};
+        bool whole{}, gone{}; // it must not break; it has
+    } m_nlc_statue;
+    ref_sound m_nlc_statue_snd, m_nlc_break_snd; // [nlc_ice_statue] impact_sound, break_sound
+    struct SNlcPart // a bone with a body of its own
+    {
+        u16 bone;
+        Fvector center; // model space
+        float litres;
+    };
+    void nlc_statue_parts(xr_vector<SNlcPart>& parts) const;
+    void nlc_statue_harm(float harm, const Fvector& push);
+    bool nlc_statue_break();
+    bool nlc_dragged() const;
+    bool nlc_statue_make();
+    void nlc_statue_update();
+    void nlc_statue_hit(const SHit& H);
+    void nlc_statue_topple(const Fvector& dir, float speed);
 };

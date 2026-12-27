@@ -1,0 +1,57 @@
+#include "common.h"
+#include "nlc_film.h"
+
+// NLC: something has touched the film ( docs/ANOMALY_VISUALS_DESIGN.md 5.20 C ): a soft front runs outwards from there at 2 m/s and lights the folds from
+// below; where it reaches the outline, the outline glows up for a moment. Added after the lighting.
+// vertex red: strength of the zone ( 0 weak .. 1 strong ), green: 0 Kisel, 1 the fruit punch
+
+uniform float4 nlc_ptcl_touch; // per draw: xy: m from the middle, z: s since the touch, w: 1 = a thing fell in, less = somebody wades
+uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio ( nlc_particle.h )
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+p_particle_out main(v2p_nlc_film I)
+{
+    SNlcFilm F = nlc_film_at(I);
+    clip(F.keep - 0.01f);
+
+    const float s = saturate(I.c.r), size = saturate(nlc_ptcl_touch.w);
+    const float2 x = F.x + nlc_film_own();
+
+    float d = max(length(F.x - nlc_ptcl_touch.xy) + (nlc_film_cloud(F, x, 1.5f).g - 0.5f) * 0.5f, 0.0f);
+    float late = nlc_ptcl_touch.z - d * 0.5f; // s since the front was here
+    clip(late + 0.05f);
+    [branch] if (late > 1.2f) discard; // long past
+
+    float fold = nlc_film_fold(F, nlc_film_creep(F, x));
+    fold *= fold;
+    float mask = nlc_film_mask(F, x, s);
+    float thick = mask * nlc_film_thick(F, x, s);
+
+    // how far it gets: 1.15, 1.5, 3.2 m. The weak one ( 5.21 C ) fades slower and the damp ground between its spots takes part
+    const float weak = saturate(1.0f - s * 2.0f);
+    thick = max(thick * 1.4f, 0.38f * weak * mask);
+    float reach = (s < 0.5f ? lerp(1.15f, 1.5f, s * 2.0f) : lerp(1.5f, 3.2f, s * 2.0f - 1.0f)) * size;
+    reach = max(reach, 0.5f);
+    float front = nlc_ss(-0.05f, 0.07f, late) * exp(-max(late, 0.0f) * lerp(5.0f, 4.2f, weak)) * exp(-d * d / (reach * reach + 0.01f)) * (0.25f + 0.95f * fold) * saturate(thick);
+
+    // weak: a few parts near the touch, average: parts of it, strong: all round, but broken
+    float rim = nlc_ss(0.10f, 0.34f, mask) * (1.0f - nlc_ss(0.36f, 0.66f, mask)) * (0.10f + 1.05f * nlc_ss(0.36f, 0.66f, nlc_film_cloud(F, x + 3.0f, 1.9f).g)) * (0.55f + 0.6f * fold);
+    float parts = s < 0.25f ? 0.45f * nlc_ss(0.50f, 0.62f, nlc_film_cloud(F, x + 5.0f, 0.9f).r) * exp(-d * d / 5.76f) : s < 0.75f ? 0.80f * nlc_ss(0.44f, 0.58f, nlc_film_cloud(F, x + 5.0f, 0.9f).r) : 0.95f;
+    rim *= parts * nlc_ss(-0.02f, 0.14f, late) * (1.0f - nlc_ss(0.12f, 0.75f, late)) * nlc_ss(0.6f, 1.0f, size);
+
+    const float day = saturate(nlc_ptcl_env.x + nlc_ptcl_env.y);
+    float3 colour = I.c.g > 0.5f ? float3(0.33f, 1.0f, 0.24f) * lerp(0.87f, 0.30f, day) : float3(0.60f, 0.36f, 1.0f) * lerp(0.32f, 0.20f, day);
+    float3 glow = colour * ((front * lerp(0.6f, 1.0f, size) + rim) * max(lerp(0.75f, 1.0f, s), weak) * F.keep * I.c.a * I.fog * I.fog);
+    float lum = dot(glow, 0.333f);
+    clip(lum - 0.0005f);
+
+    p_particle_out O;
+    O.main = float4(glow, saturate(lum));
+    O.additional = 0.0f;
+    return O;
+}

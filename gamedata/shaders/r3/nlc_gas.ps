@@ -1,0 +1,38 @@
+// NLC: the gas over the fruit punch while there is no haze ( docs/ANOMALY_VISUALS_DESIGN.md 5.11c B, the haze is ssfx_haze_gas ): a lit puff as nlc_cold.ps, in its
+// own shadow below and lit by the pool from there. nlc_ptcl_class.z: strength of the zone ( .30 / .60 / 1, 0: no pool ), w: radius of the pool; nlc_ptcl_at.xyz: its middle
+#include "common.h"
+#include "nlc_particle.h"
+#include "soft_particles.h"
+
+uniform float4 nlc_ptcl_at;
+uniform float4 nlc_ptcl_up; // xyz: normal of the ground
+uniform float4 nlc_ptcl_out, nlc_ptcl_out2;
+#include "nlc_gas_reach.h"
+
+// it ends at walls, steps and edges, and under the floor
+float nlc_gas_room(v2p_nlc_particle I)
+{
+    if (ui3d_mode.x > 0.5f)
+        return 1.0f;
+    const float3 d = I.Pw - nlc_ptcl_at.xyz;
+    return nlc_gas_reach(nlc_ptcl_out, nlc_ptcl_out2, d.xz) * smoothstep(-0.35f, -0.05f, dot(d, nlc_ptcl_up.xyz));
+}
+
+float3 nlc_gas_light(float3 rgb, v2p_nlc_particle I)
+{
+    if (ui3d_mode.x > 0.5f)
+        return rgb;
+    // thinner towards its upper edge: lit, else in its own shadow
+    const float up = s_base.SampleLevel(smp_base, I.tc0 - float2(0.0f, 0.035f), 0).a, here = s_base.SampleLevel(smp_base, I.tc0, 0).a;
+    rgb *= pow(clamp(0.92f + 0.9f * (here - up), 0.4f, 1.35f), 0.526f);
+
+    const float s = nlc_ptcl_class.z;
+    const float beat = 0.5f - 0.5f * cos(6.2832f * timers.x / lerp(6.2f, 2.2f, saturate(s)) + frac(nlc_ptcl_at.x * 0.137f) * 8.0f); // nlc_film_glow.ps
+    const float3 glow = float3(0.075f, 0.30f, 0.054f) * (s * (0.62f + 0.38f * beat * beat) * exp(-max(I.Pw.y - nlc_ptcl_at.y, 0.0f) / 0.27f) *
+        smoothstep(1.15f, 0.45f, length(I.Pw.xz - nlc_ptcl_at.xz) / max(nlc_ptcl_class.w, 0.1f)));
+    return pow(pow(max(rgb, 1e-4f), 1.9f) + glow * 1.12f, 0.5263f); // the draft was computed in linear light
+}
+
+#define NLC_PTCL_AFTER_LIGHT(rgb, I) nlc_gas_light(rgb, I)
+#define NLC_PTCL_ROOM(I) nlc_gas_room(I)
+#include "nlc_cold.ps"

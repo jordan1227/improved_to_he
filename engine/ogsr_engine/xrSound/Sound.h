@@ -38,6 +38,7 @@ XRSOUND_API extern int psSoundReverbMode; // 0 snd_env zones only, 1 room probe 
 XRSOUND_API extern float psSoundReverbZoneWeight;
 XRSOUND_API extern float psSoundReverbGain;
 XRSOUND_API extern float psSoundOutdoorEcho;
+XRSOUND_API extern float psSoundMatrixEcho; // NLC: 0 .. 1, the listener is in a Matrix: what is heard near him comes back late ( CCustomZone::nlc_echo_set )
 XRSOUND_API extern BOOL psSoundReverbLog;
 XRSOUND_API extern float psSoundAirAbsorption; // dB per 100 m of high-frequency loss
 XRSOUND_API extern BOOL psSoundDelay; // speed-of-sound delay for distant sounds
@@ -176,6 +177,10 @@ public:
     float nlc_ai_dist{};
     bool nlc_ai_noclip{};
     float nlc_hear_k{1.f}; // NLC: per-play audible gain only (the AI volume stays): the player's steps, snd_steps_k
+    // NLC (docs/ANOMALY_VISUALS_DESIGN.md 5.5g): the sound fades to nothing over this last share of its range (0 = as the
+    // distance model leaves it: a quiet loop then starts with a jump); audible range x this. The AI range stays
+    float nlc_fade{};
+    float nlc_reach{1.f};
 
 public:
     ref_sound_data();

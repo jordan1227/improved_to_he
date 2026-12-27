@@ -1,5 +1,6 @@
 #pragma once
 #include "control_combase.h"
+#include "nlc_run_out.h"
 
 class CControlRunAttack : public CControl_ComCustom<>
 {
@@ -17,6 +18,11 @@ class CControlRunAttack : public CControl_ComCustom<>
     s8 m_cycle_state{-1};
     bool m_nlc_anomaly_commit{}; // NLC: this lunge lifted the anomaly restrictions (restored on release)
     u32 m_nlc_force_until{};
+    SNlcRunOut m_nlc_run; // the way of this charge, as long as its clip plays
+    Fvector m_nlc_run_to{};
+    float m_nlc_run_speed{}; // m/s
+    bool m_nlc_run_again{}; // its way was taken away and built anew once
+    bool m_nlc_run_short{}, m_nlc_run_over{}; // the way is shorter than the clip; nothing left to run: it ends once the clip has hit
     float m_nlc_force_min{2.f};
 
 public:
@@ -26,8 +32,11 @@ public:
     virtual void on_event(ControlCom::EEventType, ControlCom::IEventData*);
     virtual void activate();
     virtual void on_release();
+    virtual void update_frame();
     virtual bool check_start_conditions();
 
+    // it is carried along its line: nothing may take its path away ( CAnomalyDetector, as with the snork's roll )
+    bool nlc_charging() { return is_active() && m_nlc_run.running(); }
     // NLC: bloodsucker tactics (lunge ready) and cloak radius; the same floors as check_start_conditions
     u32 time_next_attack() const { return m_time_next_attack; }
     // NLC polish pass: until `until` the lunge ignores its cooldown and the moving test, and may start from `dmin`

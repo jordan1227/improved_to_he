@@ -162,13 +162,14 @@ void CStalkerAnimationManager::play_legs()
     // legs clip are scaled together, so the feet do not slide (the step sounds follow the blend speed)
     if (legs().blend())
     {
-        const float limp_k = nlc_limp_speed_k();
-        if (limp_k != 1.f)
+        const float limp_k = nlc_limp_speed_k() * object().nlc_cold_speed_k(); // the cold of Snezhnaya, also when he is crouched
+        if (limp_k != 1.f || m_nlc_legs_k != 1.f) // the clip that runs on gets its own speed back
         {
             if (CMotionDef* md = m_skeleton_animated->LL_GetMotionDef(legs().blend()->motionID))
                 legs().blend()->speed = md->Speed() * limp_k;
             speed *= limp_k;
         }
+        m_nlc_legs_k = limp_k;
     }
 
     if (fis_zero(speed))
@@ -201,12 +202,25 @@ void CStalkerAnimationManager::update_impl()
     torso().synchronize(m_skeleton_animated, m_legs);
 }
 
+// NLC: he freezes to death in Snezhnaya: every clip runs down to nothing. He does not come back from it, so nothing is restored
+void CStalkerAnimationManager::nlc_cold_blends()
+{
+    if (!object().g_Alive() || !object().nlc_cold_stiff())
+        return;
+    const float k = object().nlc_cold_time_k();
+    for (CBlend* blend : {global().blend(), script().blend(), torso().blend(), legs().blend(), head().blend()})
+        if (blend)
+            if (CMotionDef* md = m_skeleton_animated->LL_GetMotionDef(blend->motionID))
+                blend->speed = md->Speed() * k;
+}
+
 void CStalkerAnimationManager::update()
 {
     START_PROFILE("stalker/client_update/animations")
     //try
     //{
         update_impl();
+        nlc_cold_blends();
     /*}
     catch (...)
     {

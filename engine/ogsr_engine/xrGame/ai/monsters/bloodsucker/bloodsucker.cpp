@@ -783,8 +783,18 @@ void CAI_Bloodsucker::Hit(SHit* pHDS)
     }
 }
 
+// its two models have separate clips, so the change must be over before it stiffens
+void CAI_Bloodsucker::nlc_on_stiffen()
+{
+    m_nlc_tac.want = false;
+    m_nlc_tac.force_vis = unset;
+    stop_invisible_predator();
+}
+
 void CAI_Bloodsucker::start_invisible_predator()
 {
+    if (nlc_cold_stiff()) // NLC
+        return;
     state_invisible = true;
     predator_start();
 }

@@ -29,24 +29,25 @@ local npc_restrictors_need_update	= {}
 
 local total_arts, string_arts = 0, ""
 
+-- sivol: weak in the south, strong in the north ( docs/ANOMALY_VISUALS_DESIGN.md 5.33 ); ice has its own table below, only new sets
 local anom_suffixes={
-	["l01_escape"				]={_weak=45, _average=35, _strong=20},
-	["l02_garbage"				]={_weak=40, _average=40, _strong=20},
-	["l03_agroprom"				]={_weak=35, _average=35, _strong=30},
+	["l01_escape"				]={_weak=80, _average=18, _strong=2},
+	["l02_garbage"				]={_weak=65, _average=30, _strong=5},
+	["l03_agroprom"				]={_weak=55, _average=35, _strong=10},
 	["l03u_agr_underground"		]={_weak=20, _average=50, _strong=30},
-	["l04_darkvalley"			]={_weak=30, _average=40, _strong=30},
-	["k01_darkscape"			]={_weak=35, _average=35, _strong=30},
+	["l04_darkvalley"			]={_weak=45, _average=40, _strong=15},
+	["k01_darkscape"			]={_weak=45, _average=40, _strong=15},
 	["l04u_labx18"				]={_weak=20, _average=50, _strong=30},
-	["l05_bar"					]={_weak=35, _average=35, _strong=30},
-	["l06_rostok"				]={_weak=25, _average=50, _strong=25},
-	["l07_military"				]={_weak=20, _average=50, _strong=30},
-	["l08_yantar"				]={_weak=20, _average=50, _strong=30},
+	["l05_bar"					]={_weak=40, _average=45, _strong=15},
+	["l06_rostok"				]={_weak=35, _average=45, _strong=20},
+	["l07_military"				]={_weak=25, _average=50, _strong=25},
+	["l08_yantar"				]={_weak=30, _average=45, _strong=25},
 	["l08u_brainlab"			]={_weak=20, _average=50, _strong=30},
 	["l10_radar"				]={_weak=10, _average=50, _strong=40},
-	["limansk"					]={_weak=20, _average=50, _strong=30},
-	["lost_village"				]={_weak=40, _average=50, _strong=10},
-	["marsh"					]={_weak=50, _average=40, _strong=10},
-	["red_forest"				]={_weak=20, _average=50, _strong=30},
+	["limansk"					]={_weak=15, _average=50, _strong=35},
+	["lost_village"				]={_weak=45, _average=45, _strong=10},
+	["marsh"					]={_weak=75, _average=22, _strong=3},
+	["red_forest"				]={_weak=15, _average=50, _strong=35},
 	["warlab"					]={_weak=20, _average=50, _strong=30},
 	["labx10"					]={_weak=20, _average=50, _strong=30},
 	["labx8"					]={_weak=20, _average=50, _strong=30},
@@ -56,14 +57,39 @@ local anom_suffixes={
 	["deadcity"					]={_weak=10, _average=50, _strong=40},
 	["av_peshera"				]={_weak=20, _average=50, _strong=30},
 	["l10u_bunker"				]={_weak=20, _average=50, _strong=30},
-	["l11_pripyat"				]={_weak=1, _average=50, _strong=49},
-	["l12_stancia_new"			]={_weak=1, _average=50, _strong=49},
-	["l12_stancia_2_new"		]={_weak=1, _average=50, _strong=49},
+	["l11_pripyat"				]={_weak=5, _average=45, _strong=50},
+	["l12_stancia_new"			]={_weak=1, _average=45, _strong=54},
+	["l12_stancia_2_new"		]={_weak=1, _average=45, _strong=54},
 	["l12u_control_monolith"	]={_weak=1, _average=50, _strong=49},
 	["l12u_sarcofag"			]={_weak=1, _average=50, _strong=49}
 	}
 
 local exclusive_chance=5
+-- sivol: Snezhnaya by level, rare and weak in the south, more and stronger towards the north (docs/ANOMALY_VISUALS_DESIGN.md 5.32).
+-- chance: % of the level's random anomalies; a level that is not here has exclusive_chance and its row of anom_suffixes
+local ice_levels={
+	l01_escape            = {chance=1, _weak=90, _average=10, _strong=0},
+	marsh                 = {chance=2, _weak=80, _average=20, _strong=0},
+	l02_garbage           = {chance=2, _weak=75, _average=25, _strong=0},
+	l03_agroprom          = {chance=2, _weak=65, _average=30, _strong=5},
+	l04_darkvalley        = {chance=3, _weak=55, _average=35, _strong=10},
+	k01_darkscape         = {chance=3, _weak=55, _average=35, _strong=10},
+	lost_village          = {chance=3, _weak=55, _average=35, _strong=10},
+	l08_yantar            = {chance=3, _weak=30, _average=50, _strong=20},
+	l05_bar               = {chance=4, _weak=30, _average=50, _strong=20},
+	l06_rostok            = {chance=4, _weak=30, _average=50, _strong=20},
+	l07_military          = {chance=4, _weak=20, _average=50, _strong=30},
+	hospital              = {chance=4, _weak=80, _average=15, _strong=5},
+	aver                  = {chance=5, _weak=30, _average=50, _strong=20},
+	red_forest            = {chance=6, _weak=15, _average=50, _strong=35},
+	limansk               = {chance=6, _weak=15, _average=50, _strong=35},
+	l10_radar             = {chance=6, _weak=10, _average=50, _strong=40},
+	deadcity              = {chance=6, _weak=10, _average=50, _strong=40},
+	generators            = {chance=7, _weak=10, _average=40, _strong=50},
+	l11_pripyat           = {chance=7, _weak=5, _average=45, _strong=50},
+	l12_stancia_new       = {chance=7, _weak=0, _average=45, _strong=55},
+	l12_stancia_2_new     = {chance=7, _weak=0, _average=45, _strong=55},
+	}
 
 local anoms_sections={
 	greedy			={"greedy",{shtype=0,radius=3,center={0,0,0}}},
@@ -836,9 +862,9 @@ function sync_mon() -- sync main
 end 
 
 local anoms_difficulty_koef = {
-	[0] = 0.75,
-	[1] = 0.8,
-	[2] = 0.85,
+	[0] = 0.85,
+	[1] = 0.87,
+	[2] = 0.88,
 	[3] = 0.9
 	}
 -- sivol (docs/ANOMALY_DESIGN.md 27): spawn helpers shared by the ordinary fill (spawn_rand_anom) and the extra spawns
@@ -864,7 +890,7 @@ end
 
 -- zone radius by section name, built once from anoms_sections (3 m for anything else)
 local section_radius
-local function radius_of_section(sec)
+function radius_of_section(sec) -- sivol: also for sivol.spawn_anomaly_near
 	if not section_radius then
 		section_radius = {}
 		for _,v in pairs(anoms_sections) do
@@ -873,6 +899,8 @@ local function radius_of_section(sec)
 				section_radius[anom_prefix..v[1]..suf] = v.tier_radius and v.tier_radius[suf] or r
 			end
 		end
+		section_radius["zone_ice"], section_radius["zone_ice_weak"] = 4, 3
+		section_radius["zone_ice_average"], section_radius["zone_ice_strong"] = 3.5, 4
 	end
 	return section_radius[sec] or 3
 end
@@ -1306,6 +1334,7 @@ function generate_arts()
 	end
 end
 function check_coordinates_arts(pos,lname)
+	if bind_greedy.guards(pos) then return false end -- sivol: a Greedy would lie on it
 	if #arts_spawn_restr > 0 then
 		for _,v in ipairs(arts_spawn_restr) do
 			local axis_y = #v == 1 and v[1]
@@ -1618,14 +1647,20 @@ function spawn_anomaly(section, pos, gv, lv, shape,status,offs,generated)
 	return sobj 
 end
 
+local ICE_RADIUS = {_weak=3, _average=3.5, _strong=4}
+
 function spawn_rand_anom(pos,gv,lv,status)
 	local lname=level.name()
 	local offs=false
 	local shape1={}
 	local section="zone_ice"
 	local akey -- sivol: anoms_sections key, for the teleport exit clearance (docs 35)
-	if exclusive_chance>lua_random(100) then 
-		shape1={shtype=0,radius=4,center={0,0,0}}
+	local ice=ice_levels[lname]
+	if math.random(100)<=(ice and ice.chance or exclusive_chance) then
+		-- sivol: Snezhnaya has three strengths (docs/ANOMALY_VISUALS_DESIGN.md 5.12b); without a tier table the section without a suffix = strong
+		local suffix=pick_suffix(ice and {_weak=ice._weak, _average=ice._average, _strong=ice._strong} or anom_suffixes[lname])
+		section=section..suffix
+		shape1={shtype=0,radius=ICE_RADIUS[suffix] or 4,center={0,0,0}}
 	else
 		local suffix=pick_suffix(anom_suffixes[lname])
 		local rnd
@@ -1721,7 +1756,7 @@ function set_online_anomaly_status(obj_id,status)
 	local obj = client_obj(obj_id)
 	local disable = ( status=="off" or status=="del" )
   
-	anom_disabled[obj_id] = disable if sivol_tide then sivol_tide.on_amk_status(obj_id, status) end if sivol_silence then sivol_silence.on_amk_status(obj_id, status) end if bind_greedy and bind_greedy.on_amk_status then bind_greedy.on_amk_status(obj_id, status) end -- sivol: docs/ANOMALY_DESIGN.md 16
+	anom_disabled[obj_id] = disable if sivol_tide then sivol_tide.on_amk_status(obj_id, status) end if sivol_silence then sivol_silence.on_amk_status(obj_id, status) end if sivol_chill then sivol_chill.on_amk_status(obj_id, status) end if bind_greedy and bind_greedy.on_amk_status then bind_greedy.on_amk_status(obj_id, status) end -- sivol: docs/ANOMALY_DESIGN.md 16
   
 	if obj then
 		if disable then                  
@@ -1778,6 +1813,7 @@ end
 
 
 function after_blow_on()
+	if bind_greedy and bind_greedy.on_emission then bind_greedy.on_emission() end -- sivol: the Greedies give back what they owe
 	--ODS("[~T/~B]. #DBG: 64K enum 3, включение аномалий.")
 	local func=function(sobj, parms, map)
 		local status=get_anomaly_status(sobj)

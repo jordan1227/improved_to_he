@@ -6,6 +6,13 @@
 #include "PHDisabling.h"
 #include "PhysicsShell.h"
 
+// NLC: slow fall ( CPHCharacter::nlc_set_slow_fall ): the downward acceleration after the first metres, at this speed down ( m/s )
+constexpr float NLC_SLOW_FALL_FREE = 1.5f;
+IC float nlc_slow_fall_accel(float down, float speed, float gravity)
+{
+    return down > speed ? -std::min((down - speed) * 4.f, gravity) : std::min((speed - down) * 4.f, gravity);
+}
+
 class CPhysicsShellHolder;
 class CClimableObject;
 class CGameObject;
@@ -131,6 +138,9 @@ public:
     virtual void nlc_launch_stop() {}
     virtual u32 nlc_launch_steps() const { return 0; }
     virtual void nlc_launch_restore(u32 steps) {} // after steps run on the side (ActivateBoxDynamic)
+    // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.10b ): once it has fallen NLC_SLOW_FALL_FREE m, the speed eases to this many m/s; 0 = off
+    virtual void nlc_set_slow_fall(float speed) {}
+    virtual float nlc_fallen() const { return 0.f; } // m below the highest point of this fall, only while the slow fall is on
     virtual bool JumpState() = 0;
     virtual EEnvironment CheckInvironment() = 0;
     virtual bool ContactWas() = 0;

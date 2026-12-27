@@ -80,6 +80,7 @@ private:
     bool nlc_own_bullet(u16 shooter) const { return m_pOwner && m_pOwner->ID() == shooter; }
     void nlc_fuse_register(bool on);
     void nlc_detonate(CObject* who, LPCSTR by);
+    u16 m_nlc_lit{u16(-1)}; // the anomaly that sets it off as soon as it is there ( docs/ANOMALY_VISUALS_DESIGN.md 5.21 D )
 
 protected:
     float m_safe_dist_to_explode;

@@ -101,6 +101,8 @@ BOOL CExplosiveRocket::net_Spawn(CSE_Abstract* DC)
     box.set(max_size, max_size, max_size);
     box.mul(3.f);
     CExplosive::SetExplosionSize(box);
+    u32 lit;
+    m_nlc_lit = sscanf_s(cName().c_str(), "nlc_lit_%u", &lit) == 1 ? u16(lit) : u16(-1); // NLC
     return result;
 }
 
@@ -160,6 +162,12 @@ void CExplosiveRocket::OnH_B_Independent(bool just_before_destroy)
 
 void CExplosiveRocket::UpdateCL()
 {
+    if (m_nlc_lit != u16(-1) && !H_Parent() && !getDestroy())
+    {
+        CObject* zone = Level().Objects.net_Find(m_nlc_lit);
+        m_nlc_lit = u16(-1);
+        nlc_detonate(zone, "an anomaly");
+    }
     if (eCollide == m_eState)
     {
         CExplosive::UpdateCL();

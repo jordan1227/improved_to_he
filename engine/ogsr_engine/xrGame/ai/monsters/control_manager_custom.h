@@ -107,6 +107,14 @@ public:
     }
 
     void critical_wound(LPCSTR anim, float speed_k = 1.f); // NLC: speed_k
+    void nlc_jump_cut(); // NLC: a jump of its own ends now, in any stage
+    bool nlc_charges(); // NLC: in the running attack
+    void nlc_charge_cut(); // NLC: it ends now
+    float nlc_critical_clip(LPCSTR anim, float speed_k); // NLC
+    float nlc_critical_run_out(const Fvector& dir, float far_m, float near_m, float time); // NLC: CControlCriticalWound::nlc_run_out
+    bool nlc_critical_run_lost(); // CControlCriticalWound::nlc_run_lost
+    void nlc_critical_end();
+    void nlc_critical_held(const Fvector& to, float pace); // CControlCriticalWound::nlc_held
 
     void remove_links(CObject* object);
 

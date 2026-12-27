@@ -1,0 +1,43 @@
+// NLC: flames of the anomalies ( docs/ANOMALY_VISUALS_DESIGN.md 5.2d ). Added light that also covers a little of what is behind it: purely
+// additive fire turns white and thin before a bright sky. The sheet is on black, its colour is the glow. A short soft fade against
+// the ground ( soft_particles.h would dim everything within 0.4 m of it: the foot of the pillar would be gone )
+#include "common.h"
+
+struct v2p
+{
+    float2 tc0 : TEXCOORD0;
+    float4 c : COLOR0;
+    float4 hpos : SV_Position;
+    float fog : FOG;
+    float4 tctexgen : TEXCOORD1;
+};
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+#define NLC_FIRE_GLOW 1.35f
+#define NLC_FIRE_COVER 0.5f
+
+p_particle_out main(v2p I)
+{
+    float3 col = I.c.rgb * s_base.Sample(smp_base, I.tc0).rgb;
+    clip(max(col.r, max(col.g, col.b)) - 0.004f); // most of a cell is black
+
+    float room = gbuffer_load_depth(I.tctexgen.xy / I.tctexgen.w) - I.tctexgen.w;
+    if (room < -0.2f)
+        room = 1.0f; // sky: not in the depth buffer
+    float k = saturate(room * 5.0f + 0.1f); // where a sprite cuts into the ground or a wall
+    k *= saturate((I.tctexgen.w - 0.3f) * 1.6f); // nor across the camera
+    k *= I.fog * I.fog;
+    col *= k;
+
+    p_particle_out O;
+    float cover = saturate(max(col.r, max(col.g, col.b))) * NLC_FIRE_COVER;
+    O.main = float4(col * NLC_FIRE_GLOW, cover);
+    float lum = dot(col, 0.333f);
+    O.additional = lum > 0.2f ? float4(0.0f, lum, 0.0f, 1.0f) : 0.0f; // as particle.ps
+    return O;
+}

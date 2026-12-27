@@ -428,6 +428,7 @@ void CRender::Render()
         }
 
         Target->ssfx_copy_pos_world(cmd_list); // NLC .210: world G-buffer for the AO, before the HUD and the rain pass
+        Target->nlc_ghost_world(cmd_list); // NLC: before the HUD too
         dsgraph.r_dsgraph_render_hud();
 
         // Snapshot scene+HUD depth for DOF. Same enable check as phase_dof.
@@ -454,6 +455,8 @@ void CRender::Render()
         Target->phase_wallmarks(cmd_list);
         Wallmarks->Render(); // wallmarks has priority as normal geometry
     }
+
+    Target->phase_nlc_tendrils_ground(cmd_list); // NLC: the Greedy's hole and dead ground
 
     {
         //	TODO: DX10: Implement DX10 rain.

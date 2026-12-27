@@ -185,6 +185,10 @@ local function watch_body(psy)
 	shader_set_custom_param("m_he_watch_rad_box", rad_box[1], rad_box[2], rad_box[3], rad_box[4])
 end
 
+-- NLC: the digits before the last change, for the slow display of a cold watch (model_clock.ps, sivol_chill.script)
+local digits, digits_at
+function digits_age() return digits_at and time_global() - digits_at or 1e6 end -- ms
+
 local function watch_update()
 	ogse_signals.get_mgr():reschedule(200)
 	if not (db.actor and db.actor:alive()) then return end
@@ -208,6 +212,14 @@ local function watch_update()
 		if edit_h ~= nil then
 			h, m = edit_h, edit_m
 		end
+	end
+	local now_digits = h * 100 + m
+	if digits ~= now_digits then
+		local old = digits or now_digits
+		digits, digits_at = now_digits, digits and time_global() or nil
+		local oh, om = math.floor(old / 100), old % 100
+		shader_set_custom_param("m_nlc_clock_old", math.floor(oh / 10) * 0.1, (oh % 10) * 0.1, math.floor(om / 10) * 0.1, (om % 10) * 0.1)
+		if digits_at and sivol_chill and sivol_chill.watch_digits_changed then sivol_chill.watch_digits_changed() end
 	end
 	shader_set_custom_param(
 		"m_digiclock",

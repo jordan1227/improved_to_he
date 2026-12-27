@@ -1,0 +1,12 @@
+-- NLC: lightning of the anomalies ( nlc_arc.ps ): glows by itself, does not fade out next to the ground
+function normal		(shader, t_base, t_second, t_detail)
+	shader:begin	("particle",	"nlc_arc")
+			: sorting	(3, false)
+			: blend		(true,blend.one,blend.one)
+			: aref 		(false,0)
+			: zb 		(true,false)
+			: fog		(false)
+	shader:dx10texture	("s_base"		,t_base)
+
+	shader:dx10sampler	("smp_base")
+end

@@ -104,6 +104,9 @@ public:
 
     void StoreVisualMatrix(const Fmatrix& world_matrix);
 
+    bool nlc_eaten_on{}; // NLC: no LOD copy, it has no holes
+    void nlc_set_eaten(u32 kind) override;
+
 protected:
     class wallmark_calculate_details
     {
