@@ -1295,12 +1295,15 @@ function process_additional_items( monster, additional_items )
 	if #additional_items == 0 then return end
 	monster:set_tip_text( "" )
 
-	local function set_tip( m )
+	-- [sivol] transfer_item is queued: object_count() still includes the items moved in this frame
+	local function set_tip( m, moved )
 		if not m then return end
-		if m:object_count() > 0 then
+		if m:object_count() - ( moved or 0 ) <= 0 then
+			m:set_tip_text( "nothing_to_cut_off" )
+		elseif find_part( m ) then
 			m:set_tip_text( "knife_need" )
 		else
-			m:set_tip_text( "nothing_to_cut_off" )
+			m:set_tip_text( "he_s_mp_search" )
 		end
 	end
 
@@ -1311,7 +1314,7 @@ function process_additional_items( monster, additional_items )
 		monster:transfer_item( item, db.actor )
 		sak.relocate_item( "in", item:section(), 1 )
 	end
-	set_tip( monster )
+	set_tip( monster, #additional_items )
 end
 
 function stop_loot_already()
@@ -1472,10 +1475,17 @@ function on_monster_death( monster, who )
 			local condition = dsh.get_next_random( "kotovod.on_monster_kill_check_parts", 55, 95 ) * 0.01
 
 			-- transfer_item shrinks the inventory, so snapshot the parts first
-			local parts = {}
+			-- [sivol] a controller's diary stays on the body for the player
+			local parts, diary_left = {}, false
 			for i = 0, mob:object_count() - 1 do
 				local item = mob:object( i )
-				if item then parts[ #parts + 1 ] = item end
+				if item then
+					if strposx( item:section(), "arc_diary" ) then
+						diary_left = true
+					else
+						parts[ #parts + 1 ] = item
+					end
+				end
 			end
 
 			for _, item in ipairs( parts ) do
@@ -1483,7 +1493,7 @@ function on_monster_death( monster, who )
 				mob:transfer_item( item, killer )
 			end
 
-			mob:set_tip_text( "nothing_to_cut_off" )
+			mob:set_tip_text( diary_left and "he_s_mp_search" or "nothing_to_cut_off" )
 		end
 	end )
 end
