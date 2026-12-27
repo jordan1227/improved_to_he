@@ -352,12 +352,13 @@ public:
     bool nlc_lay_here() const { return m_nlc_came_dead && Position().distance_to_sqr(m_nlc_came_at) < 1.f; } // a body that came online where it still lies
     void nlc_cold_clear();
     // 5.11c F: Kisel's film on its legs: called while it is in there; look 0 .. 1 = how much of it shows, it dries within dry s afterwards
-    void nlc_wet_in(float look, float dry);
+    void nlc_wet_in(float look, float dry, float film = 1.f); // film: 0 .. 1 how full it is
+    float nlc_wet_out() const; // of the film while it is outside, 0 inside
 
 private:
     struct SNlcWet
     {
-        float at{}, want{}, top{}, dry{1.f};
+        float at{}, want{}, top{}, dry{1.f}, film{1.f};
         u32 seen{}, step{}; // the last call, the last update
     } m_nlc_wet;
     class IRenderVisual* m_nlc_wet_on{}; // as m_nlc_frosted, with Kisel's film; rime wins over it

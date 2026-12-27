@@ -273,6 +273,7 @@ public:
     void nlc_film_clean(float share); // a bandage
     float nlc_film() const { return m_nlc_film[0].acid ? m_nlc_film[0].at : 0.f; }
     float nlc_film_look() const; // of it on his legs
+    float nlc_film_out() const; // of it while he is outside, 0 inside
     bool nlc_film_no_sprint() const;
     float nlc_acid_hit(CObject* zone, float burn, float wound, float suit); // one dose, before the suit. Returns the health it costs
     float m_nlc_psy_mask{1.f}; // NLC: what his mask lets through of a Matrix, from the scripts ( sivol.get_mask_psy_k )

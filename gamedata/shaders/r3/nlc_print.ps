@@ -1,0 +1,65 @@
+#include "common.h"
+#include "nlc_tendril.h"
+#include "nlc_kisel_torch.h"
+
+// NLC: one wet print out of a Kisel. a: middle, m long ( < 0 = left ), b: ahead, kind + film left, hot: s old. Output premultiplied
+
+uniform float4 nlc_print_k; // x: s until it is dry, y: m from where it is not seen, z: m of a pixel at 1 m, w: light in the torch
+uniform float4 nlc_print_glow; // x: glow, y: s it fades in, z: flare at the step, w: s it lasts
+
+float print_oval(float2 x, float2 c, float2 r, float p) { return (1.0f - pow(pow(abs(x.x - c.x) / r.x, p) + pow(abs(x.y - c.y) / r.y, p), 1.0f / p)) * min(r.x, r.y); }
+
+// m inside its edge, in the measures of a boot of 0.30 m, a paw and a hoof of 0.09 m; x: to the outside, ahead
+float print_shape(float2 x, int kind, float px, out float tread)
+{
+    tread = 1.0f;
+    if (kind == 0)
+    {
+        float d = max(print_oval(x, float2(0.004f + 0.03f * (x.y - 0.06f), 0.062f), float2(0.050f, 0.088f), 2.5f), print_oval(x, float2(0.0f, -0.107f), float2(0.036f, 0.044f), 2.6f));
+        float bar = abs(frac((x.y + 0.35f * abs(x.x)) / 0.021f) - 0.5f) * 2.0f;
+        tread = lerp(1.0f - 0.75f * tnd_ss(0.62f, 0.90f, bar), 0.82f, tnd_ss(0.003f, 0.009f, px)); // far away the grooves are finer than a pixel
+        return d;
+    }
+    x.x = abs(x.x);
+    if (kind == 1)
+        return max(print_oval(x, float2(0.0f, -0.018f), float2(0.030f, 0.023f), 2.2f), max(print_oval(x, float2(0.034f, 0.016f), float2(0.0115f, 0.017f), 2.0f), print_oval(x, float2(0.0125f, 0.036f), float2(0.0115f, 0.017f), 2.0f)));
+    return max(print_oval(x, float2(0.019f - 0.10f * max(x.y, 0.0f), 0.004f), float2(0.0165f, 0.043f), 2.3f), print_oval(x, float2(0.022f, -0.056f), float2(0.008f, 0.009f), 2.0f)); // two claws, the dew claws behind
+}
+
+float4 main(v2p_nlc_tendril I) : SV_Target
+{
+    const int3 at = int3(I.hpos.xy, 0);
+    const float4 G = s_position.Load(at);
+    if (G.z < 0.05f || s_ssfx_zbuffer.Load(at).x < 0.0199f)
+        discard; // the sky, the hands
+    const float3 P = eye_position + (I.Pw.xyz - eye_position) * (G.z / I.Pw.w), up = normalize(I.N), ahead = I.b.xyz;
+    float3 d = P - I.a.xyz;
+    const float h = dot(d, up);
+    d -= up * h;
+    const float3 N = mul((float3x3)m_inv_V, gbuf_unpack_normal(G.xy));
+    float keep = tnd_ss(0.16f, 0.07f, abs(h)) * tnd_ss(0.25f, 0.55f, dot(N, up)) * tnd_ss(nlc_print_k.y, nlc_print_k.y * 0.7f, G.z);
+    clip(keep - 0.01f);
+
+    const int kind = int(I.b.w);
+    const float left = saturate((I.b.w - kind) / 0.99f), size = abs(I.a.w), age = I.hot;
+    const float k = (kind == 0 ? 0.30f : 0.09f) / max(size, 0.01f), px = nlc_print_k.z * G.z * k;
+    const float2 m = float2(dot(d, cross(up, ahead)) * sign(I.a.w), dot(d, ahead)), own = frac(I.a.xz * 1.37f) * 31.0f;
+    float tread;
+    float e = print_shape(m * k, kind, px, tread);
+
+    // it dries from the edge in; with little film on the sole only parts of it are printed
+    const float dry = tnd_ss(0.35f, 1.0f, age / max(nlc_print_k.x, 0.1f)), far_ = kind == 0 ? 1.0f : 0.45f;
+    e += ((tnd_n(m * 55.0f + own) - 0.5f) * 0.008f - 0.022f * dry - 0.006f * (1.0f - left)) * far_;
+    const float some = tnd_ss(0.62f - 0.55f * left, 0.80f - 0.55f * left, tnd_fb(m * 17.0f + own) + 0.12f);
+    const float body = tnd_ss(-0.001f - px, 0.004f * far_ + px, e) * tread * some * (1.0f - tnd_ss(0.8f, 1.0f, dry)) * (0.55f + 0.45f * left) * keep;
+    clip(body - 0.004f);
+
+    const float rim = body * (1.0f - tnd_ss(0.004f, 0.016f, e / far_));
+    const float light = body * (0.35f + 0.65f * tnd_n(m * 60.0f + own + 9.0f)) + 0.6f * rim;
+    const float day = saturate(nlc_ptcl_env.x + nlc_ptcl_env.y), torch = nlc_kisel_torch(P);
+    float glow = (nlc_print_glow.x * 0.95f * exp(-age / nlc_print_glow.y) + nlc_print_glow.z * 1.5f * exp(-age / nlc_print_glow.w)) * lerp(0.30f, 0.42f, day);
+    glow += torch * nlc_print_k.w * lerp(0.55f, 0.12f, day) * (1.0f - dry);
+    glow *= light * (0.35f + 0.65f * left) * tnd_ss(0.0f, 0.12f, age);
+    const float fog = saturate(calc_fogging(float4(P, 1.0f)));
+    return float4(NLC_KISEL_PURPLE * glow * fog * fog, 0.48f * body * (1.0f - 0.7f * dry) * fog);
+}

@@ -18,9 +18,7 @@ struct p_particle_out
 
 #include "soft_particles.h"
 
-uniform float4 nlc_ptcl_torch0; // xyz: torch position ( world ), w: 1 / range^2 ( 0 = torch off )
-uniform float4 nlc_ptcl_torch1; // xyz: torch direction ( world ), w: cos of the half cone
-uniform float4 nlc_ptcl_torch2; // rgb: torch colour x strength, w: cos where the cone is full
+#include "nlc_torch_beam.h"
 
 // colour factor for a lit particle: weather light from the corners ( env, particle_nlc.vs ) + the player's torch per pixel,
 // blended toward 1 by the emissive share
@@ -35,8 +33,7 @@ float3 nlc_ptcl_light(float3 Pw, float env)
         float d2 = dot(L, L);
         float att = saturate(1.0f - d2 * nlc_ptcl_torch0.w);
         att *= att;
-        float cosa = dot(L * rsqrt(max(d2, 1e-4f)), nlc_ptcl_torch1.xyz);
-        float spot = smoothstep(nlc_ptcl_torch1.w, nlc_ptcl_torch2.w, cosa);
+        float spot = nlc_torch_beam(Pw);
         lit += nlc_ptcl_torch2.rgb * (att * spot);
     }
 

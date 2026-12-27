@@ -6,6 +6,7 @@
 
 #include "../../xr_3da/igame_persistent.h"
 #include "../../xr_3da/environment.h"
+#include "../../xr_3da/nlc_prints.h" // NLC
 
 #include "dxRenderDeviceRender.h"
 
@@ -1108,17 +1109,18 @@ static class nlc_ptcl_env3 final : public R_constant_setup
 } nlc_ptcl_env3;
 
 // the player's torch in world space ( ssfx_torch is in view space ): [0] position, 1 / range^2 ( 0 = off ); [1] direction,
-// cos of the half cone; [2] colour normalised x strength, cos where the cone is full ( 20 % of the way to the axis )
+// brightness; [2] colour normalised x strength x brightness, 1 / tan of the half cone. Read in nlc_torch_beam.h
 static void nlc_ptcl_torch_values(Fvector4& t0, Fvector4& t1, Fvector4& t2)
 {
     const auto& T = g_pGamePersistent->actor_torch;
     const float k = ps_ssfx_ptcl_torch >= 0.f ? ps_ssfx_ptcl_torch : nlc_ptcl_cfg().torch;
-    const bool on = !ps_ssfx_compare && k > 0.f && T.range > 0.f && T.cone > 0.01f && T.frame + 1 >= Device.dwFrame && T.frame <= Device.dwFrame;
-    const float cos_out = _cos(T.cone * 0.5f);
+    const bool on = !ps_ssfx_compare && k > 0.f && T.range > 0.f && T.cone_now > 0.01f && T.frame + 1 >= Device.dwFrame && T.frame <= Device.dwFrame;
+    const float half = std::clamp((T.cone_now + 0.0610865f) * 0.5f, 0.02f, 1.5f); // the border of light::smap_xform_calc: the picture reaches that far
+    const float b = k * T.bright;
     const float cmax = std::max({T.color.x, T.color.y, T.color.z, 0.001f});
     t0.set(T.pos.x, T.pos.y, T.pos.z, on ? 1.f / (T.range * T.range) : 0.f);
-    t1.set(T.dir.x, T.dir.y, T.dir.z, cos_out);
-    t2.set(T.color.x / cmax * k, T.color.y / cmax * k, T.color.z / cmax * k, cos_out + (1.f - cos_out) * 0.2f);
+    t1.set(T.dir.x, T.dir.y, T.dir.z, T.bright);
+    t2.set(T.color.x / cmax * b, T.color.y / cmax * b, T.color.z / cmax * b, 1.f / tanf(half));
 }
 
 static class nlc_ptcl_torch0 final : public R_constant_setup
@@ -1150,6 +1152,16 @@ static class nlc_ptcl_torch2 final : public R_constant_setup
         cmd_list.set_c(C, t2);
     }
 } nlc_ptcl_torch2;
+
+// how a Kisel lights up in it ( nlc_film_dim.ps ): weak, average, strong
+static class nlc_kisel_glow final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        const Fvector& k = nlc_prints_cfg().torch_film;
+        cmd_list.set_c(C, k.x, k.y, k.z, 0.f);
+    }
+} nlc_kisel_glow;
 
 // NLC: SSS 23 compare toggle, x = 1 when the passes are skipped ( consumers use neutral values ). Also 1 while the true
 // PiP scope view records: its AO / IL / screen-space shadows / water reflections do not exist ( docs/SCOPE_TRUE_PIP_DESIGN.md 4.9 )
@@ -1553,6 +1565,7 @@ void CBlender_Compile::SetMapping() const
     r_Constant("nlc_ptcl_torch0", &nlc_ptcl_torch0);
     r_Constant("nlc_ptcl_torch1", &nlc_ptcl_torch1);
     r_Constant("nlc_ptcl_torch2", &nlc_ptcl_torch2);
+    r_Constant("nlc_kisel_glow", &nlc_kisel_glow);
     r_Constant("ssfx_extra2", &ssfx_extra2); // NLC
     r_Constant("ssfx_fog_atmo", &ssfx_fog_atmo); // NLC: fog redesign
     r_Constant("ssfx_fog_gate", &ssfx_fog_gate);

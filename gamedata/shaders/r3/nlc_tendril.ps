@@ -6,8 +6,7 @@
 
 Texture2D s_scene; // the scene before the forward pass
 uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio ( 0 underground )
-uniform float4 nlc_ptcl_torch0; // xyz: the torch, w: 1 / range^2 ( 0 = off )
-uniform float4 nlc_ptcl_torch1; // xyz: its direction, w: cos of the half cone
+#include "nlc_torch_beam.h"
 
 float3 light_here(int2 at, float z, float rad)
 {
@@ -56,7 +55,7 @@ float4 main(v2p_nlc_tendril I) : SV_Target
     float3 T = nlc_ptcl_torch0.xyz - I.Pw.xyz;
     float Td = max(length(T), 0.01f);
     T /= Td;
-    float torch = nlc_ptcl_torch0.w > 0.0f ? saturate(1.0f - Td * Td * nlc_ptcl_torch0.w) * tnd_ss(nlc_ptcl_torch1.w, lerp(nlc_ptcl_torch1.w, 1.0f, 0.3f), dot(-T, nlc_ptcl_torch1.xyz)) : 0.0f;
+    float torch = nlc_ptcl_torch0.w > 0.0f ? saturate(1.0f - Td * Td * nlc_ptcl_torch0.w) * nlc_torch_beam(I.Pw.xyz) : 0.0f;
     float sun = saturate(nlc_ptcl_env.y);
     float3 L = normalize(T * torch * 2.0f - normalize(L_sun_dir_w) * sun + float3(0.0f, 0.02f, 0.0f));
     float key = saturate(torch * 2.0f + sun);

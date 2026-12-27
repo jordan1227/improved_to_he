@@ -1,10 +1,12 @@
 #include "common.h"
 #include "nlc_film.h"
+#include "nlc_kisel_torch.h"
 
 // NLC: Kisel where no light of the sky comes ( docs/ANOMALY_VISUALS_DESIGN.md 5.21 B ): its folds shimmer by themselves, a very faint purple. A fifth of what
-// a touch lights ( nlc_film_wave.ps ). In the open there is nothing of it, by night neither. Added after the lighting. vertex red: strength of the zone
+// a touch lights ( nlc_film_wave.ps ). In the open there is nothing of it, by night neither. And everywhere they light up in the player's
+// torch ( 5.36 ). Added after the lighting. vertex red: strength of the zone
 
-uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio ( nlc_particle.h )
+uniform float4 nlc_kisel_glow; // xyz: in the torch: weak, average, strong ( misc\nlc_acids.ltx [nlc_prints] )
 
 struct p_particle_out
 {
@@ -14,19 +16,21 @@ struct p_particle_out
 
 p_particle_out main(v2p_nlc_film I)
 {
-    float dim = 1.0f - nlc_ss(0.10f, 0.40f, gbuf_unpack_hemi(s_position.SampleLevel(smp_nofilter, I.tctexgen.xy / I.tctexgen.w, 0).w));
-    clip(dim - 0.01f);
+    const float4 G = s_position.SampleLevel(smp_nofilter, I.tctexgen.xy / I.tctexgen.w, 0);
+    const float dim = 1.0f - nlc_ss(0.10f, 0.40f, gbuf_unpack_hemi(G.w)), day = saturate(nlc_ptcl_env.x + nlc_ptcl_env.y);
+    const float s = saturate(I.c.r);
+    float torch = nlc_kisel_torch(eye_position + (I.Pw - eye_position) * (G.z / I.tctexgen.w)) * 0.55f * lerp(1.0f, lerp(0.2f, 1.0f, dim), day);
+    torch *= s < 0.5f ? lerp(nlc_kisel_glow.x, nlc_kisel_glow.y, s * 2.0f) : lerp(nlc_kisel_glow.y, nlc_kisel_glow.z, s * 2.0f - 1.0f);
+    clip(max(dim - 0.01f, torch - 0.002f));
     SNlcFilm F = nlc_film_at(I);
     clip(F.keep - 0.01f);
 
-    const float s = saturate(I.c.r);
     const float2 x = F.x + nlc_film_own();
     float fold = nlc_film_fold(F, nlc_film_creep(F, x));
     float swell = 0.72f + 0.28f * sin(timers.x * 0.7f + 6.0f * nlc_film_cloud(F, x + timers.x * 0.02f, 0.5f).g);
     float f = saturate(nlc_film_mask(F, x, s) * nlc_film_thick(F, x, s) * 1.4f) * (0.10f + 0.90f * fold * fold) * swell;
 
-    const float day = saturate(nlc_ptcl_env.x + nlc_ptcl_env.y);
-    float3 glow = float3(0.60f, 0.36f, 1.0f) * (lerp(0.32f, 0.20f, day) * 0.20f * f * dim * F.keep * I.c.a * I.fog * I.fog);
+    float3 glow = NLC_KISEL_PURPLE * ((lerp(0.32f, 0.20f, day) * 0.20f * dim + torch) * f * F.keep * I.c.a * I.fog * I.fog);
     float lum = dot(glow, 0.333f);
     clip(lum - 0.0003f);
 

@@ -296,6 +296,7 @@ void CRenderTarget::phase_pip_combine(CBackend& cmd_list, R_dsgraph_structure& s
     if (ps_ssfx_haze_order == 0)
         phase_ssfx_haze(cmd_list);
 
+    phase_nlc_prints(cmd_list); // NLC: out of a Kisel
     phase_nlc_tendrils(cmd_list); // NLC: the Greedy
 
     // B2.3: rain streaks, splashes, impact splashes and thunderbolts, drawn only ( the main pass steps them ); on the

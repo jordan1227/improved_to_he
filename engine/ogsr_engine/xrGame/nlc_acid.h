@@ -32,4 +32,6 @@ struct SNlcAcid
 const SNlcAcid* nlc_acid(LPCSTR section); // stays valid; null = there is no such section
 int nlc_acids_reload(); // from the file; how many, all zones on the level follow at once
 void nlc_acid_blast(const Fvector& at, CObject* who); // something of his exploded there
+class CEntityAlive;
+void nlc_print_step(CEntityAlive* who, const Fvector& foot, bool left_foot, float film); // it sets a foot down with so much film on it ( 5.36 )
 bool nlc_acid_blast_test(); // as if it had in the middle of the nearest bath

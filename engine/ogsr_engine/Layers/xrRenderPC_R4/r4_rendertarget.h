@@ -395,6 +395,10 @@ public:
     void nlc_tendrils_create();
     void phase_nlc_tendrils_ground(CBackend& cmd_list);
     bool phase_nlc_tendrils(CBackend& cmd_list); // true = drawn, targets have to be set again
+    ref_shader s_nlc_print; // NLC: prints out of a Kisel ( r4_rendertarget_phase_nlc_prints.cpp )
+    ref_geom g_nlc_print;
+    void nlc_prints_create();
+    void phase_nlc_prints(CBackend& cmd_list); // into rt_Generic_0; the caller sets its targets again
     ref_shader s_nlc_lens; // NLC: Flytrap and Matrix ( r4_rendertarget_phase_nlc_lens.cpp )
     ref_rt rt_nlc_lens[3]; // older pictures of half the size, depth in alpha
     Fmatrix nlc_lens_vp[3]{}; // the camera then

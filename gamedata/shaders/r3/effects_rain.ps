@@ -20,6 +20,7 @@ float4 ssfx_rain_setup; // Alpha, Brigthness, Refraction, Reflection
 
 #ifdef SSFX_RAIN_PASS
 Texture2D ssfx_color_buffer; // NLC .85: $user$ssfx_rain ( current HDR scene + volumetric light, ssfx_rain.ps )
+#include "nlc_torch_beam.h"
 uniform float4 ssfx_torch[3]; // NLC .85: player torch, view space ( Blender_Recorder_StandartBinding.cpp )
 #endif
 
@@ -58,9 +59,9 @@ float4 main(p_Rain I) : SV_Target
         float3 P = float3(I.tc.w * (PosTc * screen_res.xy * pos_decompression_params.zw - pos_decompression_params.xy), I.tc.w);
         float3 Lv = ssfx_torch[0].xyz - P;
         float att = saturate(1.0f - dot(Lv, Lv) * ssfx_torch[0].w);
-        float cone = smoothstep(ssfx_torch[1].w, lerp(ssfx_torch[1].w, 1.0f, 0.3f), dot(normalize(-Lv), ssfx_torch[1].xyz));
+        float cone = nlc_torch_spot(dot(normalize(-Lv), ssfx_torch[1].xyz), nlc_ptcl_torch2.w);
         // .86: softer, and mostly the first few metres ( long white streaks across the whole beam before )
-        float t = att * att * cone / (1.0f + dot(Lv, Lv) * 0.06f);
+        float t = att * att * cone / (1.0f + dot(Lv, Lv) * 0.06f) * nlc_ptcl_torch1.w;
         Screen += ssfx_torch[2].rgb * t * 0.35f;
         lit = max(lit, t * 0.5f);
     }

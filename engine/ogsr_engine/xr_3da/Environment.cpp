@@ -5,6 +5,7 @@
 #include "Environment.h"
 #include "nlc_tendrils.h" // NLC
 #include "nlc_lens.h" // NLC
+#include "nlc_prints.h" // NLC
 #include "xr_efflensflare.h"
 #include "rain.h"
 #include "thunderbolt.h"
@@ -1268,6 +1269,35 @@ void nlc_tendrils_remove(u16 id)
 }
 
 void nlc_tendrils_clear() { nlc_tendrils_all().clear(); }
+
+// NLC: prints out of a Kisel ( nlc_prints.h )
+SNlcPrintsCfg& nlc_prints_cfg()
+{
+    static SNlcPrintsCfg cfg;
+    return cfg;
+}
+
+xr_vector<SNlcPrint>& nlc_prints_all()
+{
+    static xr_vector<SNlcPrint> all;
+    return all;
+}
+
+void nlc_print_add(const SNlcPrint& print)
+{
+    auto& all = nlc_prints_all();
+    const u32 most = std::min(nlc_prints_cfg().most, 512u);
+    if (!most)
+    {
+        all.clear();
+        return;
+    }
+    if (all.size() >= most) // they are in the order of their age
+        all.erase(all.begin(), all.begin() + (all.size() - most + 1));
+    all.push_back(print);
+}
+
+void nlc_prints_clear() { nlc_prints_all().clear(); }
 
 // NLC: the Flytrap's threads and the Matrix ( nlc_lens.h )
 int ps_nlc_lens = 1;

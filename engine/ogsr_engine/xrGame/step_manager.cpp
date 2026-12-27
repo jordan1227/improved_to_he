@@ -11,6 +11,8 @@
 #include "actor.h"
 #include "game_object_space.h"
 #include "script_game_object.h"
+#include "CustomMonster.h" // NLC
+#include "nlc_acid.h" // NLC
 #include "nlc_stealth.h" // NLC: actor step AI range (docs/STEALTH_DESIGN.md 21.2)
 
 bool nlc_visible_body_active(); // NLC .217: HUDManager.cpp
@@ -129,6 +131,15 @@ bool CStepManager::fire_step(u32 i, float power, const Fvector* foot_pos)
             nlc_impact_add((foot_pos ? *foot_pos : get_foot_position(ELegType(i))), 1.f, 0, std::clamp(power, 0.2f, 1.f));
 
         auto actor = smart_cast<CActor*>(m_object);
+
+        // NLC: a print of the film out of a Kisel ( docs/ANOMALY_VISUALS_DESIGN.md 5.36 ); the visible body's own steps are the actor's
+        if (foot_pos || m_foot_bones[i] != BI_NONE)
+        {
+            CCustomMonster* mob = actor ? nullptr : smart_cast<CCustomMonster*>(m_object);
+            const float film = actor ? actor->nlc_film_out() : mob && !nlc_stealth::is_visible_body(m_object) ? mob->nlc_wet_out() : 0.f;
+            if (film > 0.02f)
+                nlc_print_step(m_object, foot_pos ? *foot_pos : get_foot_position(ELegType(i)), i == eFrontLeft || i == eBackLeft, film);
+        }
 
         // NLC (docs/STEALTH_DESIGN.md 21.12): the visible-body puppet (section actor_legs) is cosmetic: no step sounds
         // (the actor plays its own; the puppet's were heard by AI as a monster at full step power)

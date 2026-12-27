@@ -47,6 +47,9 @@
 #include "../../../alife_simulator.h" // NLC: Mirage decoy spawn
 #include "xrServer_Objects_ALife.h"
 #include "../../../ParticlesObject.h"
+#include "../../../../xr_3da/nlc_lens.h" // NLC
+
+void nlc_afterimage_ask(const CGameObject& G); // NLC: level_script.cpp
 
 /*
 #ifdef DEBUG
@@ -387,6 +390,7 @@ static const float TEXTURE_SIZE_PERCENT = 2.f;
 void CController::UpdateCL()
 {
     inherited::UpdateCL();
+    nlc_decoy_go(); // NLC
 
     if (m_sndShockEffector)
     {
@@ -854,6 +858,7 @@ void CController::nlc_reinit()
     m_nlc_herd_until = 0;
     m_nlc_decoy_die_at = 0;
     m_nlc_decoy_vanishing = false;
+    m_nlc_decoy_kept_by = 0;
     m_nlc_recruit_next = 0;
     m_nlc_thralls.clear();
 
@@ -1706,15 +1711,20 @@ void CController::nlc_decoy_vanish(LPCSTR why)
         return;
     m_nlc_decoy_vanishing = true;
 
-    // destroyed while alive: no corpse, no loot, no kill statistics
-    Fvector pos = Position();
-    pos.y += 1.f;
-    CParticlesObject* fx = CParticlesObject::Create("monsters\\phantom_death", TRUE);
-    fx->play_at_pos(pos);
+    // it fades like the psy phantoms: the renderer keeps the picture it is still in, then it may go
+    nlc_afterimage_ask(*this);
+    m_nlc_decoy_kept_by = Device.dwTimeGlobal + 300;
 
     if (m_nlc_debug)
         Msg("~ [controller] [%s]: decoy vanished (%s)", cName().c_str(), why);
+}
 
+// destroyed while alive: no corpse, no loot, no kill statistics
+void CController::nlc_decoy_go()
+{
+    if (!m_nlc_decoy_kept_by || getDestroy() || (Device.dwTimeGlobal < m_nlc_decoy_kept_by && !nlc_ghost_kept(ID())))
+        return;
+    m_nlc_decoy_kept_by = 0;
     DestroyObject();
 }
 

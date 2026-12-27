@@ -331,6 +331,7 @@ private:
     // Mirage decoy: this controller is a decoy (nlc_ctrl_decoy), or spawns one when it reaches cover
     void nlc_decoy_self_update();
     void nlc_decoy_vanish(LPCSTR why);
+    void nlc_decoy_go();
     void nlc_try_decoy(const CEntityAlive* enemy);
     void nlc_decoy_update();
     bool nlc_decoy_active() const { return m_nlc_decoy_id != u16(-1); }
@@ -360,6 +361,7 @@ private:
     u32 m_nlc_decoy_life{}; // nlc_ctrl_decoy_life, ms
     u32 m_nlc_decoy_die_at{};
     bool m_nlc_decoy_vanishing{};
+    u32 m_nlc_decoy_kept_by{}; // its picture for the afterimage is waited for until then, 0 = gone
     shared_str m_nlc_decoy_section; // nlc_ctrl_decoy_section, empty = no decoys
     float m_nlc_decoy_chance{}; // nlc_ctrl_decoy_chance per cover reached
     u32 m_nlc_decoy_cooldown{}; // nlc_ctrl_decoy_cooldown, ms

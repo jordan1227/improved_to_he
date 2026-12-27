@@ -70,7 +70,9 @@ public:
         u32 frame{}; // Device.dwFrame of the last update ( stale = off )
         Fvector pos{}, dir{}, color{};
         Fvector omni_pos{}; // NLC .208: the torch's small omni light ( kept out of the IL known-light fill )
-        float range{}, cone{}; // cone: full angle, radians
+        float range{}, cone{}; // cone: full angle, radians, of the model
+        float cone_now{}; // as the light has it this moment
+        float bright{1.f}; // 0 .. 1 of its colour: battery, flicker
     } actor_torch;
 
     // Interactive grass and bushes: one entry per bender (agent/render_PLAN_bend_map.md 2.1)

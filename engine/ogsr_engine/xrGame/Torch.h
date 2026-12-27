@@ -28,7 +28,8 @@ protected:
 
     Fvector m_focus;
     Fcolor m_color;
-    float m_spot_cone{}; // NLC: spot cone, radians ( actor torch for the flashlight indirect light )
+    float m_spot_cone{}; // NLC: spot cone, radians, of the model ( the flashlight indirect light is tuned on it )
+    float m_spot_cone_now{}; // NLC: the one the scripts have set ( near, far, battery )
     bool m_bind_to_camera;
     Fvector m_camera_torch_offset;
     Fvector m_camera_omni_offset;

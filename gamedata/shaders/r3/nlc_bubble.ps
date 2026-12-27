@@ -4,6 +4,10 @@
 #define main nlc_plain_particle
 #include "nlc_particle_ps.h"
 #undef main
+#ifdef NLC_BUBBLE_KISEL // x, y, z: weak, average, strong ( nlc_bubble_kisel_*.ps )
+#include "nlc_kisel_torch.h"
+uniform float4 nlc_kisel_glow; // in the torch ( misc\nlc_acids.ltx [nlc_prints] )
+#endif
 
 uniform float4 nlc_ptcl_up; // per draw: xyz: the ground's normal
 
@@ -36,7 +40,14 @@ p_bubble_out main(v2p_nlc_particle I)
     edge *= pow(1.0f - broken, 1.5f) * saturate(grown * 8.0f) * saturate((I.tctexgen.w - 0.25f) * 2.5f);
     clip(edge - 0.004f);
 
+#ifdef NLC_BUBBLE_KISEL
+    // the film answers the torch with its own purple: only a little of the white is mirrored
+    const float3 dull = lerp(1.0f, lerp(min(I.env, 1.0f), 1.0f, saturate(nlc_ptcl_class.x)), saturate(nlc_ptcl_env.w));
+    const float3 light = lerp(dull, nlc_ptcl_light(I.Pw, I.env), 0.15f);
+    const float3 glow = NLC_KISEL_PURPLE * (nlc_kisel_torch(I.Pw) * 0.55f * nlc_kisel_glow.NLC_BUBBLE_KISEL * lerp(1.0f, 0.2f, saturate(nlc_ptcl_env.x + nlc_ptcl_env.y)));
+#else
     const float3 light = nlc_ptcl_light(I.Pw, I.env);
+#endif
     const float3 v = normalize(eye_position - I.Pw);
     const float rim = 1.0f - saturate(dot(n, v));
     const float3 r = reflect(-v, n);
@@ -46,6 +57,10 @@ p_bubble_out main(v2p_nlc_particle I)
     const float3 mirror = lerp(float3(0.31f, 0.33f, 0.30f), float3(0.84f, 0.87f, 0.90f), smoothstep(0.05f, 0.42f, r.y)); // trees low, sky above
     const float window = pow(saturate(dot(r, float3(-0.361f, 0.882f, -0.311f))), 26.0f);
     float3 wet = mirror * light * pow(0.025f + 0.50f * pow(rim, 3.6f), 0.7f) + light * (0.35f * window);
+
+#ifdef NLC_BUBBLE_KISEL
+    wet += glow * (0.30f + 0.70f * pow(rim, 1.5f));
+#endif
 
     const float fog2 = I.fog * I.fog;
     p_bubble_out O;

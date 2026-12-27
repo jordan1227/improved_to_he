@@ -42,7 +42,8 @@ local THRALLS_PSTOR = "sivol_ctrl_thralls"
 local THRALL_RESTORE_MS = 15000
 local TELL_MASK_K = 0.75 -- psy mask factor (sivol.get_mask_psy_k: 0.5 science suits .. 0.75 gas masks, 1 bare) at
                          -- or below which the player sees through decoys and swaps
-local SWAP_TELL_PARTICLE = "zones\\teleport_out"
+local SWAP_WAIT_MS = 300 -- a swap waits so long for the pictures of the two ( they fade where they stood, like a phantom that is gone )
+local SWAP_TELL_MS = 1200 -- the phantom that took its place slips apart so long after a swap, for a player with a good mask
 -- it slips out of its own shape for a moment ( misc\nlc_lens.ltx phantom_tell ); clearer with a better mask: 0.6 at TELL_MASK_K, 1 at TELL_BEST_K
 local TELL_BEST_K = 0.55
 local TELL_PERIOD_MS, TELL_PERIOD_MAX_MS = 1800, 3400
@@ -56,6 +57,7 @@ local npcs = {} -- id -> true (online stalkers)
 local pressure = {} -- npc id -> { value, controller_id, aware, shaken, panic_until }
 local dominated = {} -- npc id -> { controller_id, community, expires }
 local swap_next = {} -- controller id -> time
+local swapping = {} -- controller id -> { phantom, since, chance }: both pictures are being kept
 local coming_to = {} -- npc id -> time when the release psy pain ends
 local come_to_diag = {} -- npc id -> next coming-to diagnostic line
 local muted = {} -- npc id -> talk was enabled before the stun / domination
@@ -547,7 +549,7 @@ local function try_swap(controller)
 	if not c.swap or c.decoy then return end
 	local now = time_global()
 	local cid = controller:id()
-	if now < (swap_next[cid] or 0) then return end
+	if swapping[cid] or now < (swap_next[cid] or 0) then return end
 	if not (sivol_psy_phantoms and sivol_psy_phantoms.source_phantoms) then return end
 
 	local actor = db.actor
@@ -573,17 +575,27 @@ local function try_swap(controller)
 		return
 	end
 
+	swapping[cid] = { phantom = best:id(), since = now, chance = chance }
+	level.nlc_afterimage(controller)
+	level.nlc_afterimage(best)
+end
+
+local function finish_swap(cid, s, now)
+	local controller, best = level.object_by_id(cid), level.object_by_id(s.phantom)
+	if not controller or not controller:alive() or not best or not best:alive() then
+		swapping[cid] = nil
+		return
+	end
+	if now - s.since < SWAP_WAIT_MS and not (level.nlc_afterimage_kept(cid) and level.nlc_afterimage_kept(s.phantom)) then return end
+	swapping[cid] = nil
+
 	local cpos = vector():set(controller:position())
 	local ppos = vector():set(best:position())
 	sivol_psy_vision.burst(1.0 * mask_k_value(), "psy_antenna.ppe", 3995, { from = cpos }) -- psy vision burst, weaker under a psy mask (legacy: the same PPE)
-	particles_object("monsters\\phantom_death"):play_at_pos(vector():set(cpos.x, cpos.y + 1, cpos.z))
-	particles_object("monsters\\phantom_death"):play_at_pos(vector():set(ppos.x, ppos.y + 1, ppos.z))
 	controller:set_npc_position(ppos, false)
 	best:set_npc_position(cpos, false)
-	if mask_k_value() <= TELL_MASK_K then
-		particles_object(SWAP_TELL_PARTICLE):play_at_pos(vector():set(ppos.x, ppos.y + 1, ppos.z))
-	end
-	log("swap controller=%s phantom=%s dist=%.1f chance=%.2f", controller:name(), best:name(), best_dist, chance)
+	phantom_tells[s.phantom] = now + SWAP_TELL_MS
+	log("swap controller=%s phantom=%s dist=%.1f chance=%.2f", controller:name(), best:name(), cpos:distance_to(ppos), s.chance)
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -949,6 +961,9 @@ end
 ---------------------------------------------------------------------------------------------------
 local function on_update()
 	local now = time_global()
+	if db.actor then
+		for cid, s in pairs(swapping) do finish_swap(cid, s, now) end
+	end
 	if now < next_tick or not db.actor then return end
 	local dt = (last_tick > 0) and math.min(2, (now - last_tick) / 1000) or TICK_MS / 1000
 	last_tick = now
@@ -993,6 +1008,7 @@ local function on_monster_net_destroy(obj)
 	if obj then
 		controllers[obj:id()] = nil
 		swap_next[obj:id()] = nil
+		swapping[obj:id()] = nil
 		decoys[obj:id()] = nil
 		thralls_saved[obj:id()] = nil
 		thralls_restore[obj:id()] = nil

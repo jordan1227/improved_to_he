@@ -53,7 +53,10 @@ void CTorch::SetAngle(float angle, int target)
 {
     switch (target)
     {
-    case 0: light_render->set_cone(angle); break;
+    case 0:
+        light_render->set_cone(angle);
+        m_spot_cone_now = angle; // NLC: whatever the torch lights in shaders of its own follows it ( nlc_torch_beam.h )
+        break;
     case 1:
         if (light_omni)
             light_omni->set_cone(angle);

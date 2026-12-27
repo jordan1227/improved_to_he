@@ -9,9 +9,7 @@
 
 uniform float4 nlc_ptcl_env; // x: ambient ratio, y: sun ratio, w: strength of the particle lighting ( nlc_particle.h )
 uniform float4 nlc_ptcl_class; // y: how much of the sky is covered ( nlc_set_shade )
-uniform float4 nlc_ptcl_torch0; // xyz: torch position ( world ), w: 1 / range^2 ( 0 = off )
-uniform float4 nlc_ptcl_torch1; // xyz: its direction, w: cos of the half cone
-uniform float4 nlc_ptcl_torch2; // rgb: colour x strength, w: cos where the cone is full
+#include "nlc_torch_beam.h"
 
 struct p_ice_out // not p_particle_out: the #define above renamed its field
 {
@@ -26,7 +24,7 @@ float3 nlc_ice_torch(float3 P)
     const float3 L = P - nlc_ptcl_torch0.xyz;
     const float d2 = dot(L, L);
     const float att = saturate(1.0f - d2 * nlc_ptcl_torch0.w);
-    return nlc_ptcl_torch2.rgb * (att * att * smoothstep(nlc_ptcl_torch1.w, nlc_ptcl_torch2.w, dot(L * rsqrt(max(d2, 1e-4f)), nlc_ptcl_torch1.xyz)));
+    return nlc_ptcl_torch2.rgb * (att * att * nlc_torch_beam(P));
 }
 
 p_ice_out main(v2p_nlc_film I)

@@ -2005,6 +2005,8 @@ u16 CActor::nlc_film_leg()
 
 float CActor::nlc_film_look() const { return m_nlc_film[0].acid ? m_nlc_film[0].acid->look * m_nlc_film[0].at : 0.f; }
 
+float CActor::nlc_film_out() const { return m_nlc_film[0].acid && Device.dwTimeGlobal >= m_nlc_film[0].in ? m_nlc_film[0].at : 0.f; }
+
 void CActor::nlc_film_in(const SNlcAcid& acid, const CGameObject& zone, float place)
 {
     SNlcFilm& F = m_nlc_film[acid.fill > 0.f || acid.stick > 0.f ? 0 : 1];

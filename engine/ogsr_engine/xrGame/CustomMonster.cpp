@@ -1335,11 +1335,20 @@ void CCustomMonster::nlc_eaten(float& share, float& ground)
     }
 }
 
-void CCustomMonster::nlc_wet_in(float look, float dry)
+void CCustomMonster::nlc_wet_in(float look, float dry, float film)
 {
+    m_nlc_wet.film = film;
     m_nlc_wet.want = look;
     m_nlc_wet.dry = std::max(dry, 1.f);
     m_nlc_wet.seen = Device.dwTimeGlobal;
+}
+
+float CCustomMonster::nlc_wet_out() const
+{
+    const SNlcWet& w = m_nlc_wet;
+    if (!w.seen || Device.dwTimeGlobal - w.seen < 250 || w.want <= 0.f)
+        return 0.f;
+    return std::clamp(w.film * w.at / w.want, 0.f, 1.f);
 }
 
 void CCustomMonster::nlc_wet_update()

@@ -40,6 +40,113 @@ constexpr u32 NLC_FIRE_TAIL = 500; // ms the last flames still burn after the fo
 constexpr s32 NLC_FIRE_TICK = 400;
 
 #include "nlc_acid.h"
+#include "../xr_3da/nlc_prints.h"
+
+static xr_map<xr_string, std::pair<ENlcPrint, float>> s_nlc_print_shapes; // species: which foot, m long
+
+static bool s_nlc_prints_read = false;
+
+static void nlc_prints_load(CInifile& ini)
+{
+    s_nlc_prints_read = true;
+    static constexpr LPCSTR S = "nlc_prints";
+    SNlcPrintsCfg cfg;
+    s_nlc_print_shapes.clear();
+    if (!ini.section_exist(S))
+        Msg("! [acid] there is no section [%s] in misc\\nlc_acids.ltx", S);
+    else
+    {
+        const auto text = [&](LPCSTR key) {
+            LPCSTR s = ini.line_exist(S, key) ? ini.r_string(S, key) : nullptr;
+            return s && *s ? s : nullptr;
+        };
+        const auto num = [&](LPCSTR key, float usual, float lo, float hi) {
+            LPCSTR s = text(key);
+            return std::clamp(s ? float(atof(s)) : usual, lo, hi);
+        };
+        cfg.most = u32(num("most", float(cfg.most), 0.f, 512.f));
+        cfg.dry = num("dry", cfg.dry, 1.f, 300.f);
+        cfg.glow = num("glow", cfg.glow, 0.f, 5.f);
+        cfg.glow_time = num("glow_time", cfg.glow_time, 0.1f, 300.f);
+        cfg.flare = num("flare", cfg.flare, 0.f, 5.f);
+        cfg.flare_time = num("flare_time", cfg.flare_time, 0.05f, 30.f);
+        cfg.torch = num("torch", cfg.torch, 0.f, 5.f);
+        cfg.gone = num("far", cfg.gone, 5.f, 40.f);
+        if (LPCSTR s = text("torch_film"))
+        {
+            Fvector k;
+            if (sscanf(s, "%f,%f,%f", &k.x, &k.y, &k.z) == 3)
+                cfg.torch_film.set(std::clamp(k.x, 0.f, 5.f), std::clamp(k.y, 0.f, 5.f), std::clamp(k.z, 0.f, 5.f));
+            else
+                Msg("! [acid] [%s]: torch_film needs three numbers", S);
+        }
+        static constexpr LPCSTR KIND[] = {"boot", "paw", "hoof"};
+        for (const auto& item : ini.r_section(S).Data)
+        {
+            if (strstr(item.first.c_str(), "foot_") != item.first.c_str() || !item.second.size())
+                continue;
+            string64 kind;
+            float size = 0.f;
+            const int n = sscanf(item.second.c_str(), "%63[^,],%f", kind, &size);
+            const auto it = std::find_if(std::begin(KIND), std::end(KIND), [&](LPCSTR k) { return n == 2 && !xr_strcmp(k, kind); });
+            if (it == std::end(KIND))
+                Msg("! [acid] [%s]: %s needs boot, paw or hoof and its length", S, item.first.c_str());
+            else
+                s_nlc_print_shapes[item.first.c_str() + 5] = {ENlcPrint(it - std::begin(KIND)), std::clamp(size, 0.f, 1.5f)};
+        }
+    }
+    nlc_prints_cfg() = cfg;
+}
+
+static void nlc_prints_start()
+{
+    if (!s_nlc_prints_read)
+        nlc_prints_load(*pSettings);
+}
+
+void nlc_print_step(CEntityAlive* who, const Fvector& foot, bool left_foot, float film)
+{
+    nlc_prints_start();
+    if (!nlc_prints_cfg().most || foot.distance_to(Device.vCameraPosition) > nlc_prints_cfg().gone + 10.f)
+        return;
+    SNlcPrint P;
+    P.kind = eNlcPrintBoot;
+    P.size = 0.3f;
+    if (!smart_cast<CActor*>(who))
+    {
+        const auto it = s_nlc_print_shapes.find(READ_IF_EXISTS(pSettings, r_string, who->cNameSect(), "species", ""));
+        if (it == s_nlc_print_shapes.end())
+            return;
+        P.kind = it->second.first;
+        P.size = it->second.second;
+        if (P.size < 0.02f)
+            return;
+    }
+    collide::rq_result rq;
+    if (!Level().ObjectSpace.RayPick(Fvector{foot.x, foot.y + 0.4f, foot.z}, Fvector{0.f, -1.f, 0.f}, 0.9f, collide::rqtStatic, rq, who))
+        return;
+    const CDB::TRI* tri = Level().ObjectSpace.GetStaticTris() + rq.element;
+    const SGameMtl* mtl = GMLib.GetMaterialByIdx(tri->material);
+    if (mtl && mtl->Flags.test(SGameMtl::flPassable)) // water, leaves
+        return;
+    const Fvector* V = Level().ObjectSpace.GetStaticVerts();
+    P.up.mknormal(V[tri->verts[0]], V[tri->verts[1]], V[tri->verts[2]]);
+    if (P.up.y < 0.f)
+        P.up.invert();
+    if (!_valid(P.up) || P.up.y < 0.5f)
+        return;
+    P.p.set(foot.x, foot.y + 0.4f - rq.range, foot.z);
+    P.dir = who->XFORM().k;
+    P.dir.y = 0.f;
+    P.dir.mad(P.up, -P.dir.dotproduct(P.up));
+    if (P.dir.square_magnitude() < 0.01f)
+        return;
+    P.dir.normalize();
+    P.side = left_foot ? -1.f : 1.f;
+    P.left = std::clamp(film, 0.f, 1.f);
+    P.at = Device.fTimeGlobal;
+    nlc_print_add(P);
+}
 
 extern void nlc_grass_eat(u32 id, const Fvector& at, float radius, float strength); // DetailManager_CACHE.cpp
 extern void nlc_grass_frost(u32 id, const Fvector& at, float radius, float strength, float fuse, float gone, float back);
@@ -117,6 +224,7 @@ int nlc_acids_reload()
         return 0;
     }
     CInifile ini(name, TRUE, TRUE, FALSE);
+    nlc_prints_load(ini);
     int n = 0;
     for (const auto& [section, lines] : ini.sections())
         if (strstr(section.c_str(), "nlc_acid_") == section.c_str())
@@ -1038,6 +1146,8 @@ float CMosquitoBald::nlc_above_film(const Fvector& at)
 // The player: CActor::nlc_film_update does the rest, it goes on when he is outside. Creatures are slowed here, their bites are the zone's normal hits ( Affect )
 void CMosquitoBald::nlc_film_update()
 {
+    if (nlc_film())
+        nlc_prints_start(); // its light in the torch is in the same section
     if (nlc_quiet())
         return;
     const SNlcAcid& acid = *m_nlc_acid;
@@ -1076,7 +1186,7 @@ void CMosquitoBald::nlc_film_update()
             const u32 keep = acid.mobs ? u32(acid.stick * film * 1000.f) : 0;
             M->nlc_apply_move_slow(slow, std::max(keep, 600u), keep > 600 ? 0.2f : 0.75f); // out of it this fades
             if (acid.look > 0.f)
-                M->nlc_wet_in(acid.look * film, std::max(float(keep) * 0.001f, 2.5f));
+                M->nlc_wet_in(acid.look * film, std::max(float(keep) * 0.001f, 2.5f), film);
         }
     }
 }

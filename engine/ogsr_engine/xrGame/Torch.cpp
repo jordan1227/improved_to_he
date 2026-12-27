@@ -320,6 +320,7 @@ BOOL CTorch::net_Spawn(CSE_Abstract* DC)
     light_omni->set_range(range_o);
 
     m_spot_cone = deg2rad(pUserData->r_float("torch_definition", "spot_angle"));
+    m_spot_cone_now = m_spot_cone;
     light_render->set_cone(m_spot_cone);
     light_render->set_texture(pUserData->r_string("torch_definition", "spot_texture"));
 
@@ -488,6 +489,9 @@ void CTorch::UpdateCL()
                 T.dir = dir;
                 T.range = light_render->get_range();
                 T.cone = m_spot_cone;
+                T.cone_now = m_spot_cone_now;
+                const Fcolor now = light_render->get_color();
+                T.bright = std::clamp(std::max({now.r, now.g, now.b}) / std::max({m_color.r, m_color.g, m_color.b, 0.001f}), 0.f, 1.f);
                 T.color.set(m_color.r, m_color.g, m_color.b);
             }
 		}// if(actor)

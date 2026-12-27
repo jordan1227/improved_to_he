@@ -47,11 +47,12 @@
 -- nlc_torch.script — unified flashlight (merged dsh_torch.script + kotovod/nlc_torch.script)
 
 -- ===== BASE LIGHTING & BATTERY CONFIGURATION =====
-local TORCH_MIN_BRIGHTNESS              = 0.01   -- Min brightness multiplier at 0% battery condition (normalized float: 0.0 to 1.0)
+local TORCH_MIN_BRIGHTNESS              = 0.35   -- Min brightness multiplier at 0% battery condition; the range shrinks as well (normalized float: 0.0 to 1.0)
 local TORCH_MAX_BRIGHTNESS              = 1.0    -- Max brightness multiplier at 100% battery condition (normalized float: 0.0 to 1.0)
 local TORCH_DISCHARGE_RATE              = 0.0015 -- Base condition loss per 5s tick (~0.15% condition per tick; ~55 mins total lifespan)
-local TORCH_FLICKER_PROBABILITY_BASE    = 0.01   -- Base chance (1%) of random low-battery flickering on fully charged battery
+local TORCH_FLICKER_PROBABILITY_BASE    = 0.01   -- Chance (1%) per 5 s of a random low-battery blink on fully charged battery
 local TORCH_FLICKER_PROBABILITY_FACTOR  = 0.25   -- Max additional flicker chance added as battery depletes (+25% chance at 0% condition)
+local TORCH_BLINK_MIN, TORCH_BLINK_MAX  = 100, 300 -- How long such a blink lasts, ms
 local TORCH_COLOR_TEMP_MIN              = 0.7    -- Warmest RGB color temp multiplier at 0% condition (duller, reddish/yellow tint)
 local TORCH_COLOR_TEMP_MAX              = 1.0    -- Neutral RGB color temp multiplier at 100% condition (bright neutral white)
 local TORCH_ANGLE_FACTOR_MIN            = 0.9    -- Min beam angle scaling factor when battery is nearly dead
@@ -104,6 +105,8 @@ local cached_torch_slot
 local cached_torch_obj
 local torch_cache_dirty = true
 local last_applied_brightness
+local torch_dim            = 1       -- Interference on top of base_brightness (Electra, blackout, blink), 1 = none
+local blink_until, blink_dim = 0, 1  -- Low-battery blink: end time and its brightness
 local TORCH_BRIGHTNESS_EPSILON = 0.002
 local on_emp_malfunction
 
@@ -184,6 +187,23 @@ local function set_torch_brightness(torch_obj, value)
         torch_obj:set_brightness(value)
         last_applied_brightness = value
     end
+end
+
+local function set_torch_dim(torch_obj, dim)
+    torch_dim = dim
+    set_torch_brightness(torch_obj, math.max(0.01, base_brightness * dim))
+end
+
+-- A short blink now and then, more often as the battery runs down. Asked every ELECTRA_TICK_TIME
+local function battery_blink(slot, now)
+    if now < blink_until then return blink_dim end
+    local chance = TORCH_FLICKER_PROBABILITY_BASE + (1 - slot:condition()) * TORCH_FLICKER_PROBABILITY_FACTOR
+    if math.random() < chance * ELECTRA_TICK_TIME / TORCH_UPDATE_TIME_BASE then
+        blink_until = now + math.random(TORCH_BLINK_MIN, TORCH_BLINK_MAX)
+        blink_dim = math.random(2, 8) / 10
+        return blink_dim
+    end
+    return 1
 end
 
 local click_snd = sound_object("device\\light_on")
@@ -560,11 +580,6 @@ function update_torch_parameters()
 
     local color_temp = TORCH_COLOR_TEMP_MIN + torch_cond * (TORCH_COLOR_TEMP_MAX - TORCH_COLOR_TEMP_MIN)
 
-    local flicker_probability = TORCH_FLICKER_PROBABILITY_BASE + (1 - torch_cond) * TORCH_FLICKER_PROBABILITY_FACTOR
-    if math.random() < flicker_probability then
-        brightness = brightness * math.random(2, 8) / 10
-    end
-
     local mode_switch = (mode == "near" and 1) or 2
     local range = base_range * range_factor * mode_switch
     local angle = base_angle * angle_factor / mode_switch
@@ -572,12 +587,12 @@ function update_torch_parameters()
     torch_obj:set_range(range)
     torch_obj:set_angle(angle)
 
-    local final_brightness = brightness -- Use 0.0-1.0 float scale, as dsh_torch did
-    set_torch_brightness(torch_obj, final_brightness)
-    base_brightness = final_brightness
-
+    -- the colour first: set_rgb writes it to the light undimmed, the brightness has to follow every time
     local r, g, b = color_temp, color_temp * 0.95, color_temp * 0.9
     torch_obj:set_rgb(r, g, b)
+    base_brightness = brightness -- Use 0.0-1.0 float scale, as dsh_torch did
+    last_applied_brightness = nil
+    set_torch_dim(torch_obj, torch_dim)
 end
 
 -- ============ battery drain (5s tick, folds in dsh_torch's upgraded/aver modifiers) ============
@@ -631,10 +646,11 @@ on_emp_malfunction = function(kind, intensity)
 end
 
 local function electra_torch_tick()
-    local _, torch_obj = get_cached_torch()
+    local slot, torch_obj = get_cached_torch()
     if not (db.actor:alive() and torch_obj) then return end
     if not torch_obj.on then
         torch_glitch_smooth = 0
+        torch_dim = 1
         return
     end
 
@@ -643,7 +659,7 @@ local function electra_torch_tick()
     last_electra_tick = now
 
     if sivol_critical_malfunction and sivol_critical_malfunction.is_device_active("torch") then
-        set_torch_brightness(torch_obj, 0.01)  -- power failure, not a mode change — recovers on its own
+        set_torch_dim(torch_obj, 0)  -- power failure, not a mode change — recovers on its own
         return
     end
 
@@ -702,8 +718,9 @@ local function electra_torch_tick()
         torch_glitch_smooth = 0
     end
 
+    local blink = battery_blink(slot, now)
     if torch_glitch_smooth <= 0.005 then
-        set_torch_brightness(torch_obj, base_brightness)
+        set_torch_dim(torch_obj, blink)
         return
     end
 
@@ -724,7 +741,7 @@ local function electra_torch_tick()
 		)
 	end
 
-    set_torch_brightness(torch_obj, math.max(0.01, base_brightness * dim))
+    set_torch_dim(torch_obj, dim * blink)
 end
 
 -- ============ single update() — owns both cadences, no reschedule() ============

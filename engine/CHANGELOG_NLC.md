@@ -5,6 +5,24 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.119 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `E43A78EF6D5B9103603D890BCE6E81194EA9236E48B2BB9A3447DC2C7D5D5F6F` (archived with its PDB in `nlc_tools/builds/20261227_085605_e43a78ef`).
+- **Status:** runtime pending (`docs/ANOMALY_VISUALS_DESIGN.md` 5.36).
+- **Torch beam:** `nlc_ptcl_torch1.w` = brightness now, `nlc_ptcl_torch2.w` = 1 / tan of the half cone the scripts have set (`CTorch::SetAngle`); before, a fixed 90 degree cone. The indirect light keeps the model's cone.
+- **Required game data of this build:** `shaders/r3/nlc_torch_beam.h`, `nlc_kisel_torch.h`, `nlc_particle_ps.h`, `nlc_ice_gloss.ps`, `nlc_tendril.ps`, `ssfx_haze.h`, `effects_rain.ps`, `nlc_bubble*.ps`, `particles_nlc_bubble_kisel_*.s`, `particles/nlc/kisel_*.pe`, `particle_light.ltx`, and everything of nlc-3.612.118.
+
+## nlc-3.612.118 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `96364180004FF3680402A8EC9DBBFFE2FDCE121A7C63128C5A594595B18DE17A` (archived with its PDB in `nlc_tools/builds/20261227_082014_96364180`).
+- **Status:** runtime pending (`docs/ANOMALY_VISUALS_DESIGN.md` 5.36).
+- **Prints out of a Kisel:** `xr_3da/nlc_prints.h`, `phase_nlc_prints`, left by `CStepManager::fire_step` while the film sticks; `[nlc_prints]` in `misc/nlc_acids.ltx`.
+- **Kisel in the player's torch:** shader constant `nlc_kisel_glow` (`torch_film`).
+- **Controller's decoy:** fades like a psy phantom instead of the old particles.
+- **Required game data of this build:** `shaders/r3/nlc_print.s`, `nlc_print.ps`, `nlc_kisel_torch.h`, `nlc_film_dim.ps`, `misc/nlc_acids.ltx`, `sivol_controller_psy.script`.
+
 ## nlc-3.612.117 (2026-12-27)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

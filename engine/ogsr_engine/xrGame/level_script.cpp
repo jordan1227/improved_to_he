@@ -953,17 +953,19 @@ void nlc_lens_start(); // NLC: the same
 #include "../xr_3da/nlc_lens.h" // NLC
 
 // NLC: the renderer keeps the picture this one is in now; when it is gone, its shape stays there and fades ( docs/ANOMALY_VISUALS_DESIGN.md 5.35 )
-static void nlc_afterimage(CScriptGameObject* O)
+void nlc_afterimage_ask(const CGameObject& G) // also controller.cpp
 {
-    if (!O)
-        return;
-    const CGameObject& G = O->object();
     if (!G.Visual())
         return;
     nlc_lens_start(); // the config, when no zone has read it yet
     Fvector C;
     G.Center(C);
     nlc_ghost_ask(G.ID(), C, std::clamp(G.Radius() * 1.05f, 0.5f, 3.5f));
+}
+static void nlc_afterimage(CScriptGameObject* O)
+{
+    if (O)
+        nlc_afterimage_ask(O->object());
 }
 // the one with a good psy mask sees it slip out of its own shape. mask_k: sivol.get_mask_psy_k
 static void nlc_phantom_tell(CScriptGameObject* O, float k)

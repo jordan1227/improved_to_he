@@ -75,7 +75,7 @@ float3 ssfx_haze_heat(float v)
 // ---- .85: cold fog. Light as on the particles ( nlc_particle_ps.h, particle_nlc.vs ): the weather and the player's torch, so by night
 // it is seen in a light only; haze and sprites look alike
 uniform float4 nlc_ptcl_env, nlc_ptcl_env3;
-uniform float4 nlc_ptcl_torch0, nlc_ptcl_torch1, nlc_ptcl_torch2;
+#include "nlc_torch_beam.h"
 #define G_COLD_TOP 3.3f // the layer's upper limit, x its height
 #define G_COLD_RIM 0.7f // m between the front of the fog and the edge of the volume
 #define G_COLD_WIND 0.4f // share of the speed of the gas ( shape 4 ) at which the wind carries the pattern: cold air is heavy, it does not lean either
@@ -95,7 +95,7 @@ float3 ssfx_haze_torch(float3 x)
     float3 L = x - nlc_ptcl_torch0.xyz;
     float d2 = dot(L, L);
     float att = saturate(1.0f - d2 * nlc_ptcl_torch0.w);
-    float spot = smoothstep(nlc_ptcl_torch1.w, nlc_ptcl_torch2.w, dot(L * rsqrt(max(d2, 1e-4f)), nlc_ptcl_torch1.xyz));
+    float spot = nlc_torch_beam(x);
     return nlc_ptcl_torch2.rgb * (att * att * spot * G_COLD_TORCH);
 }
 

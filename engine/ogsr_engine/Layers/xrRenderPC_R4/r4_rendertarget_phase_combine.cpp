@@ -153,6 +153,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
     if (ps_ssfx_haze_order == 0)
         phase_ssfx_haze(cmd_list);
 
+    phase_nlc_prints(cmd_list); // NLC: out of a Kisel
     phase_nlc_tendrils(cmd_list); // NLC: the Greedy; it writes depth, so particles and haze lie in front or behind
 
     // Forward rendering
