@@ -1,0 +1,484 @@
+-- sivol: Prapor's flamethrower job (Leshyi, Sidorovich): container spots, the static boxes,
+-- the tushkano ambush, Leshyi's map, and the flamethrower hand-in checks.
+-- Test: fl sivol_gar_flame.help()
+
+local LEVEL = "l01_escape"
+local BOX = "inventory_sakbox_gar_flame"
+local REC = "sivol_gar_flame_box"          -- { spot, id, released, posed, taken }
+local SPOT = "sivol_gar_flame_spot"        -- read by ui_paper_reader for the map drawing
+local AMBUSH_DONE = "sivol_gar_flame_ambush"
+local AMBUSH_TIMER = "sivol_gar_flame_ambush"
+local FLAME = "wpn_flame"
+
+-- Spot numbers are saved and select the map drawing: append only, never reorder.
+-- static = hangs where it is until the player shoots it.
+local SPOTS = {
+	{ pos = { 147.5682, 3.2166, 342.6559 }, angle = { 0.02567, 3.05371, -0.28625 }, lv = 452405, gv = 231 },
+	{ pos = { -95.5781, 9.5193, 240.3251 }, angle = { -1.09956, 2.08437, -2.68781 }, lv = 167835, gv = 170, static = true },
+	{ pos = { -15.7350, 3.9896, 250.2002 }, angle = { 0.00000, -3.09106, -0.00000 }, lv = 262942, gv = 184, static = true },
+}
+
+local TICK_MS = 500
+local DRIFT = 0.05
+local SHOT_RADIUS = 0.35   -- how far from the box centre the aim line may pass
+local SHOT_RANGE = 80
+
+local AMBUSH_MIN, AMBUSH_MAX = 4, 6
+local AMBUSH_DIST = { 25, 20, 30, 15 }
+
+local next_tick = 0
+
+local function vec(t)
+	return vector():set(t[1], t[2], t[3])
+end
+
+-------------------------------------------------------------------------------
+-- container
+-------------------------------------------------------------------------------
+local function find_box()
+	for _, se in alife():objects() do
+		if se:section_name() == BOX then return se end
+	end
+	return nil
+end
+
+local function box_taken_or_done()
+	return has_alife_info("gar_flame_1have") or has_alife_info("gar_flame_have")
+		or has_alife_info("gar_flame_done")
+end
+
+-- Every way of taking the job and Leshyi's note call this. No second box while one exists
+-- or after it was picked up. A box that existed before spots were added stays where it is.
+local function create_box(n)
+	local spot = SPOTS[n]
+	local se = alife():create(BOX, vec(spot.pos), spot.lv, spot.gv)
+	if not se then
+		log2("[sivol_gar_flame] could not create the container")
+		return
+	end
+	local pk = get_netpk(se, 1)
+	local data = pk:get()
+	data.custom_data = kotovod.rnd_rec_art_info(kotovod.tbl_arts, 12)
+	if data.object_flags then
+		data.object_flags = bit_and(data.object_flags, bit_not(32)) -- not useful for NPCs
+	end
+	pk:set(data)
+	se.angle = vec(spot.angle)
+	set_value(REC, { spot = n, id = se.id })
+	set_value(SPOT, n)
+	log2("[sivol_gar_flame] container at spot %d, id %d", n, se.id)
+	-- a save that read the note before the box existed gets the map now
+	if has_alife_info("leshyi_umer2") then give_map() end
+end
+
+function box()
+	if box_taken_or_done() or find_box() then return end
+	local n = sivol_seeded_rng.new("gar_flame|box_spot"):int(1, #SPOTS)
+	create_box(n)
+end
+
+local function is_frozen(obj)
+	local shell = obj:get_physics_shell()
+	if not shell then return true end
+	local el = shell:get_element_by_order(0)
+	return el == nil or el:is_fixed()
+end
+
+-- the online container this record made, while it still lies in the world
+local function live_box(rec)
+	if not rec or rec.taken or not rec.id then return nil end
+	local obj = level.object_by_id(rec.id)
+	if not obj or obj:section() ~= BOX or obj:parent() then return nil end
+	return obj
+end
+
+local function on_update()
+	local now = time_global()
+	if now < next_tick then return end
+	next_tick = now + TICK_MS
+	local rec = get_value(REC, false)
+	if not rec or rec.taken or level.name() ~= LEVEL then return end
+	local obj = live_box(rec)
+	if not obj then return end
+	local spot = SPOTS[rec.spot]
+	if not spot then return end
+	local pos = vec(spot.pos)
+	if spot.static and not rec.released then
+		if not is_frozen(obj) or obj:position():distance_to(pos) > DRIFT then
+			obj:nlc_set_pose(pos, vec(spot.angle), 1)
+		end
+	elseif not rec.posed and not rec.released then
+		if obj:nlc_set_pose(pos, vec(spot.angle), 0) then
+			rec.posed = true
+			set_value(REC, rec)
+		end
+	end
+end
+
+-- A plain item reports no hits to scripts, so the player's shot is judged by the aim line:
+-- it passes the box and nothing stands in front of it.
+local function on_actor_weapon_fire(wpn)
+	if not wpn or not wpn:is_weapon() or wpn:is_knife() then return end
+	local rec = get_value(REC, false)
+	if not rec or rec.released or level.name() ~= LEVEL then return end
+	local spot = SPOTS[rec.spot]
+	if not (spot and spot.static) then return end
+	local obj = live_box(rec)
+	if not obj then return end
+	local target = level.get_target_obj()
+	local aimed = target ~= nil and target:id() == obj:id() -- hip fire follows the barrel, not the view
+	local cam = device().cam_pos
+	local dir = vector():set(device().cam_dir):normalize()
+	local to = vector():set(obj:position()):sub(cam)
+	local along = to:dotproduct(dir)
+	if not aimed and (along <= 0 or along > SHOT_RANGE) then return end
+	local miss = vector():set(cam):mad(dir, along):distance_to(obj:position())
+	if not aimed and (miss > SHOT_RADIUS or level.get_target_dist() < along - 0.7) then return end
+	if obj:nlc_set_pose(obj:position(), vec(spot.angle), 2) then
+		rec.released = true
+		set_value(REC, rec)
+	end
+end
+
+-------------------------------------------------------------------------------
+-- ambush
+-------------------------------------------------------------------------------
+-- a vertex some way off, behind the player first
+local function ambush_vertex()
+	local from = db.actor:level_vertex_id()
+	local back = vector():set(device().cam_dir):mul(-1)
+	back.y = 0
+	back:normalize()
+	local side = vector():set(back.z, 0, -back.x)
+	local dirs = { back, side, vector():set(side):mul(-1), vector():set(back):mul(-1) }
+	for _, dist in ipairs(AMBUSH_DIST) do
+		for _, dir in ipairs(dirs) do
+			local lv = level.vertex_in_direction(from, dir, dist)
+			if lv and level.valid_vertex_id(lv)
+				and level.vertex_position(lv):distance_to(db.actor:position()) >= dist * 0.6 then
+				return lv
+			end
+		end
+	end
+	return nil
+end
+
+function spawn_ambush()
+	if level.name() ~= LEVEL then return end
+	local lv = ambush_vertex()
+	if not lv then
+		log2("[sivol_gar_flame] ambush skipped: no room around the player")
+		return
+	end
+	local pos = level.vertex_position(lv)
+	local gv = cross_table():vertex(lv):game_vertex_id()
+	local particle = particles_object("anomaly2\\teleport")
+	particle:play_at_pos(pos)
+	local sound = sound_object("anomaly\\teleport_work_2")
+	sound:play_no_feedback(db.actor, sound_object.s3d, 0, pos, 1.0)
+	local n = lua_random(AMBUSH_MIN, AMBUSH_MAX)
+	for i = 1, n do
+		local se = alife():create("tushkano_normal", pos, lv, gv)
+		if se then
+			local pk = get_netpk(se)
+			local data = pk:get()
+			data.custom_data = "[smart_terrains]\nnone = true\n"
+			pk:set(data)
+			sak_spawn.set_st_conds(se)
+		end
+	end
+	log2("[sivol_gar_flame] ambush: %d tushkano", n)
+end
+
+local function on_take(obj)
+	if not obj or obj:section() ~= BOX then return end
+	local rec = get_value(REC, false)
+	if rec and rec.id == obj:id() then
+		rec.taken = true
+		set_value(REC, rec)
+	end
+	-- this signal also fires on every load for a box already carried; gar_flame_1have is given
+	-- only after it, so a first pickup still passes
+	if get_value(AMBUSH_DONE, false) or level.name() ~= LEVEL or box_taken_or_done() then return end
+	set_value(AMBUSH_DONE, true)
+	timers.start_timer(AMBUSH_TIMER, 0, 0, 1, "sivol_gar_flame.spawn_ambush()")
+end
+
+-------------------------------------------------------------------------------
+-- Leshyi's note
+-------------------------------------------------------------------------------
+-- the map replaces the written note when the box lies at one of the drawn spots
+function give_map()
+	if box_taken_or_done() or has_alife_info("sivol_leshyi_map") then return false end
+	if not get_value(SPOT, false) then return false end
+	misc.spawn_to("leshyi_map", db.actor)
+	sak.send_tip_local(game.translate_string("leshyi_map_note_" .. get_value(SPOT)), game.translate_string("leshyi_note"),
+		11, 20, "dolg", "sak", "red")
+	db.actor:give_info_portion("sivol_leshyi_map")
+	db.actor:give_info_portion("sivol_leshyi_spot" .. get_value(SPOT))
+	return true
+end
+
+-- the written note (pig farm, stump) is true only for a box placed before the spots
+function letter_read()
+	if has_alife_info("leshyi_umer2") or has_alife_info("sivol_leshyi_map")
+		or has_alife_info("sivol_leshyi_found") then return end
+	box()
+	if give_map() then return end
+	if get_value(SPOT, false) then
+		db.actor:give_info_portion("sivol_leshyi_found") -- box already taken: nothing left to point at
+	else
+		sak.add_kont_leshyi()
+	end
+end
+
+-------------------------------------------------------------------------------
+-- flamethrower hand-ins (Prapor, Sidorovich): anywhere in the inventory, slots included
+-------------------------------------------------------------------------------
+local function flames()
+	local list = {}
+	db.actor:iterate_inventory(function(_, item)
+		if item:section() == FLAME then list[#list + 1] = item end
+	end, db.actor)
+	return list
+end
+
+-- the best one carried: fullest, then least worn
+local function best_flame()
+	local best, best_score
+	for _, obj in ipairs(flames()) do
+		local score = obj:get_ammo_in_magazine() * 10 + obj:condition()
+		if not best or score > best_score then best, best_score = obj, score end
+	end
+	return best
+end
+
+function flame_have()
+	return best_flame() ~= nil
+end
+
+local function mag_size()
+	return system_ini():r_float(FLAME, "ammo_mag_size")
+end
+
+local function charge()
+	local obj = best_flame()
+	if not obj then return -1 end
+	return obj:get_ammo_in_magazine() / mag_size()
+end
+
+function flame_full()
+	local obj = best_flame()
+	return obj ~= nil and charge() >= 1 and obj:condition() >= 0.95
+end
+
+function flame_half()
+	return not flame_full() and charge() >= 0.5
+end
+
+function flame_low()
+	local c = charge()
+	return c >= 0 and c < 0.5 and not flame_full()
+end
+
+function flame_give(first_speaker, second_speaker)
+	local npc = second_speaker
+	if npc:id() == db.actor:id() then npc = first_speaker end
+	local obj = best_flame()
+	if not obj then return end
+	db.actor:transfer_item(obj, npc)
+	sak.relocate_item("out", FLAME, 1)
+end
+
+-- Sidorovich refills the emptiest one carried
+function flame_leave()
+	local worst
+	for _, obj in ipairs(flames()) do
+		if not worst or obj:get_ammo_in_magazine() < worst:get_ammo_in_magazine() then worst = obj end
+	end
+	if not worst then return end
+	misc.release_obj(worst:id(), "sivol_gar_flame.flame_leave")
+	sak.relocate_item("out", FLAME, 1)
+end
+
+-------------------------------------------------------------------------------
+-- Sidorovich: how long the refill still takes (240 game minutes)
+-------------------------------------------------------------------------------
+local function wait_left()
+	return sak_dialog.get_ready_time("sidor_flame_load_time", 240)
+end
+
+local function waiting()
+	return sak_dialog.not_ready_time("sidor_flame_load_time", 240)
+end
+
+function wait_long()
+	return waiting() and wait_left() > 150
+end
+
+function wait_middle()
+	return waiting() and wait_left() > 60 and wait_left() <= 150
+end
+
+function wait_short()
+	return waiting() and wait_left() <= 60
+end
+
+-------------------------------------------------------------------------------
+-- Prapor: the player has read Leshyi's note or has his map
+-------------------------------------------------------------------------------
+function knows_leshyi()
+	return has_alife_info("leshyi_umer2") or has_alife_info("sivol_leshyi_map")
+		or has_alife_info("sivol_leshyi_found")
+end
+
+-- the map's inventory description names the place of this campaign's spot
+function map_desc(desc)
+	local n = get_value(SPOT, false)
+	if not n then return desc end
+	return game.translate_string("leshyi_map_desc_" .. n)
+end
+
+-------------------------------------------------------------------------------
+-- tests (throwaway saves only: reset() cannot undo journal history or a finished job's spawns)
+-------------------------------------------------------------------------------
+local TEST_INFOS = {
+	"gar_flame_start", "gar_flame_no_start", "leshyi_umer", "leshyi_umer2", "gar_flame_1have",
+	"gar_flame_have", "gar_flame_done", "gar_flame_not_ready", "gar_flame_ready", "gar_free_pass",
+	"sivol_leshyi_map", "sivol_leshyi_found", "sivol_gar_flame_reported", "sivol_gar_flame_vodka",
+	"sivol_leshyi_spot1", "sivol_leshyi_spot2", "sivol_leshyi_spot3",
+}
+local REFILL = "sidor_flame_load_time"
+
+function help()
+	for _, line in ipairs({
+		"status()                  - spot, box, infos, flamethrowers, refill, ambush",
+		"reset()                   - job back to untouched, box and map removed",
+		"job(n)                    - reset, then take the job with the box at spot n (1-3)",
+		"go()                      - stand next to the box (on Cordon)",
+		"note()                    - give Leshyi's note; reading it gives the map",
+		"give_flame()              - spawn a flamethrower",
+		"set_charge(a, b)          - percent of charge for the 1st, 2nd carried one (b optional)",
+		"wear(c)                   - condition 0..1 of the carried ones",
+		"refill_left(min)          - minutes left on Sidorovich's refill (0 = ready)",
+		"spawn_ambush()            - tushkanos now",
+		"ambush_reset()            - the next first pickup ambushes again",
+		"old_stuck()               - old save: recharge stuck, then the load repair",
+		"old_no_box()              - after reset(): old save, job taken and no box",
+		"old_note_only()           - after reset(): old save, note read and job not taken",
+	}) do log2("[sivol_gar_flame] " .. line) end
+end
+
+function status()
+	local rec = get_value(REC, false)
+	local se = find_box()
+	log2("[sivol_gar_flame] spot=%s released=%s taken=%s box=%s ambush_done=%s", tostring(rec and rec.spot),
+		tostring(rec and rec.released), tostring(rec and rec.taken), tostring(se and se.id),
+		tostring(get_value(AMBUSH_DONE, false)))
+	local on = {}
+	for _, info in ipairs(TEST_INFOS) do
+		if has_alife_info(info) then on[#on + 1] = info end
+	end
+	log2("[sivol_gar_flame] infos: %s", table.concat(on, " "))
+	-- placed once by the spawn, removed by the finished job: reset() cannot bring it back
+	log2("[sivol_gar_flame] Leshyi body exists: %s", tostring(alife():story_object(story_ids.leshyi) ~= nil))
+	for i, obj in ipairs(flames()) do
+		log2("[sivol_gar_flame] flamethrower %d: charge %d/%d, condition %.2f", i,
+			obj:get_ammo_in_magazine(), mag_size(), obj:condition())
+	end
+	if sak_dialog.dialog_timer_value(REFILL) ~= 0 then
+		log2("[sivol_gar_flame] refill minutes left: %d", math.max(0, wait_left()))
+	end
+end
+
+function reset()
+	for _, info in ipairs(TEST_INFOS) do
+		if has_alife_info(info) then db.actor:disable_info_portion(info) end
+	end
+	local doomed = {}
+	for _, se in alife():objects() do
+		local sec = se:section_name()
+		if sec == BOX or sec == "leshyi_map" then doomed[#doomed + 1] = se.id end
+	end
+	for _, id in ipairs(doomed) do misc.release_obj(id, "sivol_gar_flame.reset") end
+	set_value(REC, nil)
+	set_value(SPOT, nil)
+	set_value(AMBUSH_DONE, nil)
+	set_value("gar_flame_journal_fixed", nil)
+	sak_dialog.clear_ready_time(REFILL)
+	log2("[sivol_gar_flame] reset")
+end
+
+function job(n)
+	if not SPOTS[n] then log2("[sivol_gar_flame] job(n): n is 1-%d", #SPOTS) return end
+	reset()
+	db.actor:give_info_portion("gar_flame_start")
+	create_box(n)
+end
+
+-- stand next to the container (same level only)
+function go()
+	local rec = get_value(REC, false)
+	local spot = rec and SPOTS[rec.spot]
+	if spot then db.actor:set_actor_position(vec(spot.pos)) end
+end
+
+function note()
+	misc.spawn_to("leshyi_letter", db.actor)
+end
+
+function give_flame()
+	misc.spawn_to(FLAME, db.actor)
+end
+
+function set_charge(a, b)
+	for i, obj in ipairs(flames()) do
+		local pct = (i == 2 and b) or a or 100
+		obj:set_ammo_elapsed(math.floor(mag_size() * pct / 100 + 0.5))
+	end
+	status()
+end
+
+function wear(c)
+	for _, obj in ipairs(flames()) do obj:set_condition(c or 1) end
+	status()
+end
+
+function refill_left(minutes)
+	if not has_alife_info("gar_flame_not_ready") then
+		log2("[sivol_gar_flame] no refill is running")
+		return
+	end
+	local t = get_value("dialog_timers", {})
+	t[REFILL] = timers.Get_Game_Minutes() - (240 - (minutes or 0))
+	set_value("dialog_timers", t)
+end
+
+function ambush_reset()
+	set_value(AMBUSH_DONE, nil)
+end
+
+function old_stuck()
+	db.actor:give_info_portion("gar_flame_not_ready")
+	sak_dialog.clear_ready_time(REFILL)
+	nlc_fixes.gar_flame_old_save()
+	status()
+end
+
+function old_no_box()
+	db.actor:give_info_portion("gar_flame_start")
+	nlc_fixes.gar_flame_old_save()
+	status()
+end
+
+function old_note_only()
+	db.actor:give_info_portion("leshyi_umer2")
+	nlc_fixes.gar_flame_old_save()
+	status()
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_take", fun = on_take })
+	sm:subscribe({ signal = "on_actor_weapon_fire", fun = on_actor_weapon_fire })
+end
