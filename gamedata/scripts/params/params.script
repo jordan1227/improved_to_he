@@ -196,8 +196,12 @@ function wound_k()
 	return tonumber(level.get_game_difficulty()) == 3 and 0.91 or 1.0
 end
 
+-- NLC: burn and shock by difficulty (user 2026-12-28); the others keep 0.6 / 1.0 / 1.4 / 1.8
+local burn_shock_base = { [0] = 1.0, [1] = 1.3, [2] = 1.55, [3] = 1.8 }
+
 function actor_immunities_add(out_sect,key)
 	local old_param = 0.6+tonumber(level.get_game_difficulty())*0.4
+	local burn_shock = burn_shock_base[tonumber(level.get_game_difficulty())]
 	for i,k in pairs(actor_params.immun_params) do
 		if i=="fire_wound_immunity" and nlc_bullet_model then
 			actor_params.immun_prop(i, sys_ini:r_float(immunity, "fire_wound_immunity"))
@@ -211,6 +215,9 @@ function actor_immunities_add(out_sect,key)
 				new_param = old_param*(1-(param_out_prot*key))
 			else
 				new_param = old_param*5
+			end
+			if burn_shock and (i=="burn_immunity" or i=="shock_immunity") then
+				new_param = new_param / old_param * burn_shock
 			end
 			if i=="wound_immunity" then
 				new_param = new_param * wound_k()

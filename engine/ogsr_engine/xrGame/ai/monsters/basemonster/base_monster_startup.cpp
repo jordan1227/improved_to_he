@@ -297,6 +297,7 @@ void CBaseMonster::reinit()
     nlc_siege_reset(); // NLC
     nlc_evade_reset(); // NLC
     m_nlc_restr_left = m_nlc_restr_stuck = 0;
+    m_nlc_flee = {};
     m_nlc_fly = {};
     m_nlc_grip = {};
     m_nlc_fly_ready = 0;

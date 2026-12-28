@@ -4,6 +4,8 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "ai/monsters/poltergeist/poltergeist_shell.h" // NLC
+#include "ai/monsters/poltergeist/poltergeist_fire.h" // NLC
 #include "Level_Bullet_Manager.h"
 #include "../COMMON_AI/ai_sounds.h" // NLC 21.14: impact sound type
 #include "entity.h"
@@ -42,6 +44,11 @@ BOOL CBulletManager::test_callback(const collide::ray_defs& rd, CObject* object,
     {
         return FALSE;
     }
+
+    // NLC: the unseen body of a hidden poltergeist hangs above its core. Only that and the stones can be hit, and a fire one only by fire
+    for (const SNlcHeld& h : Level().BulletManager().m_nlc_held)
+        if ((h.part == CPolterShell::core_part || h.part == CPolterFlame::feed_part) && h.holder == object->ID())
+            return FALSE;
 
     BOOL bRes = TRUE;
     if (object)

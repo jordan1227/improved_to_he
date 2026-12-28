@@ -1,0 +1,63 @@
+-- sivol_polter_ring.script: the poltergeist ring in X-18 is 1, 2, 1 instead of 1, 2, 3 (docs/POLTERGEIST_DESIGN.md 7).
+-- all.spawn places six for it (dar_m_poltergeist_normal_flame_01 .. 06). gulag_labx18.script brings one online, after its death
+-- two, after theirs the rest. Nothing waits for that rest, so the two too many are taken out of the save, once per save.
+-- Taken: alive, offline, and never on X-18 one whose turn it is, so none goes before the player's eyes.
+-- fl sivol_polter_ring.report()    who is left
+
+local KEY = "sivol_polter_ring.done"
+local LEVEL = "l04u_labx18"
+local NAME = "dar_m_poltergeist_normal_flame_%02d"
+local PLACED = 6
+
+local function members()
+	local sim, t = alife(), {}
+	for i = PLACED, 1, -1 do
+		local se = sim:object(string.format(NAME, i))
+		-- the name stays with the object, but a corpse or something else under that name is not ours
+		if se and IsMonster(se) and se:alive() and string.find(se:section_name(), "m_poltergeist", 1, true) then table.insert(t, se) end
+	end
+	return t
+end
+
+-- how many the stages still ahead need
+local function needed()
+	local n = 1
+	for _, info in ipairs({ "dar_ring_spawn1", "dar_ring_spawn2_1", "dar_ring_spawn2_2" }) do
+		if not has_alife_info(info) then n = n + 1 end
+	end
+	return n
+end
+
+local function may_go(se)
+	if se.online or level.object_by_id(se.id) then return false end
+	local sid = se.m_story_id -- somebody gave it a name for a quest
+	if sid ~= nil and sid ~= NONE_SID and sid ~= NONE_CL_SID then return false end
+	return level.name() ~= LEVEL or se:get_job_online() == false
+end
+
+local function trim()
+	ogse_signals.get_mgr():reschedule(5000)
+	if not ( db.actor and sak.game_began ) or get_value(KEY) then return end
+	local all, need = members(), needed()
+	local over = #all - need
+	for _, se in ipairs(all) do
+		if over <= 0 then break end
+		if may_go(se) then
+			log2("[sivol_polter_ring] %s id=%d taken out, %d alive, %d needed", se:name(), se.id, #all, need)
+			alife():release(se, true)
+			over = over - 1
+		end
+	end
+	if over <= 0 then set_value(KEY, true) end
+end
+
+function report()
+	log2("[sivol_polter_ring] done=%s, needed %d", tostring(get_value(KEY)), needed())
+	for _, se in ipairs(members()) do
+		log2("[sivol_polter_ring]   %s id=%d online=%s job_online=%s", se:name(), se.id, tostring(se.online), tostring(se:get_job_online()))
+	end
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = trim })
+end

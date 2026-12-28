@@ -3716,6 +3716,33 @@ local function holding_breath_for_sound()
 end
 local delt=0
 local delt_h=0
+-- NLC (docs/PLAYER_FEEDBACK_DESIGN.md 4): laboured breathing whatever the stamina, step 2 or 3 for this many seconds, after delay_ms.
+-- The breathing below does it, so there is never a second one. A weaker or shorter call does not cut a running one
+local strain = { till = 0, step = 0 } -- running
+local strain_next = nil -- { from, till, step }: waits for its delay, the running one goes on meanwhile
+local STRAIN_POWER = { [2] = 0.49, [3] = 0.24 } -- breathes as with this much stamina
+local function strain_start(s)
+	if strain.till > time_global() and (strain.step > s.step or (strain.step == s.step and strain.till >= s.till)) then return end
+	strain = s
+end
+function strain_breath(seconds, step, delay_ms)
+	local from = time_global() + (delay_ms or 0)
+	local new = { from = from, till = from + seconds * 1000, step = step }
+	if (delay_ms or 0) <= 0 then
+		strain_start(new)
+	elseif not strain_next or step >= strain_next.step then
+		strain_next = new
+	end
+end
+-- the step running now, nil = none
+function strain_active()
+	local now = time_global()
+	if strain_next and now >= strain_next.from then
+		strain_start(strain_next)
+		strain_next = nil
+	end
+	return now < strain.till and strain.step or nil
+end
 function actor_heart()
 	ogse_signals.get_mgr():reschedule(113)
 	local npc = db.actor
@@ -3734,6 +3761,8 @@ function actor_heart()
 		end
 	end
 	local r_h = npc.power
+	local strained = strain_active() -- NLC
+	if strained then r_h = math.min(r_h, STRAIN_POWER[strained]) end
 	if r_h < 0.79 then
 		time_delt = time_curr - delt
 		local tip = vergas_masks.tip_breath or "wht"
@@ -3833,7 +3862,7 @@ function breath_poison() -- реализация астмы с учетом противогаза
 	if amk_anoms.check_coordinates(act_pos) and ( vergas_masks.no_astma_protection() or cond < 0.82 or arm_cond < 0.82 or vergas_masks.mask_definition() == "?" ) then
 		local r_h = npc.power
 		local tip = vergas_masks.tip_breath or "wht"
-		if r_h >= 0.79 then
+		if r_h >= 0.79 and not strain_active() then -- NLC: actor_heart breathes while strained
 			if not holding_breath_for_sound() then
 				vergas_lib.s_play(breath_sound[lua_random(1,3)],1)
 			end
@@ -9548,7 +9577,7 @@ function hazards_handle()
 				delta_radiation=-0.02*act_pos.y*(snd_rand)
 				if delta_radiation>0 then
 					actor.radiation=delta_radiation
-					snd_rand_geiger()
+					snd_rand_geiger(0.5*delta_radiation)
 					local r_healh=actor.power-delta_radiation*5
 					if r_healh>=0.05 then
 						params.power_health_add(r_healh)
@@ -9568,7 +9597,7 @@ function hazards_handle()
 				delta_radiation=-0.02*(act_pos.y-24.58)*(snd_rand)
 				if delta_radiation>0 then
 					actor.radiation=delta_radiation
-					snd_rand_geiger()
+					snd_rand_geiger(0.5*delta_radiation)
 				end
 			end
 			if step==5 then
@@ -9619,7 +9648,7 @@ function hazards_handle()
 				snd_rand=lua_random(1,4)
 				delta_radiation=0.0015*(snd_rand)
 				actor.radiation=delta_radiation
-				snd_rand_geiger()
+				snd_rand_geiger(0.5*delta_radiation)
 			end
 			--local tired=-(math.log10(75/(v3f(30,0,420):distance_to(act_pos))))
 			local tired=-(math.log10(55/(v3f(31,0,483):distance_to(act_pos))))	  
@@ -9639,7 +9668,7 @@ function hazards_handle()
 				snd_rand=lua_random(1,3)
 				delta_radiation=0.007*(snd_rand)
 				actor.radiation=delta_radiation
-				snd_rand_geiger()
+				snd_rand_geiger(0.5*delta_radiation)
 				time_previous_water=time_current
 			end
 		end
@@ -9653,7 +9682,7 @@ function hazards_handle()
 				snd_rand=lua_random(1,3)
 				delta_radiation=0.01*(snd_rand*2)*(1.7-act_pos.y)
 				actor.radiation=delta_radiation
-				snd_rand_geiger()
+				snd_rand_geiger(0.5*delta_radiation)
 				time_previous_water=time_current
 			end
 		end
@@ -9862,7 +9891,7 @@ function dead_prip_kill_zone()
 			return
 		end 
 	end
-	snd_rand_geiger()
+	snd_rand_geiger(25/(dist^2))
 	local psy_reduse=(-25/(dist^2))
 	local rad_add=(50/(dist^2))
 	params.psy_health_add(psy_reduse)
@@ -9880,7 +9909,7 @@ function red_kill_zone()
 			return
 		end 
 	end
-	snd_rand_geiger()
+	snd_rand_geiger(25/(dist^2))
 	local psy_reduse=(-25/(dist^2))
 	local rad_add=(50/(dist^2))
 	params.psy_health_add(psy_reduse)
@@ -9898,7 +9927,7 @@ function red_kill_zone2()
 			return
 		end 
 	end
-	snd_rand_geiger()
+	snd_rand_geiger(0.05)
 	local psy_reduse=(-0.05)
 	local rad_add=(0.1)
 	params.psy_health_add(psy_reduse)
@@ -9916,7 +9945,7 @@ function ros_kill_zone()
 			return
 		end 
 	end
-	snd_rand_geiger()
+	snd_rand_geiger(0.05)
 	local psy_reduse=(-0.05)
 	local rad_add=(0.1)
 	params.psy_health_add(psy_reduse)
@@ -9934,7 +9963,7 @@ function ros_kill_zone2()
 			return
 		end 
 	end
-	snd_rand_geiger()
+	snd_rand_geiger(0.05)
 	local psy_reduse=(-0.05)
 	local rad_add=(0.1)
 	params.psy_health_add(psy_reduse)
@@ -9977,7 +10006,14 @@ function on_info(info_id)
 	end
 end
 
-function snd_rand_geiger()
+-- NLC (docs/PLAYER_FEEDBACK_DESIGN.md 5.3): a place that raises the dose by script. The counter clicks and the specks show for it
+-- through the field of the engine. power as a radioactive zone (weak 0.01, strong 0.06), fades out over seconds
+function snd_rand_geiger(power, seconds)
+	if level.nlc_rad_expose then
+		level.nlc_rad_expose(math.max(0.008, math.min(power or 0.02, 0.06)), seconds or 1.5)
+		return
+	end
+	-- an engine before nlc-3.612.124
 	local slots = { 8, 13, 14, 15, 16 }
 	for i, slot in ipairs(slots) do
 		local detector_record = razgruzka.active_detectors[slot]

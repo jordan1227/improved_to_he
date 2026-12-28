@@ -344,6 +344,8 @@ void CRenderTarget::phase_pip_combine(CBackend& cmd_list, R_dsgraph_structure& s
         RImplementation.rmNormal(cmd_list);
     }
 
+    phase_nlc_fx(cmd_list, true); // NLC: ribbons, flames and dust that code moves
+
     if (ps_ssfx_haze_order == 1 && phase_ssfx_haze(cmd_list))
     {
         u_setrt(cmd_list, rt_Generic_0, nullptr, nullptr, nullptr, rt_Base_Depth->pZRT[cmd_list.context_id]);
@@ -366,7 +368,7 @@ void CRenderTarget::phase_pip_combine(CBackend& cmd_list, R_dsgraph_structure& s
 
     // B2.2: heat haze of anomalies, fires and exhausts: the scope traversal's distortion objects into the scope mask
     // ( recorded in its context ), then the distortion combine
-    if (rt_Generic_1 && m_pip.generic1 && RImplementation.o.distortion_enabled && !scope.mapDistort.empty())
+    if (rt_Generic_1 && m_pip.generic1 && RImplementation.o.distortion_enabled && (!scope.mapDistort.empty() || nlc_fx_bends()))
     {
         {
             CBackend& sc = scope.cmd_list;
@@ -389,6 +391,14 @@ void CRenderTarget::phase_pip_combine(CBackend& cmd_list, R_dsgraph_structure& s
         cmd_list.set_xform_world(Fidentity);
         cmd_list.set_xform_view(Device.mView);
         cmd_list.set_xform_project(Device.mProject);
+        if (nlc_fx_bends()) // NLC
+        {
+            u_setrt(cmd_list, rt_Generic_1, nullptr, nullptr, nullptr, rt_Base_Depth->pZRT[cmd_list.context_id]);
+            RImplementation.rmNormal(cmd_list);
+            cmd_list.set_Stencil(FALSE);
+            cmd_list.set_ColorWriteEnable();
+            nlc_fx_distort(cmd_list);
+        }
         RenderScreenTriangle(cmd_list, rt_Generic_scene_scratch, s_combine->E[1]);
         HW.get_context(cmd_list.context_id)->CopyResource(rt_Generic_0->pSurface, rt_Generic_scene_scratch->pSurface);
     }

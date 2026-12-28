@@ -5,6 +5,7 @@
 #include "../../xr_3da/CustomHUD.h"
 #include "../xrRender/dxEnvironmentRender.h"
 #include "ssfx_features.h"
+#include "../../xr_3da/nlc_fx.h" // NLC
 
 // NLC: combine_1 ( ambient, sun direction, env maps, fog ) into the bound target; shared by the main combine and the
 // true PiP scope combine ( r4_scope_pip.cpp )
@@ -167,6 +168,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         cmd_list.set_ColorWriteEnable();
 
         RImplementation.render_forward();
+        phase_nlc_fx(cmd_list); // NLC: ribbons and flames that code moves
     }
 
     // NLC anomaly haze, default order 1: after the forward pass ( the anomaly's own particles are hazed too ); the
@@ -200,7 +202,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         phase_combine_volumetric(cmd_list);
 
     // Distortion filter
-    if (RImplementation.o.distortion_enabled && !dsgraph.mapDistort.empty())
+    if (RImplementation.o.distortion_enabled && (!dsgraph.mapDistort.empty() || nlc_fx_bends())) // NLC: or bent air that code moves
     {
         {
             PIX_EVENT(render_distort_objects);
@@ -210,6 +212,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
             cmd_list.set_Stencil(FALSE);
             cmd_list.set_ColorWriteEnable();
             dsgraph.r_dsgraph_render_distort();
+            nlc_fx_distort(cmd_list); // NLC
         }
 
         {
@@ -342,6 +345,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
 
     // NLC: a chilled player ( sivol_chill.script ); the script knows whether he wears a glass, the options of the helmet do not matter
     phase_nlc_frost(cmd_list);
+    phase_nlc_sense(cmd_list); // NLC: a hidden poltergeist senses him
 
     if (ps_pnv_mode == 1) // должен быть после дофа и после шлема
         phase_nightvision(cmd_list);

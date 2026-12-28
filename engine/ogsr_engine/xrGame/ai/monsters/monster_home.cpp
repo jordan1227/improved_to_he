@@ -489,6 +489,24 @@ bool CMonsterHome::at_home(const Fvector& pos, float const radius)
     return false;
 }
 
+float CMonsterHome::nlc_outside(const Fvector& pos, float height_k)
+{
+    float best = flt_max;
+    const auto check = [&](u32 vertex) {
+        if (!ai().level_graph().valid_vertex_id(vertex))
+            return;
+        Fvector d;
+        d.sub(pos, ai().level_graph().vertex_position(vertex)).y *= height_k;
+        best = std::min(best, d.magnitude() - m_radius_max);
+    };
+    if (!m_path)
+        check(m_level_vertex_id);
+    else
+        for (u32 i = 0; i < m_path->vertex_count(); i++)
+            check(m_path->vertex(i)->data().level_vertex_id());
+    return best < flt_max ? best : -1.f; // no home: everywhere
+}
+
 void CMonsterHome::remove_home()
 {
     m_path = 0;

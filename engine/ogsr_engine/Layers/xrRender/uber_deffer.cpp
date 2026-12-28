@@ -97,7 +97,7 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
         xr_strcat(ps, "-hq");
     }
     if (eaten)
-        xr_strcat(ps, eaten == IRenderVisual::nlcWet ? "_nlc_wet" : eaten == IRenderVisual::nlcFrosted ? "_nlc_frosted" : eaten == IRenderVisual::nlcEatenBones ? "_nlc_eaten2" : "_nlc_eaten");
+        xr_strcat(ps, eaten == IRenderVisual::nlcGone ? "_nlc_gone" : eaten == IRenderVisual::nlcWet ? "_nlc_wet" : eaten == IRenderVisual::nlcBurnt ? "_nlc_burnt" : eaten == IRenderVisual::nlcFrosted ? "_nlc_frosted" : eaten == IRenderVisual::nlcEatenBones ? "_nlc_eaten2" : "_nlc_eaten");
 
     // Uber-construct
     if (bump && hq && RImplementation.o.dx11_enable_tessellation && C.TessMethod != 0)
@@ -166,6 +166,8 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
         C.r_Pass(vs, ps, FALSE);
     if (eaten && eaten < IRenderVisual::nlcFrosted)
         C.r_CullMode(D3DCULL_NONE);
+    if (eaten == IRenderVisual::nlcGone || eaten == IRenderVisual::nlcBurnt)
+        C.SH->flags.bEmissive = TRUE; // its glow: CBlender_deffer_model, element 4
 
     C.r_dx10Texture("s_base", C.L_textures[0]);
     C.r_dx10Texture("s_bumpX", fnameB); // should be before base bump

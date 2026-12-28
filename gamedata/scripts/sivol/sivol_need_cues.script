@@ -1,0 +1,258 @@
+-- sivol_need_cues.script: the body tells that it is tired, hungry or thirsty (docs/PLAYER_FEEDBACK_DESIGN.md 6).
+-- Levels are the bands of the hand status pods (config/misc/hand_status.ltx), so a cue and its pod agree.
+-- A cue comes when a level gets worse, then now and then. It waits while the player fights, aims, talks or is in a menu.
+--
+-- Console:
+--   fl sivol_need_cues.show()               levels and timers
+--   fl sivol_need_cues.test("sleep", 2)     the cue of a need ("sleep", "hunger", "thirst") at 1 bad, 2 critical
+--   fl sivol_need_cues.blink(2)             the blink alone, 1 tired, 2 very tired
+
+-- sounds for each level, one at random. An empty list is skipped. Name no file that does not exist
+local YAWN = {
+	"characters_voice\\human_06\\newbie\\states\\idle\\idle_34",
+	"characters_voice\\human_03\\stalker\\states\\idle\\idle_33",
+}
+local GROWL = { "actor\\needs\\growl_1", "actor\\needs\\growl_2" }
+local SWALLOW = { "actor\\needs\\swallow_1", "actor\\needs\\swallow_2" }
+local COUGH = { "actor\\needs\\cough_1", "actor\\needs\\cough_2" }
+local NEEDS = {
+	{ name = "sleep", pod = "hand_status_pod_sleep", value = function() return 1 - sleep_manager.get_sleepiness(108) / 250 end,
+		sounds = { YAWN, YAWN }, blink = true },
+	{ name = "hunger", pod = "hand_status_pod_satiety", value = function() return db.actor.satiety end,
+		sounds = { GROWL, GROWL }, sway = true },
+	{ name = "thirst", pod = "hand_status_pod_thirst", value = function() return 1 - thirst.get_thirst() end,
+		sounds = { SWALLOW, COUGH } },
+}
+local REPEAT_S = { { 360, 600 }, { 180, 300 } } -- real seconds between repeats, by level
+local TIRED_BLINK_S = { 60, 120 } -- blinks without a yawn, when very tired
+local BLINK = { { 0.3, 0.1, 0.5 }, { 0.6, 0.4, 0.8 } } -- s: closing, shut, opening
+local BLINK_ABORT_S = 0.12 -- the eyes snap open
+local GAP_MS = 20000 -- between two cues of any kind
+local BUSY_MS = 15000 -- after a hit or a shot
+local CHECK_MS = 500
+local SWAY, SWAY_S = 0.25, 1.5
+local SPRINT_MIN_S, SPRINT_STRAIN_S = 3, 4 -- a sprint this long with a dry throat: laboured breathing afterwards
+
+local next_check, next_cue_t, busy_until = 0, 0, 0
+local tired_blink_t = 0
+local sprint_from = nil
+local started = false
+local blink_run = nil -- { t0, times } or { t0, from } while the eyes snap open
+local lid = 0
+
+local function between(range) return (range[1] + (range[2] - range[1]) * math.random()) * 1000 end
+local function ease(x) return x * x * (3 - 2 * x) end
+
+local function set_lid(v)
+	if v == lid then return end
+	lid = v
+	shader_set_custom_param("m_nlc_eyelids", v, 0, 0, 0)
+end
+
+local function start_blink(level_n)
+	blink_run = { t0 = time_global(), times = BLINK[level_n] }
+end
+
+local function stop_blink()
+	if blink_run and not blink_run.from then blink_run = { t0 = time_global(), from = lid } end
+end
+
+local function update_blink(now)
+	if not blink_run then return end
+	local t = (now - blink_run.t0) / 1000
+	local v
+	if blink_run.from then
+		v = blink_run.from * (1 - t / BLINK_ABORT_S)
+	else
+		local a, b, c = blink_run.times[1], blink_run.times[2], blink_run.times[3]
+		if t < a then v = ease(t / a)
+		elseif t < a + b then v = 1
+		else v = 1 - ease(math.min(1, (t - a - b) / c)) end
+	end
+	if v <= 0 and t > 0.05 then
+		v = 0
+		blink_run = nil
+	end
+	set_lid(math.max(0, v))
+end
+
+local function aiming()
+	local item = db.actor:active_item()
+	local wpn = item and item:get_weapon()
+	return wpn ~= nil and wpn.zoom_mode == true
+end
+
+local function fighting(now)
+	return now < busy_until or aiming() or sivol_adrenaline.active()
+end
+
+local function may_cue(now)
+	if now < next_cue_t or blink_run or fighting(now) then return false end
+	if db.actor:is_talking() or level.main_input_receiver() then return false end
+	if allcore_hide.watch_view_info() then return false end -- looks at the watch or the pods
+	local item = db.actor:active_item()
+	if item and string.find(item:section(), "device_pda", 1, true) then return false end
+	return not sivol_psy_vision.blinking() and not sivol_actor_crit.voice_busy()
+end
+
+-- false: nothing to hear or see yet
+local function play_cue(need, n)
+	local list = need.sounds[n]
+	local done = false
+	if #list > 0 then
+		xr_sound.get_safe_sound_object(list[math.random(#list)]):play_no_feedback(db.actor, sound_object.s2d, 0, vector(), 1.0)
+		done = true
+	end
+	if need.blink then
+		start_blink(n)
+		done = true
+	end
+	if need.sway and n == 2 then
+		sivol_psy_vision.weak_sway(SWAY, SWAY_S)
+		done = true
+	end
+	return done
+end
+
+local function read_level(need)
+	local v = need.value()
+	local function band(x) return x >= need.bands[1] and 0 or x >= need.bands[2] and 1 or 2 end
+	local n = band(v)
+	if n < need.level then n = math.min(need.level, band(v - need.hysteresis)) end -- better only once clearly past the edge
+	return n
+end
+
+local function check_needs(now)
+	for _, need in ipairs(NEEDS) do
+		local n = read_level(need)
+		if n > need.level then
+			need.pending = true
+		elseif n < need.level then
+			need.pending = false
+			if n > 0 then need.next_t = now + between(REPEAT_S[n]) end
+		end
+		need.level = n
+		if n > 0 and now >= need.next_t then need.pending = true end
+	end
+	if not may_cue(now) then return end
+	local pick
+	for _, need in ipairs(NEEDS) do
+		if need.pending and need.level > 0 and (not pick or need.level > pick.level) then pick = need end
+	end
+	if pick then
+		pick.pending = false
+		pick.next_t = now + between(REPEAT_S[pick.level])
+		if play_cue(pick, pick.level) then
+			next_cue_t = now + GAP_MS
+			if pick.blink then tired_blink_t = now + between(TIRED_BLINK_S) end
+		end
+	elseif NEEDS[1].level == 2 and now >= tired_blink_t then
+		start_blink(2)
+		tired_blink_t = now + between(TIRED_BLINK_S)
+		next_cue_t = now + GAP_MS
+	end
+end
+
+-- very thirsty: the end of a sprint
+local function check_sprint(now)
+	local sprint = get_actor_obj():is_actor_sprinting()
+	if sprint then
+		sprint_from = sprint_from or now
+	elseif sprint_from then
+		if NEEDS[3].level == 2 and now - sprint_from >= SPRINT_MIN_S * 1000 then sak.strain_breath(SPRINT_STRAIN_S, 2) end
+		sprint_from = nil
+	end
+end
+
+local function on_update()
+	local actor = db.actor
+	if not started then return end
+	if not (actor and actor:alive()) or get_console():get_bool("g_god") or sleep_manager.is_sleep_active() then
+		blink_run = nil
+		set_lid(0)
+		sprint_from = nil
+		return
+	end
+	local now = time_global()
+	if blink_run and fighting(now) then stop_blink() end
+	update_blink(now)
+	if now < next_check then return end
+	next_check = now + CHECK_MS
+	check_sprint(now)
+	check_needs(now)
+end
+
+-- a loaded game starts with what it has: no cue for a level that is there already
+local function on_first_update()
+	local now = time_global()
+	for _, need in ipairs(NEEDS) do
+		need.level = 0
+		need.level = read_level(need)
+		need.pending = false
+		need.next_t = now + between(REPEAT_S[math.max(1, need.level)])
+	end
+	next_check, next_cue_t, busy_until, sprint_from = 0, now + GAP_MS, 0, nil
+	tired_blink_t = now + between(TIRED_BLINK_S)
+	blink_run = nil
+	lid = -1 -- sends the 0
+	set_lid(0)
+	started = true
+end
+
+-- a yawn from elsewhere (sleep_manager.zevota, a cat): no cue right over it
+function yawned()
+	next_cue_t = time_global() + GAP_MS
+end
+
+local function on_busy()
+	busy_until = time_global() + BUSY_MS
+end
+
+local function on_stop_modules()
+	started = false
+	blink_run = nil
+	set_lid(0)
+end
+
+function attach(sm)
+	local ini = system_ini()
+	for _, need in ipairs(NEEDS) do
+		local bands = ini:r_string(need.pod, "bands")
+		local bad, critical = string.match(bands, "([%d%.]+)%s*,%s*([%d%.]+)")
+		need.bands = { tonumber(bad), tonumber(critical) }
+		need.hysteresis = ini:r_float(need.pod, "hysteresis")
+		need.level, need.next_t, need.pending = 0, 0, false
+	end
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_actor_hit", fun = on_busy })
+	sm:subscribe({ signal = "on_actor_weapon_fire", fun = on_busy })
+	sm:subscribe({ signal = "on_stop_modules", fun = on_stop_modules })
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- console helpers
+
+function show()
+	local now = time_global()
+	for _, need in ipairs(NEEDS) do
+		log2("[need_cues] %s value=%.2f level=%d bands %.2f %.2f waiting=%s repeat in %.0f s", need.name, need.value(), need.level,
+			need.bands[1], need.bands[2], tostring(need.pending), (need.next_t - now) / 1000)
+	end
+	log2("[need_cues] may cue=%s, next at the earliest in %.0f s", tostring(may_cue(now)), math.max(0, next_cue_t - now) / 1000)
+end
+
+function test(name, n)
+	n = tonumber(n) == 1 and 1 or 2
+	for _, need in ipairs(NEEDS) do
+		if need.name == name then
+			log2("[need_cues] %s %d: %s", name, n, play_cue(need, n) and "played" or "no sound yet, nothing to show")
+			return
+		end
+	end
+	log2("[need_cues] no need '%s' (sleep, hunger, thirst)", tostring(name))
+end
+
+function blink(n)
+	start_blink(tonumber(n) == 1 and 1 or 2)
+end

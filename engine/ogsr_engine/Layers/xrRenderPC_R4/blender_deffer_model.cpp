@@ -145,6 +145,19 @@ void CBlender_deffer_model::Compile(CBlender_Compile& C)
             C.r_StencilRef(0x01);
             C.r_End();
             break;
+        case 4: // l_special
+            if (g_nlc_eaten_loading == IRenderVisual::nlcGone) // NLC: what shines on a poltergeist, added to the light
+            {
+                C.r_Pass("nlc_skin_glow", "nlc_skin_glow", FALSE, TRUE, FALSE, TRUE, D3DBLEND_ONE, D3DBLEND_ONE, FALSE, 0);
+                C.r_CullMode(D3DCULL_NONE);
+                C.r_End();
+            }
+            else if (g_nlc_eaten_loading == IRenderVisual::nlcBurnt) // the edge of the soot on his sleeves
+            {
+                C.r_Pass("nlc_skin_glow", "nlc_burnt_glow", FALSE, TRUE, FALSE, TRUE, D3DBLEND_ONE, D3DBLEND_ONE, FALSE, 0);
+                C.r_End();
+            }
+            break;
         case SE_R2_SHADOW: // smap
         case SE_R2_SHADOW_LIGHTS:
             if (holes) // NLC

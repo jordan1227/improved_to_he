@@ -406,6 +406,7 @@ public:
     // NLC burer puppet gun (docs/BURER_REDESIGN.md 3.1): FireTrace credits m_nlc_shot_owner (not H_Parent / the actor)
     // and scales dispersion and hit while it is set
     u16 m_nlc_shot_owner{u16(-1)};
+    bool m_nlc_stream{}; // NLC: in the player's hands it throws burning fuel, not bullets ( nlc_flamer.h )
     float m_nlc_shot_disp_k{1.f};
     float m_nlc_shot_hit_k{1.f};
     float nlc_shot_interval() const { return fTimeToFire; }

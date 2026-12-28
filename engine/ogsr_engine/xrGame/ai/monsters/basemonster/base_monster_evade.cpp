@@ -23,6 +23,10 @@
 #include "../../../ActorEffector.h"
 #include "../../../ai_space.h"
 #include "../../../ai_object_location.h"
+#include "../../../ef_storage.h"
+#include "../../../ef_pattern.h"
+#include "../../../enemy_manager.h"
+#include "../../../memory_manager.h"
 #include "../../../hudmanager.h"
 #include "../../../HudItem.h"
 #include "../../../inventory.h"
@@ -39,19 +43,20 @@
 
 bool CBaseMonster::s_nlc_evade_debug = false;
 bool CBaseMonster::s_nlc_restr_debug = false;
+bool CBaseMonster::s_nlc_flee_debug = false;
 LPCSTR CBaseMonster::s_nlc_restr_why = nullptr;
 u16 CBaseMonster::s_nlc_restr_zone = u16(-1);
 
 // The anomaly detector changes the restrictions whenever an anomaly comes within its range or is forgotten, a lunge changes them
 // twice. The state manager was started over each time: grabs, leaps, runs to cover and rings round the enemy ended in the middle
 // (docs/BURER_REDESIGN.md 8.33). In a fight only the path is built anew. Not for changes by scripts and smart terrains (no
-// s_nlc_restr_why), not outside of the attack: panic, rest and the thralls of a controller start over as before
+// s_nlc_restr_why), not outside of the attack (and the panic, key nlc_restr_keep_panic): rest and the thralls of a controller start over as before
 bool CBaseMonster::nlc_restr_fighting()
 {
     if (!StateMan || getDestroy() || !g_Alive() || !EnemyMan.get_enemy() || GetScriptControl())
         return false;
     const u32 state = StateMan->nlc_top_state();
-    return state == eStateAttack || state == eStateVampire_Execute;
+    return state == eStateAttack || state == eStateVampire_Execute || (state == eStatePanic && m_nlc_flee_p.keep_panic);
 }
 
 bool CBaseMonster::nlc_restr_goes_on() { return m_nlc_evade_p.enabled && m_nlc_evade_p.restr_keep && s_nlc_restr_why && nlc_restr_fighting(); }
@@ -69,7 +74,9 @@ void CBaseMonster::nlc_restr_restart()
     if (!StateMan)
         return;
     if (s_nlc_restr_debug && !getDestroy() && g_Alive() && EnemyMan.get_enemy())
-        nlc_restr_log("its behaviour starts over in a fight");
+        nlc_restr_log(nlc_flee_in_panic() ? "its flight starts over" : "its behaviour starts over in a fight");
+    if (nlc_flee_in_panic())
+        ++m_nlc_flee.restarts;
     StateMan->reinit();
 }
 
@@ -109,6 +116,23 @@ void CBaseMonster::nlc_restr_check()
     m_nlc_restr_left = _max(m_nlc_restr_left, u32(1)); // the watch does not end while the point is closed
     if (now - m_nlc_restr_stuck < 400)
         return;
+    if (nlc_flee_in_panic())
+    {
+        // a flight takes another way first
+        if (now - m_nlc_flee.redo_start > 5000)
+        {
+            m_nlc_flee.redo_start = now;
+            m_nlc_flee.redo_n = 0;
+        }
+        if (++m_nlc_flee.redo_n < 3)
+        {
+            m_nlc_restr_stuck = 0;
+            path().prepare_builder();
+            if (s_nlc_flee_debug)
+                Msg("~ [flee] t=%u [%s] its way is closed now: another one (%u)", now, cName().c_str(), u32(m_nlc_flee.redo_n));
+            return;
+        }
+    }
     s_nlc_restr_why = "stands at a closed point"; // for the log
     path().prepare_builder();
     nlc_restr_restart();
@@ -219,6 +243,21 @@ void CBaseMonster::nlc_evade_load(LPCSTR section)
     p.anomaly_combat = evade_b(section, "anomaly_detect_combat", false);
     p.restr_keep = evade_b(section, "nlc_restr_keep", false);
     p.closed_nearest = evade_b(section, "nlc_closed_nearest", false);
+    {
+        SNlcFleeParams& f = m_nlc_flee_p;
+        f = SNlcFleeParams{};
+        f.enemy_ms = u32(std::clamp(evade_f(section, "nlc_panic_enemy_ms", 0.f), 0.f, 600000.f));
+        f.enemy_dist = std::max(evade_f(section, "nlc_panic_enemy_dist", 0.f), 0.f);
+        f.hold_ms = u32(std::clamp(evade_f(section, "nlc_panic_hold_ms", 0.f), 0.f, 60000.f));
+        f.keep_panic = evade_b(section, "nlc_restr_keep_panic", false);
+        f.best = evade_b(section, "nlc_flee_best", false);
+        f.dist = std::clamp(evade_f(section, "nlc_flee_dist", 30.f), 10.f, 60.f);
+        f.min_dist = std::clamp(evade_f(section, "nlc_flee_min", 6.f), 4.f, f.dist);
+        f.rebuild_ms = u32(std::clamp(evade_f(section, "nlc_flee_rebuild_ms", 2000.f), 500.f, 10000.f));
+        f.skip_home = evade_b(section, "nlc_flee_skip_home", false);
+        f.stuck_ms = u32(std::clamp(evade_f(section, "nlc_flee_stuck_ms", 0.f), 0.f, 10000.f));
+        f.corner_ms = u32(std::clamp(evade_f(section, "nlc_flee_corner_ms", 0.f), 0.f, 30000.f));
+    }
     p.impact_damage = std::max(evade_f(section, "impact_slow_damage", 0.f), 0.f);
     p.impact_window = u32(std::clamp(evade_f(section, "impact_slow_window_ms", 500.f), 50.f, 3000.f));
     p.impact_k = std::clamp(evade_f(section, "impact_slow_k", 0.3f), 0.f, 0.9f);
@@ -258,6 +297,7 @@ void CBaseMonster::nlc_evade_load(LPCSTR section)
 
     s_nlc_evade_debug = !!READ_IF_EXISTS(pSettings, r_bool, EVADE_SECTION, "evade_debug_log", false);
     s_nlc_restr_debug = !!READ_IF_EXISTS(pSettings, r_bool, EVADE_SECTION, "restr_debug_log", false);
+    s_nlc_flee_debug = !!READ_IF_EXISTS(pSettings, r_bool, EVADE_SECTION, "flee_debug_log", false);
     s_nlc_wound_floor = std::clamp(READ_IF_EXISTS(pSettings, r_float, EVADE_SECTION, "monster_wound_floor", 0.f), 0.f, 1.f);
 }
 
@@ -277,6 +317,128 @@ bool CBaseMonster::nlc_evade_sync(const CEntityAlive* enemy)
             EVADE_LOG("~ [evade] [%s]: zigzag stop (enemy changed)", cName().c_str());
     }
     return true;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// panic and flight (docs/MUTANT_FLEE_DESIGN.md)
+//////////////////////////////////////////////////////////////////////////
+
+#define FLEE_LOG(...) \
+    do \
+    { \
+        if (s_nlc_flee_debug) \
+            Msg(__VA_ARGS__); \
+    } while (0)
+
+// a script that forces the panic (threshold 1: the Puzyrok, the balloon artefact) wins
+bool CBaseMonster::nlc_flee_cornered() const { return Device.dwTimeGlobal < m_nlc_flee.corner_until && panic_threshold() < 0.999f; }
+
+bool CBaseMonster::nlc_flee_in_panic() { return StateMan && StateMan->nlc_top_state() == eStatePanic; }
+
+void CBaseMonster::nlc_flee_run_start()
+{
+    m_nlc_flee.ref = Position();
+    m_nlc_flee.ref_time = Device.dwTimeGlobal + 1000; // it turns round first
+}
+
+void CBaseMonster::nlc_flee_run()
+{
+    const SNlcFleeParams& p = m_nlc_flee_p;
+    SNlcFlee& f = m_nlc_flee;
+    if (!p.best || !p.stuck_ms)
+        return;
+    const u32 now = Device.dwTimeGlobal;
+    // led by something else (a jump, a hit), or told to stand
+    if (!path().enabled() || control().is_captured(ControlCom::eControlPath))
+    {
+        f.ref = Position();
+        f.ref_time = now;
+        return;
+    }
+    if (Position().distance_to(f.ref) > 1.f)
+    {
+        f.ref = Position();
+        f.ref_time = now;
+        return;
+    }
+    if (now < f.ref_time + p.stuck_ms)
+        return;
+
+    f.ref_time = now;
+    if (now - f.stuck_last > 8000)
+        f.stuck_n = 0;
+    f.stuck_last = now;
+    const float dist = Position().distance_to(EnemyMan.get_enemy_position());
+    if (++f.stuck_n < 3)
+    {
+        FLEE_LOG("~ [flee] t=%u [%s] stuck %.1f s, new way (%u of 2)", now, cName().c_str(), float(p.stuck_ms) / 1000.f, u32(f.stuck_n));
+        path().nlc_flee_new_way();
+        return;
+    }
+    f.stuck_n = 0;
+    if (p.corner_ms && dist < 15.f && panic_threshold() < 0.999f && enemy_accessible())
+    {
+        f.corner_until = now + p.corner_ms;
+        FLEE_LOG("~ [flee] t=%u [%s] cornered, enemy at %.1f m: attacks for %.1f s", now, cName().c_str(), dist, float(p.corner_ms) / 1000.f);
+        return;
+    }
+    FLEE_LOG("~ [flee] t=%u [%s] stuck again, enemy at %.1f m: a random way", now, cName().c_str(), dist);
+    path().nlc_flee_give_up(2000);
+}
+
+void CBaseMonster::nlc_flee_watch()
+{
+    SNlcFlee& f = m_nlc_flee;
+    if (!s_nlc_flee_debug || !StateMan)
+        return;
+    const u32 state = StateMan->nlc_top_state();
+    if (state == u32(-1)) // it starts over: the next update tells
+        return;
+    const u32 now = Device.dwTimeGlobal;
+    const CEntityAlive* enemy = EnemyMan.get_enemy();
+    if (state == eStatePanic)
+    {
+        if (f.on)
+        {
+            f.ran += Position().distance_to_xz(f.last);
+            f.last = Position();
+            return;
+        }
+        if (!enemy)
+            return;
+        f.on = true;
+        f.start = now;
+        f.restarts = 0;
+        f.ran = 0.f;
+        f.last = Position();
+        f.dist0 = Position().distance_to(enemy->Position());
+
+        xr_vector<const CEntityAlive*> list;
+        EnemyMan.nlc_panic_enemies(list);
+        string512 names{};
+        for (const CEntityAlive* e : list)
+        {
+            string128 one;
+            xr_sprintf(one, "%s[%s] %.0f m", names[0] ? ", " : "", e->cName().c_str(), e->Position().distance_to(Position()));
+            if (xr_strlen(names) + xr_strlen(one) + 1 >= sizeof(names))
+                break;
+            xr_strcat(names, one);
+        }
+        ai().ef_storage().non_alife().member_item() = 0;
+        ai().ef_storage().non_alife().enemy_item() = 0;
+        ai().ef_storage().non_alife().member() = this;
+        ai().ef_storage().non_alife().enemy() = enemy;
+        const float chance = ai().ef_storage().m_pfVictoryProbability->ffGetValue() / 100.f;
+        Msg("~ [flee] t=%u [%s] panics: %u enemies counted (%u known): %s; chance against one %.2f, threshold %.2f, health %.2f, target [%s] %.1f m", now, cName().c_str(),
+            u32(list.size()), u32(memory().enemy().objects().size()), names, chance, panic_threshold(), conditions().GetHealth(), enemy->cName().c_str(), f.dist0);
+        return;
+    }
+    if (!f.on)
+        return;
+    f.on = false;
+    LPCSTR why = nlc_flee_cornered() ? "cornered" : !enemy ? "enemy lost" : state == eStateAttack ? "attack" : "other state";
+    Msg("~ [flee] t=%u [%s] panic over after %.1f s: %s (state %u); ran %.0f m, distance %.0f -> %.0f m, restarts %u", now, cName().c_str(), float(now - f.start) / 1000.f, why,
+        state, f.ran, f.dist0, enemy ? enemy->Position().distance_to(Position()) : -1.f, f.restarts);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -942,6 +1104,7 @@ void CBaseMonster::nlc_statue_update()
 void CBaseMonster::nlc_evade_update()
 {
     nlc_statue_update(); // NLC siege pass 2
+    nlc_flee_watch();
 
     if (!s_nlc_evade_debug || !nlc_side_guard_on())
         return;

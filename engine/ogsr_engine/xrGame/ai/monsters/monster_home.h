@@ -36,6 +36,8 @@ public:
     bool at_home(const Fvector& pos, float radius);
     bool at_min_home(const Fvector& pos);
     bool at_mid_home(const Fvector& pos);
+    // NLC: m outside of the nearest of its circles ( below 0: inside ), a difference in height counts height_k times: another floor is outside
+    float nlc_outside(const Fvector& pos, float height_k);
     Fvector get_home_point();
     float get_min_radius() { return m_radius_min; }
     float get_mid_radius() { return m_radius_middle; }

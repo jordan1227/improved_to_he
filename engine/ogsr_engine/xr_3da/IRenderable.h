@@ -18,6 +18,9 @@ public:
         bool ui{}; // At the current moment, object is being rendered into a 3D model tile of the UI (CUIModels)
     } renderable;
 
+    u8 nlc_cost{}; // NLC: what the cost log counts it as ( nlc_fx.h ENlcCost )
+    bool nlc_no_shadow{}; // NLC: not drawn into any shadow map
+
 public:
     IRenderable();
     virtual ~IRenderable();

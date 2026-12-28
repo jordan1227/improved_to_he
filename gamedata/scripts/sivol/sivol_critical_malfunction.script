@@ -3,6 +3,7 @@
 -- it's pure state, driven by sivol_pda.script's already-every-frame tick.
 
 local active_until = 0
+local zap_only = false -- the running outage is only the short one of a poltergeist's zap
 local next_proximity_roll_time = 0
 local glitch_until = 0
 local glitch_intensity = 0
@@ -14,6 +15,11 @@ local device_windows = {
 
 function is_active()
     return time_global() < active_until
+end
+
+-- Nothing new starts while this holds. The short outage of a zap does not count: a real failure takes it over.
+function is_blocked()
+    return is_active() and not zap_only
 end
 
 function is_device_active(device)
@@ -36,15 +42,17 @@ end
 
 local function schedule_outage(duration)
     local now = time_global()
-    active_until = now + duration
+    zap_only = false
+    active_until = math.max(active_until, now + duration)
     for device, window in pairs(device_windows) do
         local cfg = sivol_emp_config.CRITICAL_DEVICE_STAGGER[device]
         local onset = math.random(cfg.onset_min, cfg.onset_max)
         local recovery = math.random(cfg.recovery_min, cfg.recovery_max)
-        window.starts = now + onset
+        local running = now >= window.starts and now < window.finishes -- off already: it stays off
+        if not running then window.starts = now + onset end
         local device_duration = duration + recovery
         if device == "pda" then device_duration = device_duration * (1 - he_pda_access.upgraded_emp_resistance()) end
-        window.finishes = now + math.max(onset, device_duration)
+        window.finishes = math.max(running and window.finishes or 0, now + math.max(onset, device_duration))
         active_until = math.max(active_until, window.finishes)
     end
 end
@@ -58,7 +66,7 @@ end
 
 -- hit.shock-triggered entry point (called from sivol_hit_shock.script)
 function trigger_from_hit(severity)
-    if is_active() then return end
+    if is_blocked() then return end
     local cfg = sivol_emp_config.CRITICAL_MALFUNCTION.shock_hit
     local dur = cfg.duration_min + (cfg.duration_max - cfg.duration_min) * severity
     schedule_outage(dur)
@@ -69,13 +77,29 @@ end
 -- Duration is the source's range scaled by severity 0..1. A running outage is
 -- never cut short or restaggered. Returns the outage end (time_global) or nil.
 function trigger_outage(source_type, severity)
-    if is_active() then return nil end
+    if is_blocked() then return nil end
     local cfg = sivol_emp_config.CRITICAL_MALFUNCTION[source_type]
         or sivol_emp_config.CRITICAL_MALFUNCTION.electra
     severity = math.min(math.max(severity or 1, 0), 1)
     schedule_outage(cfg.duration_min + (cfg.duration_max - cfg.duration_min) * severity)
     he_watch_status.on_critical_event(severity)
     return active_until
+end
+
+-- A poltergeist's zap: the devices go dark for ms from now on. A longer failure that already runs is never cut short.
+-- The upgraded PDA shortens it, but never below least ms.
+function knock_out(ms, least)
+    local now = time_global()
+    zap_only = ms <= least and not is_blocked()
+    for device, window in pairs(device_windows) do
+        local cfg = sivol_emp_config.CRITICAL_DEVICE_STAGGER[device]
+        if now >= window.finishes then window.starts = now + math.random(cfg.onset_min, cfg.onset_max) end
+        local dur = ms
+        if device == "pda" then dur = math.max(least, ms * (1 - he_pda_access.upgraded_emp_resistance())) end
+        local finishes = math.max(now, window.starts) + dur + math.random(cfg.recovery_min, cfg.recovery_max)
+        window.finishes = math.max(window.finishes, finishes)
+        active_until = math.max(active_until, window.finishes)
+    end
 end
 
 function trigger_glitch_from_hit(severity)
@@ -90,7 +114,7 @@ end
 -- shield: 0..1, same convention as sivol_pda.get_artifact_shield() — fully
 -- shielded (1.0) means zero chance, no matter how strong the exposure.
 function try_roll(is_strong, electra_eff, shield, source_type)
-    if is_active() then return end
+    if is_blocked() then return end
     local cfg = sivol_emp_config.CRITICAL_MALFUNCTION
     if not (is_strong and electra_eff > cfg.trigger_threshold) then return end
 

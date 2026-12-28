@@ -45,6 +45,7 @@ public:
     virtual void OnEvent(NET_Packet& P, u16 type);
 
     virtual void Hit(SHit* pHDS);
+    bool nlc_set_off(LPCSTR by); // NLC: at once, the blame stays with who fired it. false: it is not in flight
     void nlc_bullet_detonate(u16 shooter); // NLC: a bullet passed within nlc_bullet_detonate_radius (Level_Bullet_Manager)
 
 public:
@@ -79,7 +80,7 @@ private:
     bool nlc_can_detonate() const;
     bool nlc_own_bullet(u16 shooter) const { return m_pOwner && m_pOwner->ID() == shooter; }
     void nlc_fuse_register(bool on);
-    void nlc_detonate(CObject* who, LPCSTR by);
+    void nlc_detonate(CObject* who, LPCSTR by, const Fvector* at = nullptr);
     u16 m_nlc_lit{u16(-1)}; // the anomaly that sets it off as soon as it is there ( docs/ANOMALY_VISUALS_DESIGN.md 5.21 D )
 
 protected:

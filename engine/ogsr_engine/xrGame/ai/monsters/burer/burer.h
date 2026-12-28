@@ -258,6 +258,7 @@ public:
 
     void nlc_defense_update();
     void nlc_overlay_shield_stop(LPCSTR why);
+    bool nlc_shielded() const { return m_shield_active; }
     bool nlc_shield_allowed() const { return Device.dwTimeGlobal >= m_nlc_shield_next; }
     float nlc_on_shield_blocked(const SHit* hit); // returns the share that leaks through
     void nlc_shield_break_reaction();

@@ -43,6 +43,7 @@ public:
     void PutNextToSlot();
     void nlc_finish_thrown(); // NLC: the eThrowEnd cleanup, also used for an interrupted throw
     void nlc_snatch_arm(u16 initiator); // NLC burer snatch: the pin of a dropped grenade is pulled (sound, fuse)
+    bool nlc_set_off(LPCSTR by); // NLC: a lit one, at once; the blame stays with who threw it. false: not lit
     void nlc_bullet_detonate(u16 shooter); // NLC: a bullet passed within nlc_bullet_detonate_radius (Level_Bullet_Manager)
 
     virtual void Deactivate(bool = false);

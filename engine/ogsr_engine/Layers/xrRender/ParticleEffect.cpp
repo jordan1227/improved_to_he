@@ -4,6 +4,7 @@
 #include <xmmintrin.h>
 
 #include "HUDInitializer.h"
+#include "Debug/nlcCost.h" // NLC
 
 using namespace PAPI;
 using namespace PS;
@@ -1285,6 +1286,22 @@ void CParticleEffect::Render(CBackend& cmd_list, float, bool)
             ParticleRenderStream(*this, particles, pv_start, 0, p_cnt);
 
             RImplementation.Vertex.Unlock(dwCount, geom->vb_stride);
+
+            if (nlc_cost::on && nlc_cost::current) // NLC: r_nlc_cost, the area of a tagged effect
+            {
+                const float px = Device.mProject._22 * 0.5f, aspect = float(Device.dwHeight) / float(Device.dwWidth);
+                float screens = 0.f, m2 = 0.f;
+                for (u32 i = 0; i < p_cnt; ++i)
+                {
+                    Fvector at = nlc_drawn_at(particles[i]);
+                    if (m_RT_Flags.is(flRT_XFORM))
+                        m_XFORM.transform_tiny(at);
+                    const float area = _abs(particles[i].size.x * particles[i].size.y) * m_nlc_size * m_nlc_size, d = std::max(at.distance_to(Device.vCameraPosition), 0.2f);
+                    m2 += area;
+                    screens += std::min(area * px * px / (d * d) * aspect, 1.f);
+                }
+                nlc_cost::sprites(nlc_cost::current, p_cnt, screens, m2);
+            }
 
             {
                 const CHUDTransformHelper initializer(cmd_list, false);

@@ -59,6 +59,40 @@ local function cancel_camera_pitch_ease(complete)
 	ease_pitch_target = nil
 end
 
+local ease_fov_sig = nil
+local ease_fov_target = nil
+
+local function cancel_camera_fov_ease(complete)
+	if ease_fov_sig then
+		ogse_signals.get_mgr():unsubscribe( ease_fov_sig )
+		ease_fov_sig = nil
+	end
+	if complete and ease_fov_target and db.actor then db.actor:set_camera_fov(ease_fov_target) end
+	ease_fov_target = nil
+end
+
+-- set_camera_fov writes the player's fov setting, so an ease must always reach or be completed to its target
+local function ease_camera_fov_to(target_fov, duration)
+	cancel_camera_fov_ease(false)
+
+	local start_fov = db.actor:get_camera_fov()
+	ease_fov_target = target_fov
+	local start_time = time_global()
+
+	ease_fov_sig = ogse_signals.get_mgr():subscribe({
+		signal = "on_update",
+		fun = function()
+			if not db.actor then return end
+
+			local progress = math.clamp((time_global() - start_time) / duration, 0, 1)
+			local k = progress * progress * (3 - 2 * progress)
+			db.actor:set_camera_fov(start_fov + (target_fov - start_fov) * k)
+
+			if progress >= 1 then cancel_camera_fov_ease(false) end
+		end
+	})
+end
+
 -- Smoothly approaches an absolute pitch so cleanup can restore the exact saved angle.
 function ease_camera_pitch_to(target_pitch, duration, on_complete)
 	cancel_camera_pitch_ease(false)
@@ -448,6 +482,21 @@ local function begin_harvest(monster)
 	return harvest_generation
 end
 
+-- The cut holds the camera FOV from the moment it saved the player's value (sivol_sprint_fov keeps off it)
+function owns_camera_fov()
+	return ease_fov_sig ~= nil or (harvest_state ~= nil and harvest_state.saved_fov ~= nil)
+end
+
+-- Puts the player's FOV back while the cut goes on (main menu: its accept button saves the live value)
+function release_camera_fov()
+	if harvest_state and harvest_state.saved_fov and db.actor then
+		cancel_camera_fov_ease(false)
+		db.actor:set_camera_fov(harvest_state.saved_fov)
+	else
+		cancel_camera_fov_ease(true) -- the ease back after a finished cut
+	end
+end
+
 local function cleanup_harvest(reason, interrupted)
 	set_cut_k(1) -- the tough-cut factor never outlives the cut
 	local state = harvest_state
@@ -483,11 +532,14 @@ local function cleanup_harvest(reason, interrupted)
 	end
 
 	if db.actor and state.saved_fov then
-		if interrupted or not smooth_set_fov then
-			pcall(function() db.actor:set_camera_fov(state.saved_fov) end)
+		if interrupted then
+			cancel_camera_fov_ease(false)
+			db.actor:set_camera_fov(state.saved_fov)
 		else
-			pcall(function() smooth_set_fov(state.saved_fov, 600) end)
+			ease_camera_fov_to(state.saved_fov, 600)
 		end
+	elseif interrupted then
+		cancel_camera_fov_ease(true) -- the last cut's ease back may still run
 	end
 
 	restore_harvest_visual(interrupted)
@@ -584,6 +636,7 @@ function on_before_save_game()
 	else
 		restore_harvest_visual(true)
 		cancel_camera_pitch_ease(true)
+		cancel_camera_fov_ease(true)
 	end
 end
 
@@ -593,6 +646,7 @@ function on_stop_modules()
 	else
 		restore_harvest_visual(true)
 		cancel_camera_pitch_ease(true)
+		cancel_camera_fov_ease(true)
 	end
 end
 
@@ -602,6 +656,7 @@ function on_level_changer_action()
 	else
 		restore_harvest_visual(true)
 		cancel_camera_pitch_ease(true)
+		cancel_camera_fov_ease(true)
 	end
 end
 function get_monster_part( name )
@@ -1170,16 +1225,13 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
         -- Relinquish sprint/empty-hands camera ownership before capturing the
         -- value this animation must restore. Otherwise a transition frame can
         -- be mistaken for the player's native FOV.
+        cancel_camera_fov_ease(true) -- a new cut inside the last one's ease must not save a half-way value
         if sivol_sprint_fov and sivol_sprint_fov.release_camera_fov then
             sivol_sprint_fov.release_camera_fov("monster harvest")
         end
         state.saved_fov = db.actor:get_camera_fov()
-        local LOOT_FOV = 58
-        if smooth_set_fov then
-            pcall(function() smooth_set_fov(LOOT_FOV, 400) end)
-        else
-            db.actor:set_camera_fov(LOOT_FOV)
-        end
+        local LOOT_FOV = state.saved_fov * 58 / 67.5 -- the same zoom step at any FOV setting (58 at the default)
+        ease_camera_fov_to(LOOT_FOV, 400)
 
         local improved_knife = knife_sect == "wpn_knife_m1"
         local anim = improved_knife and "anm_mob_harvest_m1" or "anm_mob_harvest_hoc"

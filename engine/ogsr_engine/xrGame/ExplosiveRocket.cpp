@@ -12,6 +12,7 @@
 #include "actor.h"
 #include "Level_Bullet_Manager.h"
 #include "ai/monsters/burer/burer.h"
+#include "ai/monsters/poltergeist/poltergeist_shell.h" // NLC
 
 CExplosiveRocket::CExplosiveRocket() {}
 
@@ -61,7 +62,7 @@ void CExplosiveRocket::nlc_fuse_register(bool on)
     }
 }
 
-void CExplosiveRocket::nlc_detonate(CObject* who, LPCSTR by)
+void CExplosiveRocket::nlc_detonate(CObject* who, LPCSTR by, const Fvector* at)
 {
     nlc_fuse_register(false);
     const bool held = m_nlc_tele_held;
@@ -71,9 +72,17 @@ void CExplosiveRocket::nlc_detonate(CObject* who, LPCSTR by)
         CExplosive::SetCurrentParentID(CExplosive::nlc_blame(who));
     Msg("~ [round] %s [%d]%s detonated by %s from [%s]", cNameSect().c_str(), ID(), held ? " (burer-held)" : "", by, who ? who->cName().c_str() : "?");
     // as a contact does, without the safe distance to the owner
-    const Fvector pos = Position(), up = Fvector().set(0.f, 1.f, 0.f);
+    const Fvector pos = at ? *at : Position(), up = Fvector().set(0.f, 1.f, 0.f);
     CExplosive::GenExplodeEvent(pos, up);
     inherited::Contact(pos, up);
+}
+
+bool CExplosiveRocket::nlc_set_off(LPCSTR by)
+{
+    if (!nlc_can_detonate())
+        return false;
+    nlc_detonate(nullptr, by);
+    return true;
 }
 
 void CExplosiveRocket::nlc_bullet_detonate(u16 shooter)
@@ -175,6 +184,15 @@ void CExplosiveRocket::UpdateCL()
     }
     else
         inherited::UpdateCL();
+    // NLC: the stones of an electric poltergeist are no physics objects: it bursts on the one it would fly through until the next frame
+    if (nlc_can_detonate())
+    {
+        Fvector to, at;
+        PHGetLinearVell(to);
+        to.mul(std::min(Device.fTimeDelta, 0.05f) * 1.5f).add(Position());
+        if (nlc_polter::stone_in_way(Position(), to, at))
+            nlc_detonate(nullptr, "a stone of a poltergeist", &at);
+    }
     nlc_fuse_register(m_nlc_detonate_by_bullet && nlc_can_detonate()); // NLC
 }
 

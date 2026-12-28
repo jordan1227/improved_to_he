@@ -17,8 +17,8 @@ public:
     NET_Packet* CreateGet();
     void CreateCommit(NET_Packet*);
 
-    NET_Packet* Retreive();
-    void Release();
+    NET_Packet* Retreive(); // NLC: takes it off the queue, Release gives it back. So whoever asks again while it is handled gets a later one
+    void Release(NET_Packet* P);
 
     size_t ready_size() const { return ready.size(); }
 };
@@ -52,7 +52,7 @@ public:
 
     // receive
     IC virtual NET_Packet* net_msg_Retreive() { return net_Queue.Retreive(); }
-    IC void net_msg_Release() { net_Queue.Release(); }
+    IC void net_msg_Release(NET_Packet* P) { net_Queue.Release(P); }
     IC size_t net_msg_ready_size() const { return net_Queue.ready_size(); }
 
     // send

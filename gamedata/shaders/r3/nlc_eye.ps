@@ -1,0 +1,249 @@
+// NLC: the "hot eye", what is seen of a hidden fire poltergeist ( docs/POLTERGEIST_DESIGN.md 11.19 b ), and its fireballs ( 11.19 c ). Drawn by
+// r4_rendertarget_phase_nlc_fx.cpp as one flat picture each, values from poltergeist_eye.cpp. The aura is four flat discs one behind the other that look the
+// same way: dark torn mist with a hole, flames round the edge while it feels him. It is seen by day because it darkens; the picture behind it is turned
+// by nlc_fx_bend.ps. Colours are worked out in linear light as in the film and written as the target wants them ( gamma )
+#include "common.h"
+#include "nlc_particle.h"
+
+uniform float4 nlc_eye_at; // middle, radius
+uniform float4 nlc_eye_to; // the aura: where it looks, how much of its edge burns. A ball: its tail, m
+uniform float4 nlc_eye_k; // glow, drawn in, hole, white
+uniform float4 nlc_eye_t; // s, its own number, how fine 0 .. 2, 1 = a ball
+uniform float4 nlc_eye_calm; // the aura: its hole is so much beside the middle ( right, up ), how much is torn off its edge. w: the tips of its flames, 1 bluish, 2 crimson
+uniform float4 nlc_eye_right, nlc_eye_top;
+uniform float4 nlc_eye_dent0, nlc_eye_dent1, nlc_eye_dent2, nlc_eye_dent3; // bullets went through: right, up, s ago, there is one
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+static float TM, LIT, SUCK, HOLE, GLOW, WHITE, DAY;
+static int OCT;
+
+float ss(float a, float b, float x)
+{
+    float t = saturate((x - a) / (b - a));
+    return t * t * (3.0f - 2.0f * t);
+}
+float h3(float3 p)
+{
+    p = frac(p * 0.1031f);
+    p += dot(p, p.zyx + 31.32f);
+    return frac((p.x + p.y) * p.z);
+}
+float n3(float3 p)
+{
+    float3 i = floor(p), f = p - i;
+    f = f * f * (3.0f - 2.0f * f);
+    float4 a = float4(h3(i), h3(i + float3(1, 0, 0)), h3(i + float3(0, 1, 0)), h3(i + float3(1, 1, 0)));
+    float4 b = float4(h3(i + float3(0, 0, 1)), h3(i + float3(1, 0, 1)), h3(i + float3(0, 1, 1)), h3(i + 1.0f));
+    a = lerp(a, b, f.z);
+    a.xy = lerp(a.xz, a.yw, f.x);
+    return lerp(a.x, a.y, f.y);
+}
+float fb(float3 p, int o)
+{
+    float a = 0.5f, s = 0.0f, w = 0.0f;
+    [loop] for (int i = 0; i < o; ++i)
+    {
+        s += a * n3(p);
+        w += a;
+        p = p.zxy * 2.03f + 5.1f;
+        a *= 0.5f;
+    }
+    return s / w;
+}
+float3 flame_color(float x)
+{
+    return x < 0.3f ? lerp(float3(0.07f, 0.008f, 0.001f), float3(0.62f, 0.075f, 0.006f), x / 0.3f) :
+        x < 0.62f ? lerp(float3(0.62f, 0.075f, 0.006f), float3(1.25f, 0.36f, 0.03f), (x - 0.3f) / 0.32f) :
+        x < 0.82f ? lerp(float3(1.25f, 0.36f, 0.03f), float3(1.9f, 1.0f, 0.17f), (x - 0.62f) / 0.2f) :
+                    lerp(float3(1.9f, 1.0f, 0.17f), float3(2.6f, 2.15f, 1.15f), (x - 0.82f) / 0.18f);
+}
+// only the tips of its flames, the rest stays an ordinary fire
+float3 tips(float3 c, float k)
+{
+    if (nlc_eye_calm.w < 0.5f)
+        return c;
+    return lerp(c, (nlc_eye_calm.w < 1.5f ? float3(0.16f, 0.66f, 1.75f) : float3(0.95f, 0.012f, 0.04f)) * (dot(c, float3(0.5f, 0.4f, 0.1f)) * 1.15f + 0.10f), k);
+}
+float2 rot(float2 v, float a)
+{
+    float s, c;
+    sincos(a, s, c);
+    return float2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+float dent(float4 b, float2 q) { return b.w > 0.5f ? 1.0f - (1.0f - ss(0.10f, 0.24f, length(q - b.xy))) * (1.0f - ss(0.15f, 0.78f, b.z)) : 1.0f; }
+float dents(float2 q) { return dent(nlc_eye_dent0, q) * dent(nlc_eye_dent1, q) * dent(nlc_eye_dent2, q) * dent(nlc_eye_dent3, q); }
+// a bullet pushes the mist aside, no light: nothing was hit
+float2 push(float4 b, float2 q)
+{
+    if (b.w < 0.5f || b.z > 0.5f)
+        return 0.0f;
+    float2 z = q - b.xy;
+    float l = length(z), w = (l - b.z * 1.5f) / (0.07f + 0.16f * b.z);
+    return z / max(l, 0.01f) * (w * exp(-w * w) * 0.26f * saturate(1.0f - b.z / 0.5f));
+}
+
+// never a clean ring: slow noise bends its edge
+float2 warp(float2 q, float k)
+{
+    return q + (float2(n3(float3(q * 1.15f + k, TM * 0.42f)), n3(float3(q.yx * 1.15f + k + 7.0f, TM * 0.42f))) - 0.5f) * 0.62f * (1.0f - 0.6f * SUCK) +
+        (float2(n3(float3(q * 3.1f + k, TM * 0.9f)), n3(float3(q.yx * 3.1f + k + 3.0f, TM * 0.9f))) - 0.5f) * 0.16f;
+}
+
+// q in the plane of the disc, 1 = its edge. rgb premultiplied, a = how much it hides
+float4 disc(float2 q0, int i, float near_)
+{
+    float2 q = warp(q0, i * 1.7f);
+    float r = length(q);
+    if (r > 2.0f)
+        return 0.0f;
+    float2 d = q / max(r, 1e-3f);
+    float lr = log(max(r, 0.04f)), open = dents(q0);
+    float2 dd = rot(d, lr * (1.5f + 3.5f * SUCK) - TM * 0.30f + i * 1.9f);
+    float n = fb(float3(dd * 1.55f, lr * 1.5f + TM * 0.32f + i * 4.7f), OCT), fine = n3(float3(dd * 5.5f, lr * 5.0f + TM * 0.7f + i * 9));
+    float hole = HOLE * (1.0f + 0.30f * near_), rh = length(q - nlc_eye_calm.xy), torn = 0.0f;
+    [branch] if (nlc_eye_calm.z > 0.001f) // dark wisps
+        torn = nlc_eye_calm.z * 0.62f * ss(0.50f, 0.78f, n3(float3(rot(d, r * 1.3f) * 1.7f, TM * 0.55f + i * 3))) * ss(0.4f, 1.0f, r);
+    float m = ss(0.38f, 0.66f, n + 0.16f * (fine - 0.5f)) * ss(hole - 0.02f, hole + 0.16f, rh + (n - 0.5f) * 0.18f) * ss(1.22f, 0.55f, r - torn + (n - 0.5f) * 0.9f) * open;
+    float deep = exp(-max(rh - hole, 0.0f) * 4.2f) * (0.5f + n);
+    float3 mist = lerp(float3(0.018f, 0.009f, 0.007f), float3(0.085f, 0.019f, 0.007f), ss(0.45f, 0.75f, n)) * lerp(0.35f, 1.0f, DAY) +
+        lerp(float3(0.42f, 0.055f, 0.006f), float3(1.3f, 0.42f, 0.05f), saturate(GLOW * 0.6f * deep)) * deep * GLOW * ss(0.38f, 0.70f, n);
+    float a = m * 0.74f;
+    float4 o = float4(mist * a, a);
+    [branch] if (i > 0 && LIT > 0.001f)
+    {
+        float2 w = float2(n3(float3(q.y * 2.2f - TM * 2.6f, i * 5, TM)) - 0.5f, 0.0f) * 0.22f * ss(-0.4f, 1.2f, q.y);
+        float2 z = lerp(q + w, rot(q, lr * 2.6f + TM * 3.0f), saturate(0.22f + SUCK * 0.7f));
+        float up = q.y / max(r, 0.05f), L = 0.09f + 0.27f * ss(-0.5f, 1.0f, up);
+        float f = fb(float3(z.x * 4.2f, z.y * 2.5f - TM * 2.7f, i * 7 + TM * 0.5f), max(OCT - 1, 2));
+        float rg = 1.0f - abs(2.0f * n3(float3(z.x * 7.5f, z.y * 2.6f - TM * 3.6f, i * 3 + f * 1.4f)) - 1.0f);
+        float x = r - 0.84f + 0.12f * (2 - i);
+        L *= 0.7f + 0.9f * n3(float3(d * 2.1f + i, TM * 0.8f));
+        float t = x > 0.0f ? x / L : -x / (0.05f + 0.20f * n3(float3(d * 2.7f + i * 5, TM * 0.7f)));
+        float e = 1.0f - t + (f - 0.5f) * (2.0f + 1.6f * saturate(x * 3.0f)) + (rg - 0.55f) * 0.75f;
+        // it runs round from one place
+        float an = abs(atan2(q.x * 0.8253f - q.y * 0.5646f, -(q.x * 0.5646f + q.y * 0.8253f))) / 3.1416f, mask = ss(-0.10f, 0.10f, LIT * 1.2f - an);
+        float k = ss(1.62f, 1.28f, q0.y) * ss(0.12f, 0.75f, e) * (0.45f + 0.55f * ss(0.3f, 0.8f, rg + 0.3f * saturate(e))) * mask * open *
+            ss(0.30f, 0.52f, n3(float3(d * 1.5f + i * 3.3f, TM * 0.55f)) + 0.30f * saturate(up) + 0.25f * WHITE);
+        float3 c = flame_color(saturate(0.24f + 0.56f * saturate(e * 0.8f) + 0.42f * (rg - 0.5f) - 0.22f * saturate(t) * step(0.0f, x) + WHITE * 0.38f));
+        c = tips(c, x > 0.0f ? (nlc_eye_calm.w < 1.5f ? 0.72f : 0.92f) * max(ss(0.30f, 0.85f, t), 0.8f * ss(0.45f, 0.12f, e) * ss(0.08f, 0.4f, t)) : 0.0f);
+        k *= i == 3 ? 0.70f : 0.86f;
+        o.rgb = o.rgb * (1.0f - k) + c * k;
+        o.a = 1.0f - (1.0f - o.a) * (1.0f - k);
+    }
+    return o;
+}
+
+float4 aura(float3 Pw)
+{
+    const float R = nlc_eye_at.w;
+    float3 look = normalize(nlc_eye_to.xyz), ax = cross(look, float3(0.0f, 1.0f, 0.0f));
+    ax = normalize(dot(ax, ax) > 1e-4f ? ax : nlc_eye_right.xyz);
+    ax *= dot(ax, nlc_eye_right.xyz) < 0.0f ? -1.0f : 1.0f;
+    float3 ay = cross(ax, look);
+    ay *= ay.y < 0.0f ? -1.0f : 1.0f;
+    const float3 rd = normalize(Pw - eye_position), from = eye_position - nlc_eye_at.xyz;
+    const float2 q = float2(dot(Pw - nlc_eye_at.xyz, nlc_eye_right.xyz), dot(Pw - nlc_eye_at.xyz, nlc_eye_top.xyz)) / R; // right, up
+    clip(2.1f - length(q));
+
+    // darker inside, a thin sooty edge, a black pupil
+    float2 qe = warp(q, 1.7f);
+    float re = length(qe), reh = length(qe - nlc_eye_calm.xy), rn = n3(float3(normalize(q + 1e-4f) * 2.6f, TM * 0.6f));
+    float left = 1.0f - 0.34f * ss(1.1f, 0.45f, re);
+    left *= 1.0f - 0.80f * exp(-pow(reh / max(HOLE * 1.05f, 0.02f), 4.0f));
+    float edge = (re - 0.93f - 0.05f * (rn - 0.5f)) / 0.055f;
+    left *= 1.0f - (0.50f - 0.3f * LIT) * exp(-edge * edge) * (0.45f + 0.8f * rn);
+    float inner = (reh - HOLE * 1.05f) / 0.10f;
+    float4 c = float4(float3(0.75f, 0.085f, 0.008f) * GLOW * 0.42f * exp(-inner * inner), 1.0f - left);
+
+    const float2 away = push(nlc_eye_dent0, q) + push(nlc_eye_dent1, q) + push(nlc_eye_dent2, q) + push(nlc_eye_dent3, q);
+    const float flat_ = dot(rd, look);
+    const int first = nlc_eye_t.z < 0.5f ? 1 : 0;
+    [branch] if (abs(flat_) > 0.03f)
+        [loop] for (int i = first; i < 4; ++i)
+        {
+            // the one behind first, whichever way it looks
+            const int j = flat_ < 0.0f ? i : 3 - i + first;
+            const float o = (j - 1.5f) * 0.20f * R * (1.0f - 0.6f * SUCK);
+            const float t = dot(look * o - from, look) / flat_;
+            if (t < 0.3f)
+                continue;
+            const float3 p = from + rd * t;
+            const float4 d = disc(float2(dot(p, ax), dot(p, ay)) / R + away, j, (j - 1.5f) / 1.5f);
+            c = c * (1.0f - d.a) + d;
+        }
+    const float g2 = dot(q, q), out_ = ss(2.1f, 1.3f, sqrt(g2));
+    c.rgb += (float3(3.4f, 2.6f, 1.5f) * WHITE * (exp(-g2 * 9.0f) * 3.2f + 0.22f / (1.0f + g2 * 5.0f)) + float3(1.0f, 0.32f, 0.06f) * (0.02f + 0.03f * LIT) / (1.0f + g2 * 1.1f)) * out_;
+    return c;
+}
+
+float4 fireball(float3 Pw)
+{
+    const float R = nlc_eye_at.w, hot = nlc_eye_k.x, id = nlc_eye_t.y;
+    const float2 g = float2(dot(Pw - nlc_eye_at.xyz, nlc_eye_right.xyz), dot(Pw - nlc_eye_at.xyz, nlc_eye_top.xyz)) / R;
+    const float2 ta = float2(dot(nlc_eye_to.xyz, nlc_eye_right.xyz), dot(nlc_eye_to.xyz, nlc_eye_top.xyz)) / R;
+    const float s = saturate(dot(g, ta) / max(dot(ta, ta), 1e-3f)), rr = length(g - ta * s);
+    clip(3.6f - rr);
+    const float2 tn = normalize(ta + 1e-4f);
+    const float along = dot(g, tn), side = dot(g, float2(-tn.y, tn.x));
+    // a little dark smoke behind and above it
+    const float2 sm = g - ta * 0.75f - float2(0.0f, 0.7f);
+    const float soot = ss(0.46f, 0.74f, fb(float3(sm * 0.75f - float2(0.0f, TM * 1.1f), id * 3.0f + TM * 0.4f), 3)) * exp(-dot(sm, sm) * 0.30f) * 0.50f * ss(3.6f, 2.4f, rr);
+    float4 c = float4(float3(0.022f, 0.019f, 0.018f) * lerp(0.35f, 1.0f, DAY) * soot, soot);
+    const float n = fb(float3(side * 1.1f, along * 0.55f - TM * 9.0f, id * 7.0f + TM), 3);
+    const float e = 1.22f - rr / (1.15f - 0.85f * s) + (n - 0.5f) * (0.55f + 2.2f * s);
+    const float k = ss(0.0f, 0.30f, e) * (1.0f - 0.55f * s) * saturate(hot * 1.5f);
+    float3 f = tips(flame_color(saturate(0.24f + 0.95f * saturate(e) - 0.40f * s)), 0.8f * max(ss(0.35f, 0.85f, s), 0.5f * ss(0.35f, 0.08f, e))) * (0.8f + 0.5f * hot); // its edge is a dark orange
+    f = lerp(f, float3(2.9f, 2.5f, 1.5f), exp(-dot(g, g) * 1.6f) * 0.85f);
+    c = c * (1.0f - k) + float4(f * k, k);
+    c.rgb += float3(1.6f, 0.62f, 0.12f) * hot * exp(-rr * 1.15f) * 0.22f * (1.0f - k) * ss(3.6f, 2.0f, rr);
+    return c;
+}
+
+p_particle_out main(v2p_nlc_particle I)
+{
+    TM = nlc_eye_t.x + nlc_eye_t.y * 17.3f;
+    LIT = nlc_eye_to.w;
+    GLOW = nlc_eye_k.x;
+    SUCK = nlc_eye_k.y;
+    HOLE = nlc_eye_k.z;
+    WHITE = nlc_eye_k.w;
+    DAY = saturate(I.env);
+    OCT = 3 + int(nlc_eye_t.z + 0.5f);
+
+    float room = gbuffer_load_depth(I.tctexgen.xy / I.tctexgen.w) - I.tctexgen.w;
+    if (room < -0.2f)
+        room = 1.0f; // sky: not in the depth buffer
+    float seen = saturate(room * 4.0f + 0.15f) * saturate((I.tctexgen.w - 0.3f) * 1.6f) * I.fog * I.fog;
+    clip(seen - 0.004f);
+
+    float4 c;
+    [branch] if (nlc_eye_t.w > 0.5f)
+        c = fireball(I.Pw);
+    else
+        c = aura(I.Pw);
+
+    // the shoulder of the film: what is too bright turns white
+    float m = max(c.r, max(c.g, c.b));
+    if (m > 0.72f)
+    {
+        const float n = 0.72f + 0.28f * (1.0f - exp(-(m - 0.72f) / 0.45f));
+        c.rgb *= n / m;
+        c.rgb += (n - c.rgb) * ss(1.1f, 4.5f, m) * 0.75f;
+        m = n;
+    }
+    const float whole = saturate(max(c.a, m));
+    float3 light = whole > 1e-4f ? pow(max(c.rgb / whole, 0.0f), 1.0f / 2.2f) * whole : 0.0f;
+    const float hides = 1.0f - pow(saturate(1.0f - c.a), 1.0f / 2.2f);
+
+    p_particle_out O;
+    O.main = float4(light * 1.1f, hides) * seen;
+    const float lum = dot(O.main.rgb, 0.333f);
+    O.additional = lum > 0.2f ? float4(0.0f, lum, 0.0f, 1.0f) : 0.0f; // as particle.ps
+    return O;
+}

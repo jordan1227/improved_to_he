@@ -11,6 +11,8 @@
 #include "ai_sounds.h"
 #include "actorcondition.h"
 #include "ActorEffector.h"
+#include "radioactivezone.h" // NLC
+#include "clsid_game.h"
 
 ZONE_INFO_SHOC::ZONE_INFO_SHOC() { pParticle = NULL; }
 
@@ -23,7 +25,7 @@ ZONE_INFO_SHOC::~ZONE_INFO_SHOC()
 CCustomDetectorSHOC::CCustomDetectorSHOC(void)
 {
     m_bWorking = false;
-    radiation_snd_time = 0;
+    m_detect_actor_radiation = false;
 }
 
 CCustomDetectorSHOC::~CCustomDetectorSHOC(void)
@@ -92,6 +94,7 @@ void CCustomDetectorSHOC::Load(LPCSTR section)
 
     m_ef_detector_type = pSettings->r_u32(section, "ef_detector_type");
     m_detect_actor_radiation = READ_IF_EXISTS(pSettings, r_bool, section, "detect_actor_radiation", false);
+    nlc_geiger_load(); // NLC
 }
 
 void CCustomDetectorSHOC::shedule_Update(u32 dt)
@@ -166,6 +169,8 @@ void CCustomDetectorSHOC::UpdateCL()
 
         if (!pZone->IsEnabled())
             continue;
+        if (pZone->CLS_ID == CLSID_Z_RADIO) // NLC: nlc_geiger_update
+            continue;
 
         CSpaceRestrictor* pSR = smart_cast<CSpaceRestrictor*>(pZone);
         float dist_to_zone = pSR->distance_to(H_Parent()->Position()); // H_Parent()->Position().distance_to(pZone->Position()) - 0.8f*pZone->Radius();
@@ -195,7 +200,7 @@ void CCustomDetectorSHOC::UpdateCL()
             zone_info.snd_time += Device.dwTimeDelta;
     }
 
-    update_actor_radiation();
+    nlc_geiger_update(); // NLC
 }
 
 void CCustomDetectorSHOC::feel_touch_new(CObject* O)
@@ -345,32 +350,111 @@ void CCustomDetectorSHOC::UpdateNightVisionMode()
     }
 }
 
-void CCustomDetectorSHOC::update_actor_radiation()
+// NLC Geiger counter (docs/PLAYER_FEEDBACK_DESIGN.md 5.4). Single clicks at random moments, as real decay: the rate follows the
+// field around the player (nlc_rad::field), no longer the distance to each zone or the dose. The dose has a beep of its own.
+struct nlc_geiger_cfg
 {
-    if (!m_detect_actor_radiation)
-        return;
-    if (m_ZoneTypeMap.find(CLSID_Z_RADIO) == m_ZoneTypeMap.end())
-        return;
+    float background, per_power, max_rate, background_volume;
+    Fvector2 volume, pitch;
+    float beep_volume, beep_gap, dose_hysteresis;
+    xr_vector<float> doses;
 
-    ZONE_TYPE_SHOC& zone_type = m_ZoneTypeMap[CLSID_Z_RADIO];
-
-    float fRelPow = m_pCurrentActor->conditions().GetRadiation();
-    if (fis_zero(fRelPow))
+    nlc_geiger_cfg()
     {
-        radiation_snd_time = 0;
+        constexpr LPCSTR S = "nlc_geiger";
+        background = READ_IF_EXISTS(pSettings, r_float, S, "background", 0.2f);
+        per_power = READ_IF_EXISTS(pSettings, r_float, S, "per_power", 600.f);
+        max_rate = std::clamp(READ_IF_EXISTS(pSettings, r_float, S, "max_rate", 45.f), 0.f, 100.f);
+        background_volume = READ_IF_EXISTS(pSettings, r_float, S, "background_volume", 0.35f);
+        volume = READ_IF_EXISTS(pSettings, r_fvector2, S, "volume", (Fvector2{0.75f, 1.f}));
+        pitch = READ_IF_EXISTS(pSettings, r_fvector2, S, "pitch", (Fvector2{0.96f, 1.04f}));
+        beep_volume = READ_IF_EXISTS(pSettings, r_float, S, "beep_volume", 0.8f);
+        beep_gap = READ_IF_EXISTS(pSettings, r_float, S, "beep_gap", 0.22f);
+        dose_hysteresis = READ_IF_EXISTS(pSettings, r_float, S, "dose_hysteresis", 0.03f);
+        LPCSTR list = READ_IF_EXISTS(pSettings, r_string, S, "doses", "0.25,0.55");
+        string64 item;
+        for (int i = 0, n = _GetItemCount(list); i < n; ++i)
+            doses.push_back(float(atof(_GetItem(list, i, item))));
+    }
+};
+
+static const nlc_geiger_cfg& nlc_geiger()
+{
+    static const nlc_geiger_cfg cfg;
+    return cfg;
+}
+
+void CCustomDetectorSHOC::nlc_geiger_load()
+{
+    if (!m_detect_actor_radiation || m_ZoneTypeMap.find(CLSID_Z_RADIO) == m_ZoneTypeMap.end())
+        return;
+    if (!pSettings->section_exist("nlc_geiger") || !pSettings->line_exist("nlc_geiger", "clicks"))
+    {
+        Msg("! [geiger] no [nlc_geiger] clicks (misc\\nlc_geiger.ltx): %s stays silent", cNameSect().c_str());
         return;
     }
-
-    float cur_freq = zone_type.min_freq + (zone_type.max_freq - zone_type.min_freq) * fRelPow * fRelPow * fRelPow * fRelPow;
-    float current_snd_time = 1000.f * 1.f / cur_freq;
-
-    if (radiation_snd_time > current_snd_time)
+    // type 0: neither mutants nor NPCs hear them
+    LPCSTR list = pSettings->r_string("nlc_geiger", "clicks");
+    string_path item;
+    for (int i = 0, n = _GetItemCount(list); i < n; ++i)
     {
-        radiation_snd_time = 0;
-        HUD_SOUND::PlaySound(zone_type.detect_snds, Fvector().set(0, 0, 0), this, true, false);
+        m_nlc_clicks.emplace_back();
+        m_nlc_clicks.back().create(_GetItem(list, i, item), st_Effect, 0);
     }
-    else
-        radiation_snd_time += Device.dwTimeDelta;
+    if (pSettings->line_exist("nlc_geiger", "beep"))
+        m_nlc_beep.create(pSettings->r_string("nlc_geiger", "beep"), st_Effect, 0);
+}
+
+void CCustomDetectorSHOC::nlc_geiger_update()
+{
+    if (m_nlc_clicks.empty() || GetCondition() <= 0.002f || !m_pCurrentActor->g_Alive() || m_pCurrentActor != Level().CurrentViewEntity())
+        return;
+
+    // several counters in the slots: one counts
+    static u32 counted;
+    if (counted == Device.dwFrame)
+        return;
+    counted = Device.dwFrame;
+
+    const nlc_geiger_cfg& cfg = nlc_geiger();
+    const float dt = std::min(Device.fTimeDelta, 0.1f);
+    const float field = nlc_rad::field();
+    const float rate = std::min(cfg.background + cfg.per_power * field, cfg.max_rate);
+    if (rate > 0.f && dt > 0.f)
+    {
+        // how many this frame (Poisson), each at its own moment of the frame
+        const float none = expf(-rate * dt);
+        for (float p = ::Random.randF(); p > none; p *= ::Random.randF())
+        {
+            float volume = ::Random.randF(cfg.volume.x, cfg.volume.y);
+            if (::Random.randF() * rate < cfg.background)
+                volume *= cfg.background_volume;
+            float pitch = ::Random.randF(cfg.pitch.x, cfg.pitch.y);
+            m_nlc_clicks[::Random.randI(int(m_nlc_clicks.size()))].play_no_feedback(nullptr, sm_2D, ::Random.randF() * dt, nullptr, &volume, &pitch);
+        }
+    }
+
+    // the dose rose past a mark. Just put on, or just loaded: only take note
+    const float dose = m_pCurrentActor->conditions().GetRadiation();
+    int band = 0;
+    while (band < int(cfg.doses.size()) && dose >= cfg.doses[band])
+        ++band;
+    const bool fresh = Device.dwFrame - m_nlc_frame > 1;
+    m_nlc_frame = Device.dwFrame;
+    if (fresh)
+        m_nlc_dose_band = band;
+    else if (band > m_nlc_dose_band)
+    {
+        m_nlc_dose_band = band;
+        if (m_nlc_beep._handle())
+        {
+            float volume = cfg.beep_volume;
+            m_nlc_beep.play_no_feedback(nullptr, sm_2D, 0.f, nullptr, &volume);
+            m_nlc_beep.play_no_feedback(nullptr, sm_2D, cfg.beep_gap, nullptr, &volume);
+        }
+    }
+    else if (band < m_nlc_dose_band && dose < cfg.doses[m_nlc_dose_band - 1] - cfg.dose_hysteresis)
+        m_nlc_dose_band = band;
 }
 
 CSimpleDetectorSHOC::CSimpleDetectorSHOC()

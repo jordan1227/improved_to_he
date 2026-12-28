@@ -9,6 +9,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../xr_3da/bone.h"
 #include "CustomZone.h" // NLC: anomaly hit profiles
+#include "ai/monsters/poltergeist/poltergeist.h"
 
 namespace body_part
 {
@@ -774,6 +775,9 @@ void CActorBodyHealth::OnHit(SHit* hit, float lost)
         else
             part = right_leg;
     }
+    // a poltergeist's zap at an insulated player has no bone (poltergeist_strike.cpp); it must not cost all six parts
+    else if (hit->boneID == BI_NONE && hit->hit_type == ALife::eHitTypeShock && smart_cast<CPoltergeist*>(hit->who))
+        part = torso;
     else
         part = PartByBone(hit->boneID);
 
@@ -821,11 +825,18 @@ u16 CActorBodyHealth::BeginZoneHit(SHit* hit)
         return BI_NONE;
     // the zone is the hit's weapon (CCustomZone::CreateHit); `who` may be the zone's owner
     CObject* zone = Level().Objects.net_Find(hit->weaponID);
-    if (!zone || !smart_cast<CCustomZone*>(zone))
+    // a poltergeist's zap is divided like the hit of an anomaly ( docs/POLTERGEIST_DESIGN.md 2c )
+    const bool shock = hit->hit_type == ALife::eHitTypeShock;
+    // so are the surge and the explosion of a fire one; its steady heat has no bone and is for the whole body
+    const bool zap = zone && (shock || (hit->hit_type == ALife::eHitTypeBurn && hit->bone() != BI_NONE)) && smart_cast<CPoltergeist*>(zone);
+    if (!zap && (!zone || !smart_cast<CCustomZone*>(zone)))
         return BI_NONE;
-    NoteZoneGuard(hit);
-    LPCSTR profile = READ_IF_EXISTS(pSettings, r_string, zone->cNameSect(), "actor_hit_profile", nullptr);
-    if (hit->bone() != 0 && hit->bone() != BI_NONE) // zones hit bone 0; the landing part of a throw a leg ( CCustomZone::nlc_flight_update )
+    if (!zap)
+        NoteZoneGuard(hit);
+    LPCSTR profile = READ_IF_EXISTS(pSettings, r_string, zone->cNameSect(), zap ? (shock ? "nlc_zap_hit_profile" : "nlc_fire_hit_profile") : "actor_hit_profile", nullptr);
+    if (zap)
+        ; // no landing, no guard
+    else if (hit->bone() != 0 && hit->bone() != BI_NONE) // zones hit bone 0; the landing part of a throw a leg ( CCustomZone::nlc_flight_update )
     {
         profile = READ_IF_EXISTS(pSettings, r_string, zone->cNameSect(), "nlc_hit_profile_land", profile);
         m_zone_landing = READ_IF_EXISTS(pSettings, r_bool, zone->cNameSect(), "nlc_land_guarded", false);
@@ -901,6 +912,8 @@ u16 CActorBodyHealth::BeginZoneHit(SHit* hit)
     m_zone_main = main_part;
     m_zone_hit = Enabled(); // OnHit runs only with the option on
     m_zone_profile = profile;
+    if (zap && hit->bone() == BI_NONE)
+        return BI_NONE; // insulated: divided as well, but it stays a hit without a bone ( poltergeist_strike.cpp )
 
     static LPCSTR bones[count] = {"", "bip01_head", "bip01_spine1", "bip01_l_forearm", "bip01_r_forearm", "bip01_l_calf", "bip01_r_calf"};
     IKinematics* K = m_owner->object().Visual() ? smart_cast<IKinematics*>(m_owner->object().Visual()) : nullptr;

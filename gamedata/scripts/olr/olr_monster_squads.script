@@ -219,9 +219,10 @@ local function smart_level(smart_obj)
 	return nil
 end
 
-local function target_allowed(smart_obj)
+local function target_allowed(smart_obj, comm)
 	local lname = smart_level(smart_obj)
 	if not lname then return false end
+	if he_random_fauna.level_refuses(lname, comm) then return false end -- [sivol] X-18
 	if lname ~= level.name() then return true end
 	if not olr_cfg.on("spawn_on_player_level") then return false end -- [HE-PORT]
 	if not db.actor then return false end
@@ -258,7 +259,7 @@ local function pick_target(comm, region, sections, budget, filter)
 		end
 		if sname then
 			local sobj = olr_smart_index.get_obj(sname)
-			if sobj and target_allowed(sobj)
+			if sobj and target_allowed(sobj, comm)
 				and not ( gates and #olr_smart_index.sections_fitting(sname, comm, sections) == 0 )
 				and not ( filter and not filter(sname, sobj) ) -- [HE-PORT] olr_population seeding exclusions
 			then

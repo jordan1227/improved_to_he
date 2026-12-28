@@ -62,6 +62,7 @@ public:
     float m_additional_weight{};
     float m_additional_weight2{};
     float m_nlc_loco_mass{}; // NLC locomotion: extra moving mass, kg (nlc_loco_mass)
+    bool m_nlc_insulated{}; // NLC: a sealed science suit (nlc_insulated), CActor::nlc_insulated
     float m_nlc_loco_turn_k{1.f}; // NLC locomotion: turn factor (nlc_loco_turn_k)
     shared_str m_NightVisionSect;
     virtual u32 ef_equipment_type() const;

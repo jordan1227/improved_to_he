@@ -6,6 +6,7 @@
 #include "hudmanager.h"
 #include "Entity.h"
 #include "actor.h"
+#include "ai/monsters/poltergeist/poltergeist.h" // NLC
 #include "ActorCondition.h" // NLC: god mode in KillEntity needs the full CActorCondition
 #include "Actor_Flags.h"
 #include "xrserver_objects_alife_monsters.h"
@@ -256,6 +257,9 @@ void CEntity::KillEntity(u16 whoID)
         actor->conditions().health() = actor->conditions().max_health();
         return;
     }
+
+    if (CPoltergeist* P = smart_cast<CPoltergeist*>(this); P && P->nlc_not_yet(whoID)) // NLC: its last discharge first
+        return;
 
     if (whoID != ID())
     {

@@ -263,14 +263,19 @@ end
 -- Snezhnaya (sivol_chill.script, docs/ANOMALY_VISUALS_DESIGN.md 5.12b): hands that tremble with cold, a channel of its own; the larger one counts
 local cold_shake = nil -- { amp, end_t }
 local cold_near, cold_near_until = 0, 0 -- beside such a zone, renewed all the time
+local weak_amp, weak_until = 0, 0 -- a moment of weakness from hunger (sivol_need_cues.script)
 local function cold_shake_level(now)
 	local near = now < cold_near_until and cold_near or 0
+	if now < weak_until then near = math.max(near, weak_amp) end
 	if not cold_shake then return near end
 	if now >= cold_shake.end_t then cold_shake = nil return near end
 	return math.max(near, cold_shake.amp * math.min(1, (cold_shake.end_t - now) / 4000))
 end
 function cold_near_shake(amp)
 	cold_near, cold_near_until = amp, time_global() + 500
+end
+function weak_sway(amp, seconds)
+	weak_amp, weak_until = amp, time_global() + seconds * 1000
 end
 function chill_shake(amp, seconds)
 	cold_shake = amp > 0 and { amp = amp, end_t = time_global() + seconds * 1000 } or nil
@@ -401,6 +406,7 @@ local function update_envs(dt)
 end
 
 local function ev(name) return env_vals[name] or 0 end
+function blinking() return ev("blink") > 0.01 end -- sivol_need_cues: no tired blink over it
 local function vary(base) return base * (0.85 + 0.3 * math.random()) end
 local function random_side() return math.random() < 0.5 and -1 or 1 end
 

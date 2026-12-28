@@ -53,6 +53,9 @@ struct vv
 };
 
 uniform float4x4 mVPTexgen;
+#ifdef NLC_PTCL_AT_CAMERA
+uniform float4 nlc_hud_camera;
+#endif
 
 v2p_nlc_particle main(vv v)
 {
@@ -70,10 +73,13 @@ v2p_nlc_particle main(vv v)
     o.fog = saturate(calc_fogging(v.P)); // ForserX (Port SkyLoader fog fix): fog, input in world coords
 
     o.Pw = v.P.xyz;
+#ifdef NLC_PTCL_AT_CAMERA // nlc_smoke_hud.vs
+    o.Pw += nlc_hud_camera.xyz;
+#endif
 
     o.env = 1.0f;
     [branch] if (nlc_ptcl_env.w > 0.0f || nlc_ptcl_env2.w > 1.5f)
-        o.env = nlc_ptcl_env_light(v.P.xyz);
+        o.env = nlc_ptcl_env_light(o.Pw);
 
     return o;
 }

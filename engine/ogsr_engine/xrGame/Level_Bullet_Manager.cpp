@@ -14,6 +14,8 @@
 #include "Grenade.h" // NLC: bullet proximity detonation
 #include "ExplosiveRocket.h" // NLC: the same for launcher rounds
 #include "ai/monsters/burer/burer.h" // NLC: hits on what a burer holds
+#include "ai/monsters/poltergeist/poltergeist_shell.h" // NLC
+#include "ai/monsters/poltergeist/poltergeist_fire.h" // NLC
 
 #ifdef DEBUG
 #include "debug_renderer.h"
@@ -74,8 +76,8 @@ static float nlc_held_enter(const CBulletManager::SNlcHeld& h, const Fvector& po
     const float k = 1.f / std::max(h.squash, 0.1f);
     Fvector d, v = dir;
     d.sub(pos, h.center);
-    d.y *= k;
-    v.y *= k;
+    d.mad(h.axis, d.dotproduct(h.axis) * (k - 1.f));
+    v.mad(h.axis, v.dotproduct(h.axis) * (k - 1.f));
     const float c = d.square_magnitude() - h.radius * h.radius;
     const float a = v.square_magnitude(), b = d.dotproduct(v);
     if (c <= 0.f)
@@ -362,11 +364,23 @@ bool CBulletManager::CalcBullet(collide::rq_results& rq_storage, xr_vector<ISpat
         range = max_range;
 
     // NLC: the veil round a thing a burer holds: the step ends at it, so nothing behind it is hit
-    const SNlcHeld* held = nullptr;
-    if (!m_nlc_held.empty() && bullet->hit_type == ALife::eHitTypeFireWound)
+    const SNlcHeld *held = nullptr, *pass = nullptr;
+    float pass_at = 0.f;
+    if (!m_nlc_held.empty())
         for (const SNlcHeld& h : m_nlc_held)
         {
-            if (h.holder == bullet->parent_id)
+            if (h.part == CPolterFlame::feed_part && bullet->hit_type != ALife::eHitTypeBurn && !pass) // only a ripple in its aura
+            {
+                SNlcHeld wide = h;
+                wide.radius *= 1.4f;
+                if (const float t = nlc_held_enter(wide, bullet->pos, bullet->dir, range); t > 0.f)
+                {
+                    pass = &h;
+                    pass_at = t;
+                }
+            }
+            if (h.holder == bullet->parent_id || (h.part == u16(-1) && bullet->hit_type != ALife::eHitTypeFireWound) ||
+                (h.part == CPolterFlame::feed_part && bullet->hit_type != ALife::eHitTypeBurn))
                 continue;
             const float t = nlc_held_enter(h, bullet->pos, bullet->dir, range);
             if (t >= 0.f)
@@ -446,12 +460,16 @@ bool CBulletManager::CalcBullet(collide::rq_results& rq_storage, xr_vector<ISpat
         }
     }
 
+    if (pass && pass_at < range)
+        m_nlc_held_hits.push_back({pass->id, bullet->parent_id, Fvector().mad(bullet->pos, cur_dir, pass_at), cur_dir, 0.f, pass->part, bullet->weapon_id, 0.f, bullet->hit_type});
+
     // NLC: caught by the veil
     if (held)
     {
         Fvector pt;
         pt.mad(bullet->pos, cur_dir, range);
-        m_nlc_held_hits.push_back({held->id, bullet->parent_id, pt, cur_dir, bullet->hit_impulse * bullet->speed / std::max(bullet->max_speed, 1.f)});
+        m_nlc_held_hits.push_back({held->id, bullet->parent_id, pt, cur_dir, bullet->hit_impulse * bullet->speed / std::max(bullet->max_speed, 1.f), held->part, bullet->weapon_id,
+                                    bullet->hit_power * bullet->speed / std::max(bullet->max_speed, 1.f), bullet->hit_type});
         return false;
     }
 
@@ -711,7 +729,10 @@ void CBulletManager::CommitEvents() // @ the start of frame
     m_nlc_fuse_hits.clear();
 
     for (const SNlcHeldHit& h : m_nlc_held_hits)
-        CBurer::nlc_held_bullet(h.id, h.shooter, h.point, h.dir, h.impulse, false);
+        if (h.part == u16(-1))
+            CBurer::nlc_held_bullet(h.id, h.shooter, h.point, h.dir, h.impulse, false);
+        else
+            nlc_polter::shell_bullet(h.id, h.part, h.shooter, h.weapon, h.point, h.dir, h.power, h.type);
     m_nlc_held_hits.clear();
 
     if (m_Bullets.empty())

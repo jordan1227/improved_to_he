@@ -13,6 +13,7 @@ void CStateMonsterPanicRunAbstract::initialize()
     inherited::initialize();
 
     object->path().prepare_builder();
+    object->nlc_flee_run_start(); // NLC
 }
 
 TEMPLATE_SPECIALIZATION
@@ -22,8 +23,11 @@ void CStateMonsterPanicRunAbstract::execute()
     object->set_state_sound(MonsterSound::eMonsterSoundPanic);
     object->anim().accel_activate(eAT_Aggressive);
     object->anim().accel_set_braking(false);
-    object->path().set_retreat_from_point(object->EnemyMan.get_enemy_position());
+    object->nlc_flee_run(); // NLC: before the target is set, it may reset the path builder
+    object->path().set_retreat_from_point(object->EnemyMan.get_enemy_position(), true);
     object->path().set_generic_parameters();
+    if (object->m_nlc_flee_p.best)
+        object->path().set_rebuild_time(object->m_nlc_flee_p.rebuild_ms);
 }
 TEMPLATE_SPECIALIZATION
 bool CStateMonsterPanicRunAbstract::check_completion()

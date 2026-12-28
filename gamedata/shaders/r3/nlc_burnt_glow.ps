@@ -1,0 +1,38 @@
+// NLC: the edge of the soot on his hands goes on glowing, thin and broken, and a few threads inside; embers in the cracks of a charred body ( nlc_burnt.h ). Added to the light, as nlc_skin_glow.ps
+#include "common.h"
+#include "nlc_burnt.h"
+
+#define NLC_BURNT_GLOW 1.1f
+
+float4 main(p_flat I) : SV_Target
+{
+    const float heat = nlc_burnt_heat() * nlc_burnt_ss(0.0f, 0.05f, nlc_burnt_share());
+    clip(heat - 0.01f);
+    const float2 uv = I.tcdh.xy;
+    const float e = nlc_burnt_front(uv), t = timers.x;
+    clip(e + 0.08f);
+
+    [branch] if (nlc_burnt_body()) // only here and there, dark red, thin; they breathe slowly
+    {
+        const float2 q = uv * nlc_burnt_scale();
+        const float where = nlc_burnt_ss(0.60f - 0.22f * heat, 0.80f - 0.18f * heat, nlc_burnt_fb(q * 5.0f + 5.0f));
+        const float breath = 0.55f + 0.45f * sin(t * 1.6f + 19.0f * nlc_burnt_fb(q * 6.0f));
+        const float edge = nlc_burnt_ss(0.030f, 0.004f, abs(e - 0.012f)) * nlc_burnt_ss(0.45f, 0.72f, nlc_burnt_fb(q * 34.0f + t * 0.18f));
+        const float vein = nlc_burnt_ss(0.020f, 0.0f, abs(nlc_burnt_fb(q * 26.0f + 3.7f) - 0.5f)) * nlc_burnt_ss(0.02f, 0.12f, e)
+            * nlc_burnt_ss(0.40f, 0.65f, nlc_eaten_noise(float3(q * 340.0f, 1.5f)) * 0.4f + 0.6f * nlc_eaten_noise(float3(q * 45.0f, 0.5f)));
+        const float em = heat * (0.55f + 0.45f * breath) * (0.55f * edge * lerp(0.35f, 1.0f, where) + 0.8f * vein * where);
+        clip(em - 0.002f);
+        return float4(float3(1.7f, 0.30f, 0.035f) * em * 1.6f + float3(1.2f, 0.8f, 0.3f) * em * em * 0.5f, 0.0f);
+    }
+
+    float lit = nlc_burnt_ss(0.40f, 0.72f, nlc_eaten_noise(float3(uv * 34.0f, t * 0.8f)) * 0.7f + nlc_eaten_noise(float3(uv * 80.0f, t * 0.6f + 9.0f)) * 0.3f);
+    lit *= lit;
+    const float a = (e - 0.012f) / 0.010f, b = (e - 0.02f) / 0.035f;
+    const float rim = (exp(-a * a) * 0.85f + exp(-b * b) * 0.07f) * lit;
+    const float threads = nlc_burnt_ss(0.72f, 0.82f, nlc_eaten_noise(float3(uv * 110.0f, 4.0f + t * 0.35f))) * nlc_burnt_ss(0.0f, 0.04f, e) * nlc_burnt_ss(0.22f, 0.04f, e)
+        * nlc_burnt_ss(0.45f, 0.65f, nlc_eaten_noise(float3(uv * 14.0f, 9.0f + t * 0.5f))) * 0.30f;
+    const float pulse = 0.7f + 0.6f * nlc_eaten_noise(float3(uv * 10.0f, t * 3.1f));
+    const float3 light = (rim + threads) * heat * pulse * lerp(float3(1.0f, 0.13f, 0.012f), float3(1.0f, 0.34f, 0.06f), saturate(rim * 1.3f)) * NLC_BURNT_GLOW;
+    clip(light.r - 0.003f);
+    return float4(light, 0.0f);
+}

@@ -5,6 +5,220 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.136 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `EA0CDE15B7269552057274E0CD18F837D931AFB7511A32A8A2D0F02D037A08D2` (archived with its PDB in `nlc_tools/builds/20261228_200601_ea0cde15`).
+- **Status:** runtime pending (`docs/POLTERGEIST_DESIGN.md` 6.14).
+- **Fire poltergeist:** a hand grenade that its own dash set off lays it open for `nlc_dash_grenade_open` seconds at least, however weak the blast, also when the blast wave arrives late in a room full of objects.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`, `sounds/monsters/poltergeist/nlc/`.
+
+## nlc-3.612.135 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `D475F1ABF4AC3A2DD1A780F1EE869582E5B2080DC33CC87E9F797A0F56B4942F` (archived with its PDB in `nlc_tools/builds/20261228_193053_d475f1ab`).
+- **Status:** runtime pending. Looks of the kinds and all sounds (`docs/POLTERGEIST_DESIGN.md` 6.13).
+- **Fire poltergeists:** `nlc_flame_tips` colours the tips of their flames, surges and burning ground: 1 bluish (strong), 2 crimson (dark).
+- **Electric poltergeists:** `nlc_look_white`, `nlc_look_strokes`: hot white lightning, arcs from stone to stone and into the ground (`m_poltergeist_tele_outdoor`).
+- **Sounds:** every attack, warning and state of the poltergeists, fire that hits the player, burning sleeves, creatures and ground, and the stream have a key of their own (`nlc_sounds.h`). Several names in a key: one by chance.
+- **Flamethrower:** the player hears the stream, all others still hear the shots of the weapon.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`, `weapons/w_flame.ltx`; `shaders/r3/nlc_fire_day.ps`, `nlc_eye.ps`; `sounds/monsters/poltergeist/nlc/`, `sounds/nlc_fire/`.
+
+## nlc-3.612.134 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `B7A5626D1844F2615808A49303B2559FBF99EB106DBBB9717B24FBEAC4E75C73` (archived with its PDB in `nlc_tools/builds/20261228_185016_b7a5626d`).
+- **Status:** runtime pending (`docs/POLTERGEIST_DESIGN.md` 6.10).
+- **Flamethrower:** a drop flies until it hits something, 3.2 s at most, instead of going out in the air after about a second. From far away it still lights, but hardly hurts by itself.
+- **Stalkers on fire** run about in panic (`sivol_rout.on_fire`), not zombied, story or protected ones.
+- **Required game data of this build:** `weapons/w_flame.ltx`, `sivol_rout.script`.
+
+## nlc-3.612.133 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `F9FA917194DCC35C5B0F688ABC8A94CC5BDEE0C3A24662BEE0A516617A97E153` (archived with its PDB in `nlc_tools/builds/20261228_182728_f9fa9171`).
+- **Status:** runtime pending. Fixes after the first test of the flamethrower (`docs/POLTERGEIST_DESIGN.md` 6.9).
+- **Fixed:** the light of the stream stayed on where it was last used.
+- **Electric poltergeist:** its fire goes out when it has taken what it can (`nlc_alight_least`), with some smoke.
+- **Burning ground:** a patch gives each creature no more fuel than was poured into it.
+- **Direct hits:** fuel counts for `stick_time` seconds, small flames where it hit.
+- **Required game data of this build:** `weapons/w_flame.ltx`.
+
+## nlc-3.612.132 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `E377DA25AB4F3C099835AF22952CE0297EFD39A75424BAA24EAE2AFAB377146D` (archived with its PDB in `nlc_tools/builds/20261228_175811_e377da25`).
+- **Status:** runtime pending. New flamethrower, burning creatures, charred bodies (`docs/POLTERGEIST_DESIGN.md` 6.8).
+- **Flamethrower:** a weapon with `nlc_stream = true` throws burning fuel in the player's hands instead of bullets: arc, ribbon, flames, burning ground (`nlc_flamer.cpp`).
+- **Creatures on fire:** set alight by units of fuel, burn by share of their health, flames on their bones, small ones panic (`nlc_aflame.cpp`, `[nlc_flamer]`, `[nlc_flamer_kinds]`, `nlc_flamer_kind`).
+- **Charred bodies:** whoever dies of a burn, a Burner's too: soot, embers, smoke (`nlcBurnt` on `CCustomMonster`).
+- **Poltergeists:** own numbers for the flamethrower (`nlc_fuel_*`, `nlc_alight_*`, `nlc_feed_units`, `nlc_feed_hold`, `nlc_feed_half_*`); they fall from where they hovered.
+- **Console:** `nlc_flamer`.
+- **Required game data of this build:** `weapons/w_flame.ltx`, `creatures/m_poltergeist.ltx`, `m_bloodsucker.ltx`, `m_pseudodog.ltx`; `shaders/r3/` `nlc_burnt*`, `nlc_stream.ps`.
+
+## nlc-3.612.131 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `6BFB82F363199D61D8AF48291BCFACF2BA5797DDFDB47651F56467D18A6F57F4` (archived with its PDB in `nlc_tools/builds/20261228_162938_6bfb82f3`).
+- **Status:** runtime pending. Longer dash of the fire poltergeist (`docs/POLTERGEIST_DESIGN.md` 11.28).
+- **Dash:** from farther away, other values for normal, strong and dark (`nlc_dash_from`, `nlc_dash_chance_far`, `nlc_dash_tell_far`); blocked, it goes as far as its crack came.
+- **Surge:** starts only within `nlc_surge_from`.
+- **Leaves** no longer stop dash and surge.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`.
+
+## nlc-3.612.130 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `D3DA18801C96F28A23402F67ED3978351F26C8CEF3220EE8B07EC57B6CB19350` (archived with its PDB in `nlc_tools/builds/20261228_160043_d3da1880`).
+- **Status:** runtime pending. Second balance batch of the poltergeists (`docs/POLTERGEIST_DESIGN.md` 11.26, as built: 11.27).
+- **Noticing:** before a fight it takes seconds, by his speed (`nlc_notice*`).
+- **Sneaking away:** in a fight, without feeling or seeing him, it knows only where he was (`nlc_ai_lose`).
+- **Dash:** the straight one leads him too; a live hand grenade beside its way goes off and ends it (`nlc_dash_grenade*`).
+- **He burns** after a burn of a fire one: flames, smoke and embers on his sleeves, a flickering light, a little burn a second, soot until he puts away what he holds (`nlc_alight*`, `poltergeist_alight.cpp`, `SNlcFx::hud_sprites`, `IRenderVisual::nlcBurnt`).
+- **Console:** `nlc_polter_ai alight`.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`, `ogse_critical_hit.script`; `shaders/r3/` `*nlc_burnt*`, `nlc_fire_day.ps`, `nlc_fire_hud.ps`, `nlc_smoke_hud.*`, `particle_nlc.vs`, `particles_nlc_fire_hud.s`, `particles_nlc_smoke_hud.s`.
+
+## nlc-3.612.129 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `0FC96697EE2CE7BA6169E9739107141FE776A5AA50309A92EF752760C3D92DDE` (archived with its PDB in `nlc_tools/builds/20261228_150656_0fc96697`).
+- **Status:** runtime pending. First balance pass of the poltergeists (`docs/POLTERGEIST_DESIGN.md` 11.25).
+- **Crash fixed:** loading after death with the inventory open. A network message is off the queue while it is handled (`INetQueue::Retreive`, `Release(P)`), so `CLevel::ClientReceive` can run inside itself.
+- **Laid open by fire:** costs a poltergeist a quarter of its health, never the last of it (`nlc_fire_open_hurt`); an electric one by the share of its stones that fire took.
+- **Dash:** its own lead (`nlc_dash_lead`), it fell short of runners.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`.
+
+## nlc-3.612.128 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `1274F9FF541F666C736E166928C0E15D32C86F707DBAF12423D9A362AC38169F` (archived with its PDB in `nlc_tools/builds/20261228_141614_1274f9ff`).
+- **Status:** runtime pending. Round 6 of the poltergeist rework (`docs/POLTERGEIST_DESIGN.md` 11.23, as built: 11.24).
+- **Mine under him:** sparks over gloves, watch and weapon until he is off it, rising grit, a burst out of the ground (`nlc_mine_sparks*`, `nlc_mine_grit_k`, `poltergeist_tingle.cpp`; `SNlcFx::hud`, drawn with the camera of the hands). The camper's mine is armed after 2 s.
+- **Mines in mid-air:** they are laid on ground one can stand on, not on leaves or nets.
+- **Dash:** along a curve that grows after him, faster (`nlc_dash_curve*`, `nlc_dash_still`, `nlc_dash_speed`).
+- **Held zap:** 3.5 s, then it strikes where it last saw him (`nlc_zap_spot`).
+- **Explosion in rain:** no dust, less smoke (`nlc_boom_wet`).
+- **Saves:** a poltergeist that was fighting goes on after a load (brain block version 5; `nlc_ai_load_peace`). An older exe does not read the new part of such a save.
+- **Console:** `nlc_polter_ai sparks`, `spot`, `curve`.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`; `shaders/r3/nlc_beam.ps`, `nlc_beam_hud.ps`, `particles_nlc_beam_hud.s`.
+
+## nlc-3.612.127 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `635DCA7AF7300609772E56247D3FF322936BDDF463FB59C8B314D899382F86E6` (archived with its PDB in `nlc_tools/builds/20261228_130906_635dca7a`).
+- **Status:** runtime pending. Round 5 of the poltergeist rework (`docs/POLTERGEIST_DESIGN.md` 11.21, as built: 11.22).
+- **Electric, against cover:** a mine under him when he hides in one place (`nlc_camp*`), a full zap is held while he hides (`nlc_zap_hold`), it comes from another side (`nlc_ai_flank*`), with nothing to lift it tears a clod out of the ground (`nlc_clod*`).
+- **Electric, defence:** jerks also after a hit on the core, while it throws and after a zap (`nlc_juke_hit`, `nlc_juke_acts`, `nlc_juke_after_zap`); a core hit costs 2 to 3 stones; the stones close up round a small hole during the zap, two hits break it off (`nlc_zap_tight`, `nlc_zap_hole`, `nlc_zap_break`).
+- **Mines:** bullets set them off (`nlc_mine_shoot`).
+- **Surge:** its line turns at a limited speed (`nlc_surge_turn`), the low flames stay lit and become the burning ground (`nlc_surge_one_fire`, `nlc_burning::SHow::bed`).
+- **Explosion of the fire one:** torn flames, dust and small pieces of bent air instead of a ring; in rain drops and spray.
+- **Calm aura:** livelier, own clock (`nlc_eye_calm`, `SNlcFxSoft`).
+- **Exposed fire one:** exposed for good it hunts him beyond its ground, exposed for a time it leaves his sight (`nlc_ai_bare_hunts`, `nlc_ai_bare_hides`).
+- **Fault fixed:** the glow of a dead body froze when the body came to rest.
+- **Console:** `nlc_polter_ai do_camp`, `camp`, `clod`, `tight`, `hold`, `flank`.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`; `shaders/r3/nlc_eye.ps`.
+
+## nlc-3.612.126 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `4E469739371627BF944A8BE73ECBC24984317B6A26D82802E4065F7ACB9E81F8` (archived with its PDB in `nlc_tools/builds/20261228_115521_4e469739`).
+- **Status:** runtime pending. Round 4 of the poltergeist rework (`docs/POLTERGEIST_DESIGN.md` 11.19, as built: 11.20).
+- **Hidden fire one, "hot eye":** a dark turning mist with a hole, a lens of bent air, the edge burns once it feels him; calm it does not hurt. `poltergeist_eye.cpp`, `SNlcFxSoft` in `nlc_fx.h`, keys `nlc_fire_eye`, `nlc_eye_*`, `nlc_heat_calm`. Bullets leave a ripple (`CBulletManager` reports those that pass).
+- **Fireballs:** hover above it, thrown between surge and dash; the stream of a flamethrower burns away those in flight. Keys `nlc_ball*`, `nlc_ai_ball`, `nlc_ai_cost_ball`. Saved (brain save version 4, older saves load).
+- **Surge:** leads him, low flames follow until 0.4 s before, wider, cleared by a jump of 0.5 m, two or three in a row, the ground burns 0.5 s later. The glowing crack now shows the dash. Keys `nlc_surge_lead`, `nlc_surge_again_k`, `nlc_surge_ground_late`.
+- **Blow:** reaches 2.6 m with half a step (`nlc_blow_reach`, `nlc_blow_lunge`).
+- **Electric:** rest of 1 s after hiding (`nlc_ai_rest`), no attack while its shell grows, stones fly home when a shield ends (`nlc_shield_home`), stays away with few stones (`nlc_ai_weak*`), jerk of 1.6 m.
+- **Glow after death:** `nlc_dead_glow`. More constants are keys: `nlc_slip_room`, `nlc_zap_open_angle`, `nlc_boom_wave_late`, `nlc_boom_push_reach`.
+- **Console:** `nlc_polter_ai do_ball`, `ball 0/1`. `r_nlc_cost` has a row "aura and fireballs".
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`; `shaders/r3`: `nlc_eye.ps`, `particles_nlc_eye.s`, `nlc_fx_bend.ps`; `scripts/sivol`: `sivol_actor_crit.script`, `sivol_polter_zap.script`.
+
+## nlc-3.612.125 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `39FFA3C51BB8F86926F338D1899D4DC6AD04C147AFD7F75B943FF9962B0743D2` (archived with its PDB in `nlc_tools/builds/20261228_085951_39ffa3c5`).
+- **Status:** runtime pending. Round 3 of the poltergeist rework (`docs/POLTERGEIST_DESIGN.md` 11.17, as built: 11.18).
+- **Evasion, electric:** a jerk to the side when he keeps his aim on the core and shoots, a hop away from him within 6 m; its stones come 0.35 s late. `poltergeist_slip.*`, keys `nlc_juke*`, `nlc_hop*`, `nlc_slip_*`.
+- **Guard far away:** the angle of his aim counts (`nlc_guard_angle`), averaged beyond 8 m.
+- **Dash:** 16, 19 and 22 m/s by kind, ends up to 3.5 m behind him, keys `nlc_dash_*`.
+- **Tells:** surge (it sinks, flares, a glowing crack runs along the lane, `nlc_surge_tell*`), zap (the shell opens and stands still, three hits on the core break it off, `nlc_zap_open`, `nlc_zap_break*`), mine (`nlc_mine_tell`).
+- **Exposed bodies:** burnt with glowing cracks, or shining edges, for the whole exposure (`nlc_body_look`). The kind travels in `L_hotness.z` with the fading; a skin with `nlcGone` is also drawn in the emissive pass (`CBlender_deffer_model` element 4).
+- **Explosion of the fire one:** suction, ball of fire, a wave that reaches him later with jolt and push, `nlc_boom_look`, `nlc_boom_wave`, `nlc_boom_push`, `nlc_boom_loose`. Damage unchanged.
+- **Hidden fire one and dust:** `nlc_fire_compact`, `nlc_sense_dust_big`, `nlc_sense_dust_glow`, `nlc_sense_dust_haze`.
+- **Console:** `nlc_polter_ai` has `do_juke`, `do_hop`, `juke`, `hop`, `do_zap`, `do_boom`; `sense N` starts from nothing. `r_nlc_cost` has rows for the dust and the bent air.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`; in `shaders/r3`: `nlc_gone_deffer.h`, `nlc_skin.h`, `nlc_skin_glow.vs`, `nlc_skin_glow.ps`.
+
+## nlc-3.612.124 (2026-12-28)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `2CA67D4BA20B2F09FDB4DA35EA8C2A272A52E4AF657233C68F2FE63D235AF6D9` (archived with its PDB in `nlc_tools/builds/20261228_043751_2ca67d4b`).
+- **Status:** runtime pending. Round 2 of the poltergeist rework (`docs/POLTERGEIST_DESIGN.md` 11, as built: 11.16).
+- **Electric, throws:** aimed with a lead at where he is going, speed and pace by the size of the thing, only on a free line; keys `nlc_throw_*`.
+- **Electric, guard and shield:** stones move between his aim and the core (`guard`), the shield closes without gaps, quicker, with small things of the room in it; keys `nlc_guard_*`, `nlc_shield_*`.
+- **Stones by ground:** concrete or clods and field stones by the material under it; broken ones lie as rubble and are taken up again. `poltergeist_ground.*`, `poltergeist_model.h`.
+- **Mines** replace the small discharges on the ground: under his feet while he runs, a pair across his way on a retreat; a bolt sets them off. Keys `nlc_mine_*`; `nlc_trap_*` are gone.
+- **Fire, attacks:** surges in a row that leave burning ground, a dash of the hidden one through a free lane, surge and blow of the burning body. Surges no longer expose it. Blasts expose it for a time by their share of its health.
+- **Burning ground:** `nlc_burning.*`, shared, for the flamethrower later.
+- **Visible and hidden:** its body fades in 0.8 s (`IRenderVisual::nlcGone`, shaders `*_nlc_gone`), can be hurt meanwhile, throws no shadow while it lives, turns to him when it appears. The last discharge also comes on a killing blow from near (`CEntity::KillEntity` asks `CPoltergeist::nlc_not_yet`). Fire keeps the electric one in the open.
+- **Picture:** flames that cover by day, bent air and rings of a blast (`nlc_fx().bends`, `nlc_fx_distort`), also in the picture of a true scope.
+- **It senses you, electric:** dust, grit and pebbles rise round him, loose things tremble, one discharge in the dust when it has noticed him; `poltergeist_dust.*`, keys `nlc_sense_dust*`, `nlc_sense_things*`, `nlc_sense_lamps`. The edges of the picture are left to the fire one.
+- **Lamps:** `nlc_lamps.h`, `CHangingLamp`: a beat of its own for every lamp in an emission and round the player when an electric poltergeist senses him; fires left out; section `[nlc_lamps]`, `level.nlc_lamps_emission(bool)`. A lamp no longer reads the PDA.
+- **Console:** `nlc_polter_ai` has `do_mine`, `do_mines`, `do_dash`, `do_blow`, `do_last`, `guard`, `mine`, `dash`, `blow`, `lamps`.
+- **Radiation around the player** (`docs/PLAYER_FEEDBACK_DESIGN.md` 5): `nlc_rad` in `RadioactiveZone.*`, the sum of the radioactive zones near him, inside and up to 20 m outside. Lua `level.nlc_rad_field`, `nlc_rad_expose`, `nlc_rad_carry`, `nlc_rad_reset`. The dose he takes is unchanged.
+- **Geiger counter:** `CCustomDetectorSHOC::nlc_geiger_update`: single clicks at random moments, the rate follows that field and no longer distance or dose; one counter ticks, none without charge; two beeps when the dose passes a mark. Mutants and NPCs do not hear it. Needs `misc/nlc_geiger.ltx`, `sounds/detectors/nlc_click_*.ogg`.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`, `bind_stalker.script` (needs this exe), `meshes/monsters/nlc_polter_clods.ogf`, `textures/fx/nlc_polter_clods.dds`; in `shaders/r3`: `nlc_gone_deffer.h`, four `deffer_base*_nlc_gone.ps`, `nlc_fire_day.ps`, `nlc_fx_bend.ps`, `nlc_grit.ps` and their `particles_nlc_*.s`; and everything of nlc-3.612.123.
+
+## nlc-3.612.123 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `B98EEE85665DC606994BF1DB37947D75C2BA339A99C06B8713DA4ADF4DD154A9` (archived with its PDB in `nlc_tools/builds/20261227_161348_b98eee85`).
+- **Status:** runtime pending. The poltergeist rework (`docs/POLTERGEIST_DESIGN.md` 8c) and the flight of mutants (`docs/MUTANT_FLEE_DESIGN.md`).
+- **Poltergeist AI:** `ai/monsters/poltergeist/poltergeist_brain.*`; keys `nlc_ai_*`. A shared budget of attacks, distance with a free line, memory, search, cover, territory, reaction to hits and grenades, noises before a fight. Its state only moves where the brain says; `CEnergyHolder` no longer hides or shows it.
+- **Exposure:** on the ground on foot, `visible_immunities_sect`, second one for good, saved (old saves load). Hidden ones ignore anomalies.
+- **Zap:** damage divided over the body (`nlc_zap_hit_profile`, `CActorBodyHealth::BeginZoneHit`); a lit grenade or a launcher round near the core goes off in the charge (`CGrenade::nlc_set_off`, `CExplosiveRocket::nlc_set_off`).
+- **It senses you:** `poltergeist_sense.*`, pass `phase_nlc_sense`, values in `nlc_fx().sense`; keys `nlc_sense*`, console `nlc_polter_sense`.
+- **Electric telekinesis:** `poltergeist_tele_fx.*`; key `nlc_tele_fx`, console `nlc_polter_tele_fx`. `r_nlc_cost` has a row for the sense pass.
+- **Electric one, stones:** `poltergeist_shell.*`; keys `nlc_shell_*`, `nlc_shield_*`, `nlc_trap_*`, `nlc_last_*`. A shell with a core that can be hit through its gaps, a solid shield, its own stones as missiles, small discharges, a last one. Saved, `save_version` 2; old saves load. Everything shot at a hidden one hits stones or core, its unseen body no longer stops bullets.
+- **Fire one:** `poltergeist_flame_thrower.cpp` rewritten, `poltergeist_fire.h`, `nlc_flames.h`; keys `nlc_surge*`, `nlc_low_*`, `nlc_feed*`, `nlc_fire_*`. A surge along the ground, seen for a moment after two of them, overfed by flames it explodes and burns in the open. The jets and their keys `flame_*` are gone. `save_version` 3; old saves load. While hidden only burn bullets find it, others fly through.
+- **Its burns:** surge and explosion are divided over the body (`nlc_fire_hit_profile`, `CActorBodyHealth::BeginZoneHit`), the steady heat still costs all parts. `flamethrower.script` no longer kills a poltergeist.
+- **Shared code for it:** `CBulletManager::SNlcHeld::part` / `axis`, `CPHStaticGeomShell::nlc_move`, `nlc_polter::blast` in `CExplosive::Explode`, launcher rounds burst on its stones.
+- **Budget:** one that could do its shield or surge for 2 s gets the next points and the place (`CPolterBrain::waits`).
+- **Option:** `nlc_polter_quality` st_opt_low / st_opt_medium / st_opt_high, Video, Advanced: only the lights of poltergeists, on high with shadows.
+- **New:** console `nlc_polter_ai`; `CMonsterHome::nlc_outside`; `CBaseMonster::nlc_restr_fighting` is virtual; `squad_notify` takes no attack goal without an enemy.
+- **Mutants, panic** (`docs/MUTANT_FLEE_DESIGN.md`): only enemies near and seen lately count, besides the target (`nlc_panic_enemy_ms`, `nlc_panic_enemy_dist`); a panic lasts at least `nlc_panic_hold_ms`.
+- **Mutants, flight:** goes on when an anomaly is noticed or forgotten (`nlc_restr_keep_panic`); the best of 8 straight ways away from the enemy (`nlc_flee_*`); no run to random home points because the enemy is inaccessible; stuck three times with the enemy near, it attacks for 4 s. Log `~ [flee]`, key `flee_debug_log`.
+- **Required game data of this build:** `shaders/r3/nlc_sense.ps`, `nlc_sense.s`, `meshes/monsters/nlc_polter_shell.ogf`, `flamethrower.script`, `bind_monster.script`, `creatures/m_poltergeist.ltx`, `misc/zone_hit_profiles.ltx`, `game_relations.ltx`, `m_boar.ltx`, `m_pseudodog.ltx` (all three in `creatures/`), `ui/ui_mm_opt.xml`, `ui_mm_opt_video_adv.script`, `ui_mm_opt_main.script`, `ui_st_mm.xml` (eng, rus), and everything of nlc-3.612.122. Scripts and config of the same work that do not need this exe: `sivol_polter_ring.script`, `ogse_signals_addons_list.script`, `gulag_labx18.script`, `se_respawn.script`, eight files in `config/scripts/amk/`.
+
+## nlc-3.612.122 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `8D5EB7ABB9CF89F3C35A39E9CF295CD73C38FE8C8FDB57128C536B79534CC378` (archived with its PDB in `nlc_tools/builds/20261227_131141_8d5eb7ab`).
+- **Status:** runtime pending (`docs/POLTERGEIST_DESIGN.md` 8, step 1).
+- **Tell of the zap:** arcs keep a least width on the screen, feelers reach for the player, stronger light, ticks carry 5-35 m.
+- **New:** `level.nlc_polter_charge()`, 0..1, for the watch. A log line when the heat of a fire one starts.
+- **Required game data of this build:** `he_watch_status.script` (needs this exe), `sivol_polter_zap.script`, and everything of nlc-3.612.121.
+
+## nlc-3.612.121 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `8363768D0B7986FA0100AEFA41934B49EDF844FCAC3756639821B8CEBD3933CA` (archived with its PDB in `nlc_tools/builds/20261227_124639_8363768d`).
+- **Status:** runtime pending (`docs/POLTERGEIST_DESIGN.md` 8, step 1).
+- **Poltergeist, zap and heat:** `ai/monsters/poltergeist/poltergeist_strike.*`; keys `nlc_zap_*`, `nlc_heat_*` in `[m_poltergeist_e]`. A zap charges 1-1.8 s, reaches 15 m, needs a free line; heat within 5 m. No engine aura any more (config).
+- **Insulation:** `CActor::nlc_insulated`, `nlc_shock_protection`, suit key `nlc_insulated`. An insulated player gets the zap without a bone: no stop, no broken sprint. Body health puts every zap on the torso.
+- **`nlc_fx()`** is emptied once a frame by `nlc_polter::on_frame`; arcs shared in `nlc_arcs.h`.
+- **Test shell:** its stones no longer snap round.
+- **Required game data of this build:** `creatures/m_poltergeist.ltx`, `misc/all_outfits_nlc.ltx`, `sivol_polter_zap.script`, `sivol_hit_shock.script`, `sivol_critical_malfunction.script`, `sivol_emp_config.script`, `sivol_actor_crit.script`, `bind_monster.script`, and everything of nlc-3.612.120.
+
+## nlc-3.612.120 (2026-12-27)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `A18A63F1ED26FB117F035F708EBC99455BA151CF84D9A8E2FAA617886109B687` (archived with its PDB in `nlc_tools/builds/20261227_114414_a18a63f1`).
+- **Status:** runtime pending (`docs/POLTERGEIST_DESIGN.md` 8, step 0).
+- **Cost log:** console `r_nlc_cost <seconds>` (`Layers/xrRender/Debug/nlcCost.*`): frame times and the graphics card and processor time of tagged effects, one block in the log. Tags: `IRenderable::nlc_cost`, `IRender_Light::nlc_cost`; Burner particles and lights have one. Off: nothing is measured.
+- **Ribbons and flames that code moves:** `xr_3da/nlc_fx.h`, `phase_nlc_fx` after the particles.
+- **Test effects:** console `nlc_polter_test` (stone shell, flame stream, arc). No monster, no damage; not in a save.
+- **Also:** `IRenderable::nlc_no_shadow`; `CROS_impl::update` no longer needs a renderable to be a `CObject`.
+- **Required game data of this build:** `shaders/r3/nlc_stream.ps`, `nlc_beam.ps`, `particles_nlc_stream.s`, `particles_nlc_beam.s` (loaded at every start), `meshes/monsters/nlc_polter_shell.ogf` (only the test), and everything of nlc-3.612.119.
+
 ## nlc-3.612.119 (2026-12-27)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

@@ -99,8 +99,12 @@ void CBaseMonster::squad_notify()
 
     if (is_state(state, eStateAttack))
     {
-        goal.type = MG_AttackEnemy;
-        goal.entity = const_cast<CEntityAlive*>(EnemyMan.get_enemy());
+        // NLC: a poltergeist fights without an enemy in EnemyMan; ProcessAttack needs one
+        if (const CEntityAlive* enemy = EnemyMan.get_enemy())
+        {
+            goal.type = MG_AttackEnemy;
+            goal.entity = const_cast<CEntityAlive*>(enemy);
+        }
     }
     else if (is_state(state, eStateRest))
     {

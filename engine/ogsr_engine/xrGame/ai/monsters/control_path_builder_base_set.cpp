@@ -27,6 +27,8 @@ void CControlPathBuilderBase::prepare_builder()
     m_time_path_updated_external = 0;
 
     m_game_graph_target_vertex = u32(-1);
+
+    m_nlc_flee_next = 0; // NLC
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -50,8 +52,10 @@ void CControlPathBuilderBase::set_target_point(const Fvector& position, u32 node
 
 void CControlPathBuilderBase::set_target_point(u32 node) { set_target_point(ai().level_graph().vertex_position(node), node); }
 
-void CControlPathBuilderBase::set_retreat_from_point(const Fvector& position)
+void CControlPathBuilderBase::set_retreat_from_point(const Fvector& position, bool nlc_flee)
 {
+    m_nlc_flee = nlc_flee && m_object->m_nlc_flee_p.best;
+
     // обновить актуальность
     m_target_actual = m_target_actual && (m_target_set.position().similar(position));
 

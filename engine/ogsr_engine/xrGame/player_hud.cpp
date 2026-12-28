@@ -1124,6 +1124,7 @@ void player_hud::render_hud(u32 context_id, IRenderable* root)
         if (!nlc_no_items || nlc_hand_drawn(0))
         {
             ::Render->add_Visual(context_id, root, m_model->dcast_RenderVisual(), m_transform);
+            m_nlc_part_frame[0] = Device.dwFrame;
             if (m_nlc_anchors)
                 m_nlc_anchors->arm_drawn(0); // NLC: anchors on this arm may draw
         }
@@ -1131,6 +1132,7 @@ void player_hud::render_hud(u32 context_id, IRenderable* root)
         if (!nlc_no_items || nlc_hand_drawn(1))
         {
             ::Render->add_Visual(context_id, root, m_model_2->dcast_RenderVisual(), m_transform_2);
+            m_nlc_part_frame[1] = Device.dwFrame;
             if (m_nlc_anchors)
                 m_nlc_anchors->arm_drawn(1);
         }
@@ -1139,10 +1141,10 @@ void player_hud::render_hud(u32 context_id, IRenderable* root)
     if (!script_override_item) // можно скрывать предметы в руках во время скриптовой анимаии, но выглядит кривовато
     {
         if (m_attached_items[0])
-            m_attached_items[0]->render(context_id, root);
+            m_attached_items[0]->render(context_id, root), m_nlc_part_frame[2] = Device.dwFrame;
 
         if (m_attached_items[1])
-            m_attached_items[1]->render(context_id, root);
+            m_attached_items[1]->render(context_id, root), m_nlc_part_frame[3] = Device.dwFrame;
     }
 
     if (b_has_hands)
@@ -1195,6 +1197,27 @@ u32 player_hud::motion_length(const motion_params& P, const motion_descr& M, con
     return 0;
 }
 
+bool player_hud::nlc_part(u32 i, IKinematics*& K, Fmatrix& X, shared_str& name)
+{
+    if (i > 3 || !m_nlc_part_frame[i] || Device.dwFrame > m_nlc_part_frame[i] + 1) // drawn in the last picture
+        return false;
+    if (i < 2)
+    {
+        IKinematicsAnimated* const M = i ? m_model_2 : m_model;
+        K = M ? M->dcast_PKinematics() : nullptr;
+        X = i ? m_transform_2 : m_transform;
+        name = m_sect_name;
+        return !!K;
+    }
+    const attachable_hud_item* const I = m_attached_items[i - 2];
+    if (!I || !I->m_model)
+        return false;
+    K = I->m_model;
+    X = I->m_item_transform;
+    name = I->m_visual_name;
+    return true;
+}
+
 // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.11c E ): chilled, his gloves and sleeves get rime, and the case of his watch; its display and glass stay clear ( dxRender_Visual::nlc_set_eaten )
 void player_hud::nlc_rime_update()
 {
@@ -1202,12 +1225,18 @@ void player_hud::nlc_rime_update()
     IRenderVisual* const hands[2] = {m_model ? m_model->dcast_RenderVisual() : nullptr, m_model_2 ? m_model_2->dcast_RenderVisual() : nullptr};
     for (int i = 0; i < 2; ++i)
     {
-        IRenderVisual* const want = on ? hands[i] : nullptr;
-        if (m_nlc_rimed[i] == want)
+        const u32 coat = on ? IRenderVisual::nlcFrosted : Actor() && Actor()->nlc_soot() > 0.f ? IRenderVisual::nlcBurnt : IRenderVisual::nlcWhole;
+        IRenderVisual* const want = coat != IRenderVisual::nlcWhole ? hands[i] : nullptr;
+        if (m_nlc_rimed[i] == want && (!want || m_nlc_coat[i] == coat))
             continue;
         if (hands[i])
-            hands[i]->nlc_set_eaten(want ? IRenderVisual::nlcFrosted : IRenderVisual::nlcWhole);
+        {
+            if (want && m_nlc_rimed[i] == want) // from one coat to the other: not every part has both
+                hands[i]->nlc_set_eaten(IRenderVisual::nlcWhole);
+            hands[i]->nlc_set_eaten(coat);
+        }
         m_nlc_rimed[i] = want;
+        m_nlc_coat[i] = coat;
     }
     // and whatever he holds. One he puts away keeps it until he holds it again; lenses, glass and screens have shaders of their own and stay clear
     for (attachable_hud_item* item : m_attached_items)

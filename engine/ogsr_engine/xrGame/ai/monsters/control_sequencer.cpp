@@ -8,6 +8,7 @@ void CAnimationSequencer::reset_data()
 {
     m_data.motions.clear();
     m_data.speed_k = 1.f; // NLC
+    m_data.from_s = 0.f;
 }
 
 void CAnimationSequencer::on_capture()
@@ -61,6 +62,7 @@ void CAnimationSequencer::play_selected()
 
     ctrl_data->global.set_motion(m_data.motions[m_index]);
     ctrl_data->global.actual = false;
+    ctrl_data->global.nlc_from = m_index ? 0.f : m_data.from_s; // NLC
 
     // NLC: optional faster/slower playback (absolute blend speed, as in CControlThreaten)
     IKinematicsAnimated* skel = smart_cast<IKinematicsAnimated*>(m_object->Visual());

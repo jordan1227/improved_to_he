@@ -17,6 +17,13 @@ class CPHStaticGeomShell : public CPHGeometryOwner, public CPHObject, public CPH
 public:
     void Activate(const Fmatrix& form);
     void Deactivate();
+    // NLC: to another place, each frame if need be
+    void nlc_move(const Fmatrix& form)
+    {
+        setStaticForm(form);
+        get_spatial_params();
+        spatial_move();
+    }
     CPHStaticGeomShell();
 };
 

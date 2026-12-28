@@ -466,6 +466,19 @@ local function territory_list(list, community)
 	return keep_levels(list, all)
 end
 
+-- [sivol] X-18 is shut to mutants from outside until its documents (he_random_fauna.level_refuses)
+local function drop_refused(list, community, se)
+	local here = se and object_level(se)
+	local pool = {}
+	for i = 1, #list do
+		local lvl = name_to_level[ list[ i ] ]
+		if lvl == here or not he_random_fauna.level_refuses(lvl, community) then
+			table.insert(pool, list[ i ])
+		end
+	end
+	return pool
+end
+
 function pick_name(community, exclude_name, exclude_level, only_levels, opts)
 	local list = get_names(community)
 	if exclude_level then
@@ -518,6 +531,7 @@ function pick_name(community, exclude_name, exclude_level, only_levels, opts)
 	if quiet then
 		list = keep_levels( list, quiet, true )
 	end
+	if not home and not olr_faction_policy.is_stalker_comm(community) then list = drop_refused( list, community, opts and opts.se ) end
 	if not home then list = drop_near_actor( list ) end
 	if olr_cfg.on("story_gates") then return pick_story_open(list, exclude_name, community, opts and opts.rank, opts and opts.se) end
 	return pick_from(list, exclude_name)

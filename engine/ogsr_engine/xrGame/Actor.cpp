@@ -34,6 +34,7 @@
 #include "Actor.h"
 #include "ai/monsters/basemonster/base_monster.h" // NLC
 #include "ai/monsters/basemonster/nlc_eaten_body.h" // NLC
+#include "ai/monsters/poltergeist/poltergeist.h" // NLC
 #include "MosquitoBald.h" // NLC
 #include "mincer.h" // NLC
 #include "nlc_acid.h" // NLC
@@ -559,7 +560,9 @@ void CActor::Hit(SHit* pHDS)
     if ((mstate_real & mcSprint) && Level().CurrentControlEntity() == this && conditions().DisableSprint(pHDS))
     {
         bool const is_special_burn_hit_2_self = (pHDS->who == this) && (pHDS->boneID == BI_NONE) && (pHDS->hit_type == ALife::eHitTypeBurn);
-        if (!is_special_burn_hit_2_self)
+        // NLC: a zap without a bone met an insulated suit ( poltergeist_strike.cpp )
+        const bool insulated = pHDS->hit_type == ALife::eHitTypeShock && pHDS->boneID == BI_NONE && smart_cast<CPoltergeist*>(pHDS->who);
+        if (!is_special_burn_hit_2_self && !insulated)
             mstate_wishful &= ~mcSprint;
     }
 
@@ -801,6 +804,11 @@ void CActor::nlc_eaten(float& share, float& ground)
     {
         share = (100.f + _abs(m_nlc_rime) * 0.99f) * (m_nlc_rime < 0.f ? -1.f : 1.f);
         ground = 10000.f;
+    }
+    else if (m_nlc_soot > 0.f) // only his hands have the shaders for it ( player_hud::nlc_rime_update )
+    {
+        share = floorf(m_nlc_soot * 100.f) + m_nlc_soot_heat * 0.99f;
+        ground = 20000.f;
     }
 }
 
@@ -1938,6 +1946,26 @@ float CActor::HitArtefactsOnBelt(float hit_power, ALife::EHitType hit_type, bool
     }
 
     return res_hit_power_k * hit_power;
+}
+
+// NLC (docs/POLTERGEIST_DESIGN.md 2a). A suit counts twice today: its live value in CEntityCondition::HitOutfitEffect and its config value in
+// params.actor_immunities_add. When the suit fix (docs/SUIT_PROTECTION_SINGLE_COUNT_DESIGN.md) is built, the second factor has to go.
+float CActor::nlc_shock_protection()
+{
+    float pass = HitArtefactsOnBelt(1.f, ALife::eHitTypeShock);
+    if (CCustomOutfit* suit = smart_cast<CCustomOutfit*>(inventory().m_slots[OUTFIT_SLOT].m_pIItem))
+        pass *= suit->GetDefHitTypeProtection(ALife::eHitTypeShock) *
+            (1.f - READ_IF_EXISTS(pSettings, r_float, suit->cNameSect(), "shock_protection", 0.f) * suit->GetCondition());
+    return 1.f - pass;
+}
+
+bool CActor::nlc_insulated()
+{
+    constexpr float least_condition = 0.4f, least_protection = 0.55f;
+    const CCustomOutfit* suit = smart_cast<CCustomOutfit*>(inventory().m_slots[OUTFIT_SLOT].m_pIItem);
+    if (suit && suit->m_nlc_insulated && suit->GetCondition() >= least_condition)
+        return true;
+    return nlc_shock_protection() >= least_protection;
 }
 
 // NLC: a worn out one does nothing, so none is ever used up by it

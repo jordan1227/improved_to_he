@@ -1,0 +1,60 @@
+// NLC: flames of the poltergeists and of burning ground ( docs/POLTERGEIST_DESIGN.md 11.10 ): nlc_fire.ps, but they hide more of what is behind them, so that
+// they are seen before a bright wall by day as well. The anomalies keep nlc_fire.ps
+#include "common.h"
+
+struct v2p
+{
+    float2 tc0 : TEXCOORD0;
+    float4 c : COLOR0;
+    float4 hpos : SV_Position;
+    float fog : FOG;
+    float4 tctexgen : TEXCOORD1;
+};
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+#define NLC_FIRE_GLOW 1.35f
+#define NLC_FIRE_COVER 0.82f
+
+p_particle_out main(v2p I)
+{
+    float3 col = I.c.rgb * s_base.Sample(smp_base, I.tc0).rgb;
+    clip(max(col.r, max(col.g, col.b)) - 0.004f); // most of a cell is black
+#ifndef NLC_FIRE_HUD
+    [branch] if (I.c.a < 0.9f) // only the tips of its flames take a colour, the rest is an ordinary fire ( nlc_flames.h glow )
+    {
+        const bool blue = I.c.a > 0.5f, tall = I.c.a > 0.7f || (I.c.a > 0.3f && I.c.a < 0.5f);
+        const float v = frac(I.tc0.y * 8.0f); // of its cell, 0 = the top
+        float3 x = col * col * 5.5f;
+        const float m = saturate(x.r * 0.55f);
+        const float n = tall ? (blue ? 0.72f : 0.95f) * max(smoothstep(0.0f, 1.0f, (0.60f - v) / 0.32f) * smoothstep(0.0f, 1.0f, (0.95f - m) / 0.50f), 0.45f * smoothstep(0.0f, 1.0f, (0.30f - m) / 0.24f) * smoothstep(0.0f, 1.0f, (0.95f - v) / 0.35f)) :
+            0.25f * smoothstep(0.0f, 1.0f, (0.30f - m) / 0.24f);
+        x = lerp(x, (blue ? float3(0.16f, 0.66f, 1.8f) : float3(1.0f, 0.012f, 0.04f)) * dot(x, float3(0.5f, 0.4f, 0.1f)) * 1.3f, n);
+        col = sqrt(x / 5.5f);
+    }
+#endif
+
+#ifdef NLC_FIRE_HUD // on his hands, always near the camera: the depth buffer tests them, nothing to fade
+    float k = 1.0f;
+#else
+    float room = gbuffer_load_depth(I.tctexgen.xy / I.tctexgen.w) - I.tctexgen.w;
+    if (room < -0.2f)
+        room = 1.0f; // sky: not in the depth buffer
+    float k = saturate(room * 5.0f + 0.1f); // where a sprite cuts into the ground or a wall
+    k *= saturate((I.tctexgen.w - 0.3f) * 1.6f); // nor across the camera
+#endif
+    k *= I.fog * I.fog;
+    col *= k;
+
+    p_particle_out O;
+    float top = max(col.r, max(col.g, col.b));
+    float cover = smoothstep(0.04f, 0.55f, top) * NLC_FIRE_COVER; // its thin edges too, or they turn white before the sky
+    O.main = float4(col * NLC_FIRE_GLOW, cover);
+    float lum = dot(col, 0.333f);
+    O.additional = lum > 0.2f ? float4(0.0f, lum, 0.0f, 1.0f) : 0.0f; // as particle.ps
+    return O;
+}

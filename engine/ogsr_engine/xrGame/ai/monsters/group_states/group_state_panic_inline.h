@@ -27,7 +27,8 @@ void CStateGroupPanicAbstract::initialize() { inherited::initialize(); }
 TEMPLATE_SPECIALIZATION
 void CStateGroupPanicAbstract::reselect_state()
 {
-    if (get_state(eStatePanic_MoveToHomePoint)->check_start_conditions())
+    // NLC: a flight does not shuffle between random points because the enemy stands beside an anomaly
+    if (object->m_nlc_flee_p.skip_home ? !object->at_home() : get_state(eStatePanic_MoveToHomePoint)->check_start_conditions())
     {
         select_state(eStatePanic_MoveToHomePoint);
         return;
@@ -63,6 +64,12 @@ void CStateGroupPanicAbstract::setup_substates()
 TEMPLATE_SPECIALIZATION
 void CStateGroupPanicAbstract::check_force_state()
 {
+    // NLC: back at home is enough, the enemy may stay inaccessible
+    if (current_substate == eStatePanic_MoveToHomePoint && object->m_nlc_flee_p.skip_home && object->at_home())
+    {
+        select_state(eStatePanic_Run);
+        return;
+    }
     if ((current_substate == eStatePanic_FaceUnprotectedArea))
     {
         // если видит врага

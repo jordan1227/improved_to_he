@@ -1,0 +1,78 @@
+// NLC: burning fuel of the flamethrower ( docs/POLTERGEIST_DESIGN.md 5, clips 6 and 7 ). A ribbon that faces the camera: tc.x = metres from the
+// nozzle, tc.y = -1 .. 1 across. Whole at the nozzle, torn further out. Glows by itself and covers a little, premultiplied as nlc_fire.ps
+#include "common.h"
+
+struct v2p
+{
+    float2 tc0 : TEXCOORD0;
+    float4 c : COLOR0;
+    float4 hpos : SV_Position;
+    float fog : FOG;
+    float4 tctexgen : TEXCOORD1;
+};
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+#define NLC_STREAM_GLOW 0.8f
+
+float cell(float2 p)
+{
+    p = frac(p * float2(0.1031f, 0.1030f));
+    p += dot(p, p.yx + 33.33f);
+    return frac((p.x + p.y) * p.x);
+}
+
+float value(float2 p)
+{
+    float2 i = floor(p), f = p - i;
+    f = f * f * (3.0f - 2.0f * f);
+    return lerp(lerp(cell(i), cell(i + float2(1, 0)), f.x), lerp(cell(i + float2(0, 1)), cell(i + 1.0f), f.x), f.y);
+}
+
+float layers(float2 p)
+{
+    float a = 0.5f, s = 0.0f;
+    [unroll] for (int i = 0; i < 3; ++i)
+    {
+        s += a * value(p);
+        p = mul(p, float2x2(1.6f, 1.2f, -1.2f, 1.6f)) + 7.3f;
+        a *= 0.5f;
+    }
+    return s / 0.875f;
+}
+
+float3 heat(float x)
+{
+    x = max(x, 0.0f);
+    return float3(3.1f, 1.02f, 0.17f) * pow(x, 1.35f) + float3(1.4f, 1.75f, 1.1f) * pow(x, 4.2f);
+}
+
+p_particle_out main(v2p I)
+{
+    float x = I.tc0.x, y = I.tc0.y, t = fmod(timers.x, 60.0f);
+    float d = abs(y);
+    float f = layers(float2(x * 2.6f - t * 21.0f, y * 0.8f + 5.0f)) * 0.65f + 0.35f * value(float2(x * 9.0f - t * 60.0f, y * 2.2f));
+    float torn = saturate(0.35f + x * 0.4f);
+    float e = saturate((1.0f - d) * 1.35f - (1.0f - f) * 2.1f * torn + 0.45f) * saturate((1.0f - d) * 6.0f) * I.c.a;
+    clip(e - 0.004f);
+
+    float room = gbuffer_load_depth(I.tctexgen.xy / I.tctexgen.w) - I.tctexgen.w;
+    if (room < -0.2f)
+        room = 1.0f; // sky: not in the depth buffer
+    float k = saturate(room * 5.0f + 0.1f) * saturate((I.tctexgen.w - 0.3f) * 2.5f) * I.fog * I.fog;
+
+    float burns = saturate((x - 0.12f) * 5.0f); // dark at first, it catches fire a little before the nozzle
+    burns *= burns;
+
+    float3 col = burns * heat(e * (0.10f + 1.15f * f * f) * lerp(1.0f, 0.85f, saturate(x * 0.3f))) * (NLC_STREAM_GLOW * k);
+
+    p_particle_out O;
+    O.main = float4(col, saturate(e * 1.2f) * lerp(0.9f, 0.75f, burns) * k);
+    float lum = dot(col, 0.333f);
+    O.additional = lum > 0.2f ? float4(0.0f, lum, 0.0f, 1.0f) : 0.0f; // as particle.ps
+    return O;
+}

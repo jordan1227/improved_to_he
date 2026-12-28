@@ -130,6 +130,9 @@ public:
     // rime on what he sees of himself: his hands ( player_hud ) and his visible body ( CCustomMonster::nlc_body_rime ). 0 = none .. 1, below 0 = it melts
     void nlc_rime(float share, bool melts) { m_nlc_rime = share > 0.01f ? (melts ? -std::min(share, 1.f) : std::min(share, 1.f)) : 0.f; }
     float nlc_rime() const { return m_nlc_rime; }
+    // soot on his hands and sleeves ( nlc_burnt.h, poltergeist_alight.cpp ), heat: its edge glows. Rime goes first
+    void nlc_soot(float share, float heat) { m_nlc_soot = std::clamp(share, 0.f, 1.f), m_nlc_soot_heat = std::clamp(heat, 0.f, 1.f); }
+    float nlc_soot() const { return m_nlc_soot; }
 
 private:
     struct SNlcDeath
@@ -147,7 +150,7 @@ private:
     } m_nlc_death;
     class CNlcEatenBody* m_nlc_eaten{};
     CParticlesObject* m_nlc_vapour{};
-    float m_nlc_rime{};
+    float m_nlc_rime{}, m_nlc_soot{}, m_nlc_soot_heat{};
     void nlc_death_start(CObject* who);
     void nlc_death_update(); // every frame
     void nlc_death_clear();
@@ -264,6 +267,8 @@ public:
 
     virtual ActorRestoreParams ActiveArtefactsOnBelt();
     virtual float HitArtefactsOnBelt(float, ALife::EHitType, bool = false);
+    float nlc_shock_protection(); // NLC: electric protection of suit and belt together, 0 .. 1, without the difficulty
+    bool nlc_insulated(); // NLC: a poltergeist's zap neither staggers him nor drains his battery
 
     // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.10b )
     CArtefact* nlc_spring_artefact() const; // takes the Springboard's damage and pays for it, null = none; the one that throws him highest

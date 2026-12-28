@@ -52,6 +52,7 @@ enum ENlcGround : u8
     eNlcGroundHard, // concrete, tiles, brick, plaster, gravel, slate, metal
     eNlcGroundAsphalt,
 };
+ENlcGround nlc_ground_kind_of(LPCSTR mtl);
 
 class CCustomZone : public CSpaceRestrictor
 {

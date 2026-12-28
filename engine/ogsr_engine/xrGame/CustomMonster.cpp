@@ -54,6 +54,8 @@
 #include "ai/monsters/controller/controller.h" // NLC: controller thrall script access
 #include "script_game_object.h"
 #include "ai/monsters/basemonster/nlc_eaten_body.h"
+#include "nlc_aflame.h"
+#include "nlc_burning.h"
 
 #ifdef DEBUG
 #include "debug_renderer.h"
@@ -738,8 +740,13 @@ void CCustomMonster::Exec_Action(float /**dt/**/) {}
 // void CCustomMonster::Hit(float P, Fvector &dir,CObject* who, s16 element,Fvector position_in_object_space, float impulse, ALife::EHitType hit_type)
 void CCustomMonster::Hit(SHit* pHDS)
 {
-    if (!invulnerable())
-        inherited::Hit(pHDS);
+    if (invulnerable())
+        return;
+    const float had = GetfHealth() + conditions().nlc_pending_health();
+    const SHit H = *pHDS;
+    inherited::Hit(pHDS);
+    if (H.hit_type == ALife::eHitTypeBurn && had > 0.f) // NLC: whoever dies of it is charred
+        nlc_aflame::burnt(this, H, had - GetfHealth() - conditions().nlc_pending_health());
 }
 
 void CCustomMonster::OnEvent(NET_Packet& P, u16 type) { inherited::OnEvent(P, type); }
@@ -748,6 +755,9 @@ void CCustomMonster::net_Destroy()
 {
     nlc_cold_clear(); // NLC: the model goes back to the pool
     nlc_wet_clear();
+    nlc_burnt_clear();
+    nlc_aflame::forget(ID());
+    nlc_burning::forget(ID());
     inherited::net_Destroy();
     CScriptEntity::net_Destroy();
     sound().unload();
@@ -1308,6 +1318,15 @@ void CCustomMonster::renderable_Render(u32 context_id, IRenderable* root)
     m_nlc_eaten->render(context_id, root);
 }
 
+u32 CCustomMonster::nlc_coat() const
+{
+    if (m_nlc_frosted && m_nlc_frosted == Visual())
+        return IRenderVisual::nlcFrosted;
+    if (m_nlc_burnt_on && m_nlc_burnt_on == Visual())
+        return IRenderVisual::nlcBurnt;
+    return m_nlc_wet_on && m_nlc_wet_on == Visual() ? IRenderVisual::nlcWet : IRenderVisual::nlcWhole;
+}
+
 void CCustomMonster::nlc_eaten(float& share, float& ground)
 {
     if (m_nlc_eaten)
@@ -1328,11 +1347,40 @@ void CCustomMonster::nlc_eaten(float& share, float& ground)
             share = -share;
         ground = Position().y;
     }
+    else if (m_nlc_burnt_on && m_nlc_burnt_on == Visual()) // nlc_burnt.h
+    {
+        share = floorf(m_nlc_burnt * 100.f) + m_nlc_burnt_heat * 0.99f;
+        ground = cast_stalker() ? 31400.f : 31000.f;
+    }
     else if (m_nlc_wet_on && m_nlc_wet_on == Visual()) // nlc_wet_deffer.h
     {
         share = floorf(std::clamp(Visual()->getVisData().box.y2, 0.25f, 2.5f) * 100.f) + std::clamp(m_nlc_wet.at, 0.f, 1.f) * 0.99f;
         ground = Position().y;
     }
+}
+
+void CCustomMonster::nlc_burnt_look(float share, float heat)
+{
+    m_nlc_burnt = std::clamp(share, 0.f, 0.99f);
+    m_nlc_burnt_heat = std::clamp(heat, 0.f, 1.f);
+}
+
+void CCustomMonster::nlc_burnt_update()
+{
+    if (m_nlc_burnt < 0.01f || m_nlc_eaten || m_nlc_frosted || !Visual() || getDestroy() || m_nlc_burnt_on == Visual())
+        return;
+    m_nlc_burnt_on = Visual();
+    m_nlc_wet_on = nullptr;
+    Visual()->nlc_set_eaten(IRenderVisual::nlcWhole); // out of a film
+    Visual()->nlc_set_eaten(IRenderVisual::nlcBurnt);
+}
+
+void CCustomMonster::nlc_burnt_clear()
+{
+    if (m_nlc_burnt_on && m_nlc_burnt_on == Visual() && !m_nlc_eaten)
+        Visual()->nlc_set_eaten(IRenderVisual::nlcWhole);
+    m_nlc_burnt_on = nullptr;
+    m_nlc_burnt = m_nlc_burnt_heat = 0.f;
 }
 
 void CCustomMonster::nlc_wet_in(float look, float dry, float film)
@@ -1369,7 +1417,7 @@ void CCustomMonster::nlc_wet_update()
         nlc_wet_clear();
         return;
     }
-    if (m_nlc_eaten || m_nlc_frosted || !Visual() || getDestroy() || m_nlc_wet_on == Visual())
+    if (m_nlc_eaten || m_nlc_frosted || m_nlc_burnt >= 0.01f || !Visual() || getDestroy() || m_nlc_wet_on == Visual())
         return;
     m_nlc_wet_on = Visual();
     Visual()->nlc_set_eaten(IRenderVisual::nlcWet);
@@ -1543,6 +1591,7 @@ void CCustomMonster::nlc_cold_update()
         nlc_wet_update();
         return;
     }
+    nlc_burnt_update();
     nlc_wet_update();
     if (!m_nlc_cold.at)
         return;
@@ -1574,6 +1623,7 @@ void CCustomMonster::nlc_cold_update()
         return;
     m_nlc_frosted = Visual();
     m_nlc_wet_on = nullptr; // rime wins
+    m_nlc_burnt_on = nullptr;
     Visual()->nlc_set_eaten(IRenderVisual::nlcFrosted);
 }
 
@@ -1684,6 +1734,7 @@ bool CCustomMonster::nlc_eat_start(float seconds, Fvector& ground, bool dry)
         return false;
     nlc_cold_clear();
     nlc_wet_clear();
+    nlc_burnt_clear();
     LPCSTR bones = READ_IF_EXISTS(pSettings, r_string, cNameSect(), "nlc_eaten_skeleton", "");
     m_nlc_eaten = xr_new<CNlcEatenBody>(*this, bones, seconds, !!READ_IF_EXISTS(pSettings, r_bool, cNameSect(), "nlc_eaten_pose", false), dry);
     ground = m_nlc_eaten->ground();

@@ -817,6 +817,8 @@ void R_dsgraph_structure::build_subspace(const IRender_Sector::sector_id_t& star
                 // NLC: the visible-body puppet is drawn into the shadow maps by CHUDManager::Render_SMAP, not by the traversal
                 if (phase != CRender::PHASE_NORMAL && g_hud && g_hud->SMAP_Skip(renderable))
                     continue;
+                if (phase != CRender::PHASE_NORMAL && renderable->nlc_no_shadow) // NLC
+                    continue;
 
                 // casting is faster then using getVis method
                 vis_data& v_orig = renderable->renderable.visual->getVisData();

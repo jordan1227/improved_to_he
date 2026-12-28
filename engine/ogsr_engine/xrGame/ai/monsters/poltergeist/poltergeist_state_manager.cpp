@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "poltergeist.h"
 #include "poltergeist_state_manager.h"
+#include "poltergeist_brain.h" // NLC
 
 #include "../control_animation_base.h"
 #include "../control_direction_base.h"
@@ -43,14 +44,10 @@ void CStateManagerPoltergeist::execute()
 {
     u32 state_id = u32(-1);
 
-    if (object->EnemyMan.get_enemy() && object->detected_enemy())
-    {
+    if (object->nlc_brain().busy()) // NLC: its brain decides, EnemyMan sees too little of a player it only feels
         state_id = eStateAttack_AttackHidden;
-    }
     else
-    {
         state_id = eStateRest;
-    }
 
     // const CEntityAlive* enemy	= object->EnemyMan.get_enemy();
 

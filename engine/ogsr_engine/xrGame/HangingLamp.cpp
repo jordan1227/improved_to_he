@@ -9,9 +9,71 @@
 #include "..\Include/xrRender/Kinematics.h"
 #include "..\Include/xrRender/KinematicsAnimated.h"
 #include "nlc_stealth.h" // NLC: AI light from lamps
+#include "nlc_lamps.h" // NLC
+#include "Level.h"
 #include "game_object_space.h"
 #include "script_callback_ex.h"
 #include "script_game_object.h"
+// NLC: nlc_lamps.h. The way the torch flickers ( nlc_torch.script ): never a coin toss a frame, so it looks the same at any frame rate
+namespace
+{
+struct SLampCfg
+{
+    float dim{}, dip{}, emission{}, glass{};
+    Fvector2 gap{}, glide{}, radius{};
+};
+const SLampCfg& lamp_cfg()
+{
+    static const SLampCfg c = [] {
+        constexpr LPCSTR sect = "nlc_lamps";
+        const bool there = pSettings->section_exist(sect);
+        if (!there)
+            Msg("! [lamps] there is no section [%s], defaults", sect);
+        const auto f = [&](LPCSTR key, float def) { return there ? READ_IF_EXISTS(pSettings, r_float, sect, key, def) : def; };
+        const auto f2 = [&](LPCSTR key, float x, float y) { return there ? READ_IF_EXISTS(pSettings, r_fvector2, sect, key, (Fvector2{x, y})) : Fvector2{x, y}; };
+        SLampCfg C;
+        C.dim = std::clamp(f("dim", 0.8f), 0.f, 1.f);
+        C.dip = std::max(f("dip", 1.25f), 0.f);
+        C.emission = std::clamp(f("emission", 0.9f), 0.f, 1.f);
+        C.glass = f("glass", 0.12f);
+        C.gap = f2("gap", 0.125f, 0.575f);
+        C.glide = f2("glide", 4.f, 1.5f);
+        C.radius = f2("radius", 8.f, 12.f);
+        return C;
+    }();
+    return c;
+}
+float s_emission_at{-100.f}, s_him{}, s_test{}, s_test_until{};
+bool s_emission{};
+} // namespace
+
+void nlc_lamps::emission(bool on)
+{
+    s_emission = on;
+    s_emission_at = Device.fTimeGlobal;
+}
+void nlc_lamps::round_him(float k) { s_him = std::clamp(k, 0.f, 1.f); }
+void nlc_lamps::test(float k, float seconds)
+{
+    s_test = std::clamp(k, 0.f, 1.f);
+    s_test_until = Device.fTimeGlobal + seconds;
+}
+float nlc_lamps::disturbed(const Fvector& lamp)
+{
+    const float now = Device.fTimeGlobal;
+    float k = s_emission && now - s_emission_at < 3.f && now >= s_emission_at ? lamp_cfg().emission : 0.f;
+    if (now < s_test_until && s_test_until - now < 60.f)
+        k = std::max(k, s_test);
+    if (s_him > k)
+        if (const CObject* A = Level().CurrentEntity())
+        {
+            const Fvector2& R = lamp_cfg().radius;
+            const float d = A->Position().distance_to(lamp);
+            k = std::max(k, s_him * std::clamp((R.y - d) / std::max(R.y - R.x, 0.1f), 0.f, 1.f));
+        }
+    return k;
+}
+
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
@@ -29,6 +91,9 @@ void CHangingLamp::Init()
     ambient_power = 0.f;
     light_render = 0;
     light_ambient = 0;
+    m_nlc_k = 1.f; // NLC
+    m_nlc_disturbed = m_nlc_next_tick = m_nlc_next_dip = 0.f;
+    m_nlc_dark = m_nlc_fire = false;
 }
 
 void CHangingLamp::RespawnInit()
@@ -109,6 +174,7 @@ BOOL CHangingLamp::net_Spawn(CSE_Abstract* DC)
     light_render->set_type(this_is_spot ? IRender_Light::SPOT : IRender_Light::POINT);
     light_render->set_range(lamp->range);
     light_render->set_color(clr);
+    m_nlc_color = clr; // NLC
     light_render->set_cone(lamp->spot_cone_angle);
     m_nlc_cone = lamp->spot_cone_angle; // NLC
     m_nlc_spot = this_is_spot;
@@ -144,6 +210,7 @@ BOOL CHangingLamp::net_Spawn(CSE_Abstract* DC)
     fHealth = lamp->m_health;
 
     lanim = LALib.FindItem(*lamp->color_animator);
+    m_nlc_fire = lamp->color_animator.size() && !strncmp(*lamp->color_animator, "koster", 6); // NLC
 
     CPHSkeleton::Spawn(e);
     if (smart_cast<IKinematicsAnimated*>(Visual()))
@@ -196,6 +263,7 @@ void CHangingLamp::CopySpawnInit()
 void CHangingLamp::net_Save(NET_Packet& P)
 {
     inherited::net_Save(P);
+    nlc_glass(false); // NLC: it would stay dark, see CopySpawnInit
     CPHSkeleton::SaveNetState(P);
 }
 
@@ -267,6 +335,8 @@ void CHangingLamp::UpdateCL()
             Fcolor fclr;
             fclr.set((float)color_get_B(clr), (float)color_get_G(clr), (float)color_get_R(clr), 1.f);
             fclr.mul_rgb(fBrightness / 255.f);
+            m_nlc_color = fclr; // NLC
+            fclr.mul_rgb(m_nlc_k); // NLC
             light_render->set_color(fclr);
 
             if (light_ambient)
@@ -277,16 +347,9 @@ void CHangingLamp::UpdateCL()
         }
     }
 
-    //Эффект мигания при выбросе
-    bool light_status{lights_turned_on};
-    const float surge_progress = shader_exports.get_pda_params().x;
-
-    if (light_status && !fis_zero(surge_progress))
-    {
-        const float mig = 1.f - (surge_progress * 2.f);
-        const float time[]{Device.fTimeGlobal, Device.fTimeGlobal / 10.f};
-        light_status = Device.NoiseRandom(time) <= mig;
-    }
+    const bool light_status{lights_turned_on};
+    if (light_status && !m_nlc_fire)
+        nlc_disturb(); // NLC: was a coin toss a frame with the value of the PDA's screen
 
     if (light_render)
         light_render->set_active(light_status);
@@ -295,8 +358,61 @@ void CHangingLamp::UpdateCL()
         light_ambient->set_active(light_status);
 }
 
+// NLC: glides into the disturbance and out of it, ten steps a second, short dips at uneven gaps
+void CHangingLamp::nlc_disturb()
+{
+    const SLampCfg& C = lamp_cfg();
+    const float now = Device.fTimeGlobal, target = nlc_lamps::disturbed(m_nlc_pos);
+    if (target <= 0.f && m_nlc_disturbed <= 0.f)
+        return;
+    m_nlc_disturbed += (target - m_nlc_disturbed) * std::min(Device.fTimeDelta * (target > m_nlc_disturbed ? C.glide.x : C.glide.y), 1.f);
+    float k = 1.f;
+    if (target <= 0.f && m_nlc_disturbed < 0.01f)
+        m_nlc_disturbed = 0.f;
+    else
+    {
+        if (now < m_nlc_next_tick && m_nlc_next_tick - now < 1.f)
+            return;
+        m_nlc_next_tick = now + ::Random.randF(0.08f, 0.12f);
+        const float d = m_nlc_disturbed;
+        k = 1.f - d * C.dim;
+        if (now >= m_nlc_next_dip || m_nlc_next_dip - now > 5.f)
+        {
+            m_nlc_next_dip = now + (C.gap.y - (C.gap.y - C.gap.x) * d) * ::Random.randF(0.65f, 1.45f);
+            k *= 1.f - d * C.dip * ::Random.randF(0.6f, 1.f);
+        }
+        k = std::max(k, 0.01f);
+    }
+    if (fsimilar(k, m_nlc_k))
+        return;
+    m_nlc_k = k;
+    nlc_glass(k < C.glass);
+    Fcolor c = m_nlc_color;
+    c.mul_rgb(k);
+    light_render->set_color(c);
+    if (light_ambient)
+    {
+        c.mul_rgb(ambient_power);
+        light_ambient->set_color(c);
+    }
+}
+
+void CHangingLamp::nlc_glass(bool dark)
+{
+    if (dark == m_nlc_dark)
+        return;
+    m_nlc_dark = dark;
+    IKinematics* K = smart_cast<IKinematics*>(Visual());
+    if (!K || !lights_turned_on || light_bone == BI_NONE || light_bone == K->LL_GetBoneRoot())
+        return;
+    K->LL_SetBoneVisible(light_bone, !dark, TRUE);
+    K->CalculateBones_Invalidate();
+    K->CalculateBones();
+}
+
 void CHangingLamp::TurnOn()
 {
+    m_nlc_dark = false; // NLC
     lights_turned_on = true;
     light_render->set_active(true);
     if (light_ambient)
@@ -314,6 +430,7 @@ void CHangingLamp::TurnOn()
 void CHangingLamp::TurnOff()
 {
     lights_turned_on = false;
+    m_nlc_dark = false; // NLC
     light_render->set_active(false);
     if (light_ambient)
         light_ambient->set_active(false);
@@ -430,8 +547,7 @@ bool CHangingLamp::nlc_light(Fvector& pos, Fvector& dir, float& range, float& br
     pos = m_nlc_pos;
     dir = m_nlc_dir;
     range = light_render->get_range();
-    const Fcolor c = light_render->get_color();
-    bright = _max(c.r, _max(c.g, c.b));
+    bright = _max(m_nlc_color.r, _max(m_nlc_color.g, m_nlc_color.b)) * (1.f - m_nlc_disturbed * lamp_cfg().dim); // without the dips: his view does not flicker
     cos_half = m_nlc_spot ? _cos(m_nlc_cone * 0.5f) : -2.f;
     return range > 0.f && bright > 0.f;
 }

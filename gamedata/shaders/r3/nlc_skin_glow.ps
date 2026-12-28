@@ -1,0 +1,25 @@
+// NLC: what shines by itself on the body of a poltergeist ( nlc_skin.h ), added to the light of the scene in the pass of the self-lit models
+#include "common.h"
+#include "nlc_skin.h"
+
+float4 main(p_flat I, bool front : SV_IsFrontFace) : SV_Target
+{
+    const float look = nlc_skin_look();
+    clip(look - 0.01f);
+    const float3 W = mul(m_inv_V, float4(I.position.xyz, 1.0f)).xyz;
+    const bool fire = nlc_skin_fire();
+    clip(nlc_skin_left(W, fire, nlc_skin_gone()));
+
+    float3 light;
+    [branch] if (fire)
+        light = nlc_skin_embers(I.tcdh.xy, look);
+    else
+    {
+        float3 N = normalize((float3)I.N.xyz);
+        if (!front)
+            N = -N;
+        const float rim = pow(1.0f - saturate(dot(N, -normalize(I.position.xyz))), 2.5f);
+        light = float3(0.378f, 0.558f, 0.90f) * (2.0f * look * (rim + 0.15f));
+    }
+    return float4(light, 0.0f);
+}

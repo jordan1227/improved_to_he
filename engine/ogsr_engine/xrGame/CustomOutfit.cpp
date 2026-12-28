@@ -78,6 +78,7 @@ void CCustomOutfit::Load(LPCSTR section)
     m_additional_weight2 = pSettings->r_float(section, "additional_inventory_weight2");
     // NLC locomotion (docs/LOCOMOTION_DESIGN.md 3.2): inertia the kilograms do not show, and a turn factor
     m_nlc_loco_mass = std::max(READ_IF_EXISTS(pSettings, r_float, section, "nlc_loco_mass", 0.f), 0.f);
+    m_nlc_insulated = !!READ_IF_EXISTS(pSettings, r_bool, section, "nlc_insulated", false);
     m_nlc_loco_turn_k = std::clamp(READ_IF_EXISTS(pSettings, r_float, section, "nlc_loco_turn_k", 1.f), 0.2f, 1.5f);
 
     if (pSettings->line_exist(section, "nightvision_sect"))

@@ -179,11 +179,11 @@ local function sample_horizontal_speed(actor, dt)
 	return speed
 end
 
-local function scripted_hud_motion_blocked()
-	if game.hud_motion_allowed() then return false end
-	return not (sivol_sprint_hands
-		and type(sivol_sprint_hands.is_active) == "function"
-		and sivol_sprint_hands.is_active())
+-- Gates the empty-hands zoom only. hud_motion_allowed() is also false while a held
+-- item is busy (bolt throw, reload, knife swing), so it must never drop the sprint
+-- FOV: that snapped the view back to base and widened it again after each throw.
+local function scripted_hud_busy()
+	return level.only_movekeys_allowed() or not game.hud_motion_allowed()
 end
 
 local function suppression_reason(actor, actor_obj, dev)
@@ -192,8 +192,9 @@ local function suppression_reason(actor, actor_obj, dev)
 	if level.main_input_receiver() then return "menu/UI" end
 	if actor:is_talking() then return "dialogue" end
 	if aiming(actor_obj) then return "ADS" end
-	if level.only_movekeys_allowed() or scripted_hud_motion_blocked() then
-		return "scripted HUD/camera"
+	-- monster harvest is the one scripted owner of the camera FOV
+	if monster_parts and monster_parts.owns_camera_fov() then
+		return "scripted camera FOV"
 	end
 	if not standard_camera(dev) then return "non-standard camera" end
 	return nil
@@ -267,6 +268,7 @@ local function on_update(delta)
 	empty_zoom_candidate = not actor_sprinting
 		and smoothed_offset <= FOV_WRITE_EPSILON
 		and actor:active_item() == nil
+		and not scripted_hud_busy()
 	empty_zoom_pressed = empty_zoom_candidate and empty_zoom_key_down()
 	if not empty_zoom_candidate and empty_zoom_strength > 0 then
 		empty_zoom_strength = 0

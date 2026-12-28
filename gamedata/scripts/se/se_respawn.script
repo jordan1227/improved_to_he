@@ -682,6 +682,17 @@ function create_ammo_no_ai(section, position, lvi, gvi, pid, num)
 	end
 end
 
+-- NLC: an AMK respawner's data is copied into the save on the first visit of its level. The poltergeists became fewer
+-- (docs/POLTERGEIST_DESIGN.md 7), so theirs is read from the config again: old saves get the new numbers too.
+local amk_ini = ini_file("scripts\\amk\\amk_respawns.ltx")
+
+local function polter_counts(obj)
+  if not ( obj.amk_name and amk_ini:line_exist(obj.amk_name, "respawn_section") ) then return end
+  if not string.find(amk_ini:r_string(obj.amk_name, "respawn_section"), "m_poltergeist", 1, true) then return end
+  obj.max_count = r_num(amk_ini, obj.amk_name, "max_count", obj.max_count)
+  obj.max_spawn = r_num(amk_ini, obj.amk_name, "max_spawn", obj.max_spawn)
+end
+
 local amk_respawner_control={}
 local amk_named_respawner_control={}
 
@@ -717,6 +728,7 @@ function init_respawn_params(obj)
   --'end
   
   obj.max_spawn = r_num(ini, section_name, "max_spawn", 1)
+  polter_counts(obj) -- NLC
   obj.idle_spawn_min, obj.idle_spawn_max = r_2nums(ini, section_name, "idle_spawn", 36000, 36000)
   if obj.idle_spawn_min==nil then
     abort("RESPAWN: [%s] field 'idle_spawn' doesn't exist.", obj:name())

@@ -21,7 +21,9 @@
 #include "game_object_space.h"
 #include "material_manager.h"
 #include "game_base_space.h"
+#include "ai/monsters/poltergeist/poltergeist.h" // NLC
 #include "CustomZone.h"
+#include "nlc_aflame.h" // NLC
 
 #define SMALL_ENTITY_RADIUS 0.6f
 #define BLOOD_MARKS_SECT "bloody_marks"
@@ -262,16 +264,22 @@ void CEntityAlive::Hit(SHit* pHDS)
     CDamageManager::HitScale(HDS.boneID, conditions().hit_bone_scale(), conditions().wound_bone_scale(), HDS.aim_bullet);
 
     //изменить состояние, перед тем как родительский класс обработает хит
-    // NLC Snezhnaya burns with cold: no wound, so nobody catches fire of it or bleeds
-    bool nlc_cold = false;
+    // NLC: Snezhnaya burns with cold: no wound, so nobody catches fire of it or bleeds
+    bool nlc_dry = nlc_aflame::own_hit();
+    if (nlc_dry) // it only feels that it burns
+        conditions().nlc_no_wound(true);
     if (HDS.hit_type == ALife::eHitTypeBurn)
-        if (const CCustomZone* zone = smart_cast<CCustomZone*>(Level().Objects.net_Find(HDS.weaponID)); zone && zone->nlc_is_ice())
+    {
+        CObject* O = Level().Objects.net_Find(HDS.weaponID);
+        const CCustomZone* zone = smart_cast<CCustomZone*>(O);
+        if ((zone && zone->nlc_is_ice()) || smart_cast<CPoltergeist*>(O)) // and nobody bleeds to death of a poltergeist's fire
         {
-            nlc_cold = true;
+            nlc_dry = true;
             conditions().nlc_no_wound(true);
         }
+    }
     CWound* pWound = conditions().ConditionHit(&HDS);
-    if (nlc_cold)
+    if (nlc_dry)
         conditions().nlc_no_wound(false); // with god mode nobody took it
 
     if (pWound)
@@ -282,7 +290,7 @@ void CEntityAlive::Hit(SHit* pHDS)
             StartBloodDrops(pWound);
     }
 
-    if (HDS.hit_type != ALife::eHitTypeTelepatic && !nlc_cold)
+    if (HDS.hit_type != ALife::eHitTypeTelepatic && !nlc_dry)
     {
         //добавить кровь на стены
         if (!use_simplified_visual())

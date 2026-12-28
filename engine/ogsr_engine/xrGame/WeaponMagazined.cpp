@@ -1007,6 +1007,10 @@ void CWeaponMagazined::OnShot()
         Actor()->set_state_wishful(Actor()->get_state_wishful() & (~mcSprint));
 
     // Sound
+    if (m_nlc_stream) // NLC: he hears the stream itself ( nlc_flamer.cpp ), the others these shots
+        for (auto& S : m_pSndShotCurrent->sounds)
+            if (S.snd._p)
+                S.snd._p->nlc_hear_k = ParentIsActor() ? 0.f : 1.f;
     PlaySound(*m_pSndShotCurrent, get_LastFP(), true);
 
     if (ParentIsActor()) // NLC: stealth muzzle flash (nlc_stealth flash_k)
@@ -2124,6 +2128,8 @@ bool CWeaponMagazined::ScopeRespawn(PIItem pIItem)
 
 bool CWeaponMagazined::ShouldPlayFlameParticles()
 {
+    if (m_nlc_stream && ParentIsActor()) // NLC: nlc_flamer.cpp draws it
+        return false;
     if (m_bFlameParticlesHideInZoom && IsZoomed() && !IsRotatingToZoom() && Is3dssEnabled())
         return false;
 

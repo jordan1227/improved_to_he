@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrRender/Debug/nlcCost.h" // NLC
 #include "r4.h"
 #include "../xrRender/fbasicvisual.h"
 #include "../../xr_3da/CustomHUD.h"
@@ -148,6 +149,7 @@ void CRender::destroy()
     lstBonesCalculation.clear();
     lstUpdateSector.clear();
 
+    nlc_cost::shutdown(); // NLC
     HWOCC.occq_destroy();
     UIModels.destroy();
     light_smap_cache::shutdown(); // NLC (Quark port): static-lamp shadow cache
@@ -168,6 +170,7 @@ void CRender::reset_begin()
     r_rain.sync();
 
     light_pool.wait_for_tasks();
+    nlc_cost::shutdown(); // NLC
 
     light_smap_cache::shutdown(); // NLC (Quark port): static-lamp shadow cache, the page is created again on first use
 
@@ -1133,6 +1136,7 @@ void CRender::End()
     };
 
     PIX_FRAME_END();
+    nlc_cost::frame_end(); // NLC
 
     {
         ZoneScopedN("Present");
@@ -1152,6 +1156,7 @@ void CRender::End()
 
     TracyD3D11Collect(HW.profiler_ctx);
     gpu_zones::collect();
+    nlc_cost::presented(); // NLC
 
     Target->reset_target_dimensions();
 

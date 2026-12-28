@@ -44,6 +44,7 @@ protected:
 
 public:
     IC BOOL IsWorking() const { return bWorking; }
+    ALife::EHitType nlc_hit_type() const { return m_eHitType; }
     virtual bool ParentIsActor() const { return false; }
 
 protected:

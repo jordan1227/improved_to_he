@@ -87,8 +87,14 @@ protected:
     shared_str m_nightvision_particle;
 
     bool m_detect_actor_radiation;
-    u32 radiation_snd_time;
-    void update_actor_radiation();
+
+    // NLC Geiger counter (docs/PLAYER_FEEDBACK_DESIGN.md 5.4, misc\nlc_geiger.ltx)
+    void nlc_geiger_load();
+    void nlc_geiger_update();
+    xr_vector<ref_sound> m_nlc_clicks;
+    ref_sound m_nlc_beep;
+    u32 m_nlc_frame{}; // the last frame it was the one that counts
+    int m_nlc_dose_band{};
 
 protected:
     u32 m_ef_detector_type;

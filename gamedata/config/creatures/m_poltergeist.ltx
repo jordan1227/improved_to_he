@@ -3,7 +3,6 @@
 nlc_greedy_hold			= 0 ; NLC: s a Greedy holds it, 0 = never
 nlc_greedy_meal			= 0 ; NLC: share of a full meal its body is for it
 nlc_zone_vulnerable	= 0 ; NLC: damage by a Springboard, x its nlc_mob_damage
-nlc_restr_keep          = false ; see [monster_evasion] in game_relations.ltx: it flies, nothing to keep
 GroupControlSection	= spawn_group
 SpaceRestrictionSection = space_restrictor,zone_mosquito_bald,zone_radioactive
 $spawn               = "monsters\old\poltergeist"		; option for Level Editor
@@ -35,7 +34,7 @@ panic_threshold		= 0.1
 script_binding  	= bind_monster.bind
 
 Spawn_Inventory_Item_Section = mutant_poltergeist_glas
-Spawn_Inventory_Item_Probability = 0.2
+Spawn_Inventory_Item_Probability = 0.35
 
 bone_torso			 = bip01_spine1
 bone_head			 = bip01_head
@@ -114,6 +113,7 @@ power_hit_part 		= 1.0
 psy_health_v 		= 0.1
 
 immunities_sect		= poltergeist_immunities
+visible_immunities_sect	= poltergeist_immunities_bare	; NLC: exposed, on the ground: everything hurts
 
 bleeding_v			= 0	
 wound_incarnation_v	= 0.3
@@ -238,9 +238,419 @@ critical_wound_decrease_quant	= 0.
 ; трупик огневика делать видимым
 dead_always_visible = true
 
-detection_fly_around_change_direction_time = 1
-detection_fly_around_distance = 5
+; NLC: what it does and when (docs/POLTERGEIST_DESIGN.md 2c, poltergeist_brain.cpp). Console: nlc_polter_ai
+nlc_ai_log				= true			; one line in the log for each decision
+; one budget of attacks for all poltergeists that fight
+nlc_ai_points			= 4			; most it can save up
+nlc_ai_points_start		= 2			; at the beginning of a fight
+nlc_ai_refill			= 1.0			; points a second
+nlc_ai_group			= 1.4,1.8		; points and refill x, two of them / three or more
+nlc_ai_hit_gap			= 0.7			; s, two hits never land closer together
+nlc_ai_repeat_k			= 0.5			; chance x for what it did last
+; attacks: on or off, cost in points. At most one small (zap, mine) and one big (throw, shield, surge) at a time
+nlc_ai_zap				= true
+nlc_ai_mine				= true
+nlc_ai_ball				= true			; a fireball of the hidden fire one
+nlc_ai_throw			= true
+nlc_ai_shield			= true
+nlc_ai_surge			= true
+nlc_ai_dash				= true
+nlc_ai_blow				= true
+nlc_ai_cost_zap			= 1
+nlc_ai_cost_mine		= 1				; one under his feet, or the pair of a retreat
+nlc_ai_cost_ball		= 1				; small as zap and mine
+nlc_ai_cost_throw		= 2
+nlc_ai_cost_shield		= 3
+nlc_ai_cost_surge		= 3
+nlc_ai_cost_surge_bare	= 2				; out of the hands of the burning body
+nlc_ai_cost_dash		= 3				; it takes the place of a surge
+nlc_ai_cost_blow		= 2
+; where it stays
+nlc_ai_dist				= 7,12			; m from the player with a free line, electric
+nlc_ai_dist_fire		= 4,8			; the same, fire
+nlc_ai_weak				= 0.5			; an electric one with less than this share of its stones ...
+nlc_ai_weak_dist		= 10,12			; ... stays so many m away and does not come nearer for a free line
+nlc_ai_flank			= 2.5				; s without a free line in a fight: it comes from another side. 0: never
+nlc_ai_flank_angle		= 60			; degrees at least between the two sides, seen from him
+nlc_ai_flank_dist		= 8,12			; m from him
+nlc_ai_load_peace		= 1.5			; s after a load without an attack, when it was fighting
+nlc_ai_rest				= 1.0			; s after it has hidden: no attack, jerk or hop
+nlc_ai_stay				= 4,7			; s in one place
+nlc_ai_pass				= 2.5			; m, no way leads past him nearer than that
+nlc_ai_cover			= 8,15			; m to a place out of his sight
+nlc_ai_cover_time		= 10			; s it stays there when shot from outside of its ground
+nlc_ai_hit_rest			= 2.5			; s, a hit makes it leave its place, not more often than that
+; its senses
+nlc_ai_near				= 1.5			; m, so near it needs not feel you move
+nlc_ai_memory			= 11			; s in a fight it knows where you are though you keep still (and 2.5 s until its senses fade)
+nlc_ai_lose				= 1.0			; s in a fight without feeling or seeing you: it knows only where you were (crouch away behind something). 0: it always knows
+nlc_ai_give_up			= 20			; s without feeling you until the fight ends
+; grenades
+nlc_ai_grenade			= 0.4			; chance that it goes away from one
+nlc_ai_grenade_see		= 6			; m
+; its ground: the home of the level, or a circle where the fight began
+nlc_ai_ground			= 40,25			; m, outdoors / indoors, only without a home
+nlc_ai_ground_height_k	= 3			; height counts so many times: another floor is outside
+nlc_ai_ground_margin	= 10			; m outside of it ...
+nlc_ai_ground_time		= 8			; ... for so many s: the fight ends
+nlc_ai_calm				= 60			; s without a fight until it is as at the beginning (health and exposures stay)
+nlc_ai_bare_hunts		= true			; a fire one exposed for good knows no ground any more, it goes after him
+nlc_ai_bare_hides		= true			; exposed for a time and he is outside: out of his sight, else it stands there
+; before a fight
+nlc_ai_noise			= 25,60			; s between two noises or moved things, much more often while its senses rise
+nlc_ai_noise_dist		= 25			; m, only with the player so near
+nlc_ai_noise_push		= 2.5			; m/s for the thing it moves
+; exposed
+nlc_ai_exposures		= 2			; the last one ends with its death
+; how a thing flies goes by the volume of its bounds: small, medium, large
+nlc_throw_size			= 0.012,0.11,0.35,2.0	; m3: the least it lifts, medium from, large from, the most (a bucket 0.10, a chair 0.28, a barrel 0.55)
+nlc_throw_speed			= 34,28,20		; m/s
+nlc_throw_damage		= 0.6,1.0,1.5	; x Tele_Collision_Damage
+nlc_throw_tell			= 0.35,0.4,0.7	; s from the decision to throw until it flies
+nlc_throw_push			= 4.5,2.0		; m/s along and up, only from a large one
+nlc_throw_line			= 1.15,0.75,0.3	; x speed with a free line from it to the thing, x speed without, s its warning is longer then
+nlc_throw_lead			= 0.7,2.5		; aims at where he will be: share of the way, m at most. Its own stones too
+; models (as in the visual, commas) whose bounds say something else than the eye
+nlc_throw_small			= physics\box\box_karton,physics\decor\plakat_01,physics\decor\plakat_3x4,physics\decor\plakat_map_gold_01,physics\decor\bag_01
+nlc_throw_medium		= physics\decor\sign_stop,physics\decor\rupor,physics\decor\mysor_korzina_1,physics\stul\lavochka_01
+nlc_throw_large			= physics\balon\balon_02,physics\balon\bidon
+nlc_tele_fx				= true			; current on what it holds, a thread to where it hides, brighter before the throw
+nlc_throw_tell_own		= 1.0			; the same for a stone of its own shell, only when nothing lies about
+nlc_clod				= true			; nothing lies about: it tears a clod or a piece of concrete out of the ground instead of its own stones
+nlc_clod_tell			= 0.6			; s until that flies
 
+; the stones of an electric one: shell, rubble, shield, mines, last discharge (docs/POLTERGEIST_DESIGN.md 3, 11; poltergeist_shell.cpp, poltergeist_ground.cpp)
+nlc_shell				= true			; false: no stones at all. Then only fire and blasts hurt the hidden one and nothing lays it open: for tests
+nlc_shell_slide			= true			; stones move to where it is hit
+nlc_shell_throw			= true			; it throws its own
+nlc_shell_stone_hp		= 2.2			; hit power one stone takes, AK about 1.0
+nlc_shell_core_radius	= 0.25			; m
+nlc_shell_core_k		= 0.12			; a bullet in the core hurts so much of what it does to the bare body
+; the nearest stones stand where he aims, also without a shot, late and not too fast: a quick change of aim finds the open spot
+nlc_guard				= true
+nlc_guard_stones		= 6,4,2			; so many: from nlc_guard_few on, below its first number, below its second
+nlc_guard_few			= 20,12			; stones left
+nlc_guard_late			= 0.35			; s, it knows his aim as it was then
+nlc_guard_turn			= 120			; degrees/s round the core
+nlc_guard_zap			= 0.5			; x that while a zap charges, only without nlc_zap_open. While it throws or stands open: not at all
+nlc_guard_near			= 0.9			; m, his line of aim must pass the core so near ...
+nlc_guard_angle			= 8				; ... or within so many degrees of it, whatever is more. 0: only the m
+nlc_guard_near_most		= 3				; m, never farther beside it than that
+nlc_guard_calm			= 0.3			; s, his aim is averaged over that: a sight wanders. 0: not
+nlc_guard_calm_from		= 8				; m, only from here on
+nlc_guard_far			= 40			; m
+nlc_shell_core_loss		= 2,3			; stones that fall then
+nlc_shell_core_still	= 0				; s it stands still then
+; out of the way (docs/POLTERGEIST_DESIGN.md 11.17 c, 11.21 a). A jerk has the pause of a jerk, a hop its own. Never while it charges, holds its shield, hides or is exposed
+nlc_juke				= true			; a jerk to the side when he aims at its core and shoots
+nlc_juke_aim			= 0.25			; s his aim was on it
+nlc_juke_hit			= true			; a hit on its core is enough
+nlc_juke_acts			= true			; also while it lifts and throws
+nlc_juke_fired			= 1.0			; s, his last shot is not longer ago
+nlc_juke_near			= 0.45			; m, his line of aim passes the core so near
+nlc_juke_far			= 30			; m
+nlc_juke_way			= 1.6			; m (the ball of stones has a radius of 0.55)
+nlc_juke_time			= 0.25			; s
+nlc_juke_pause			= 1.0,1.8			; s
+nlc_juke_after_zap		= 0.55			; s after a zap it has held back until he looked out: one jerk, whatever the pause. 0: not. After one that was broken off: at once
+nlc_juke_twice			= 0				; chance of a second one right after it, back again
+nlc_juke_twice_after	= 0.42			; s
+nlc_hop					= true			; away from him when he comes near
+nlc_hop_from			= 6				; m
+nlc_hop_chance			= 0.6			; else it lets him come, for one pause
+nlc_hop_way				= 3,4			; m
+nlc_hop_time			= 0.35			; s
+nlc_hop_up				= 0.22			; m, the height of the hop
+nlc_hop_pause			= 5				; s
+nlc_hop_mine			= 0.35			; chance that a mine stays behind (as nlc_mine_back)
+nlc_slip_late			= 0.2			; s its stones come later: meanwhile the core is beside them. 0: at once
+nlc_slip_guard			= 0.35			; s they do not watch his aim
+nlc_slip_room			= 0.45			; m of free room beyond the end of a jerk or hop
+nlc_shell_bare			= 0.2			; so few left, share of its shell: the rest falls, it is exposed
+nlc_shell_bare_time		= 5			; s
+nlc_shell_back			= 0.6			; share of a whole shell it has afterwards
+nlc_shell_grow			= 1.5			; s it takes, it stands still
+nlc_shell_interrupted	= 2			; s until it tries again after fire or a blast
+nlc_shell_ground		= true			; grass, earth and sand: clods and field stones instead of concrete. Looks only
+nlc_shell_rubble		= 25			; s its stones lie about before they crumble
+nlc_shell_rubble_most	= 60,100		; pieces at most, of one poltergeist and of all: the oldest crumble first
+nlc_shell_rubble_reach	= 6				; m, so near it takes them back when it grows, with a free way only
+nlc_shell_front			= 0.35			; how far the stones lean to him (0.3: two thirds of them in front)
+nlc_shell_open			= -0.3			; the same while it throws one of its own: a big gap in front
+nlc_shell_open_small	= 0			; while it throws a thing
+nlc_shell_throw_share	= 0.33			; most it throws of one shell
+nlc_shell_throw_speed	= 26			; m/s
+nlc_shell_throw_power	= 0.35			; strike, for one of medium size
+nlc_shell_flame_time	= 5			; s in a flame until the last stone drops. Not the flamethrower:
+nlc_fuel_shell			= 14		; units of its fuel for the whole shell
+nlc_alight_units		= 8			; so many units within 2 s set it alight, 0: never. Then
+nlc_alight_shell		= 8			; s until its shell is gone by itself
+nlc_alight_body			= 10		; s its body burns, down to nlc_alight_least
+nlc_alight_least		= 0.4		; health the burn leaves it
+nlc_shell_blast_rocket	= 2.5			; m, a launcher round takes all stones so near
+nlc_shell_blast_all		= 2			; m, other blasts: all ...
+nlc_shell_blast_half	= 4			; ... and half of them
+nlc_shell_blast_k		= 0.15			; what of the blast reaches the core
+nlc_shield_from			= 0.5			; share of the shell from which on it wants a shield; or after a hit in the core
+nlc_shield_time			= 4,6			; s
+nlc_shield_gone			= 0.6			; share of its stones shot off: it breaks down
+nlc_shield_pause		= 15			; s
+nlc_shield_most			= 2			; in one fight, and one for each shell
+nlc_shield_left			= 0.3			; share of the shell it has afterwards at least
+nlc_shield_home			= 0.4			; s: its time is over, the stones that still stand fly back round the core. 0: they fall
+nlc_shield_form			= 0.25			; s until it stands
+nlc_shield_turn			= 150			; degrees/s
+nlc_shield_back			= 2.2,3.5,0.7	; m/s backwards, m/s at first, for so many s
+nlc_shield_things		= 4				; small things of the room in it, 0: none. Nothing that breaks, explodes, holds loot, hangs or belongs to a quest
+nlc_shield_things_reach	= 6				; m
+nlc_shield_things_size	= 0.15,0.6		; m, their longest side
+nlc_shield_gap			= 0.6			; m, never nearer to the player
+; mines: a ring of pebbles that turns ankle-high. Only he sets them off, a bolt or a bullet does so without harm. Gone when it dies and after a load
+nlc_mine				= 0.9,8,0.08	; under his feet while he runs near it: armed after s, stays s, shock (0: none)
+nlc_mine_tell			= true			; pebbles jump out, a flash, a ring closes from the distance at which it goes off: closed it is armed
+nlc_mine_pairs			= true			; two across his way when it retreats, behind its shield or to cover
+nlc_mine_back			= 1.2,15,0.12	; these: armed after s, stay s, shock
+nlc_mine_back_gap		= 2.5			; m between the two
+nlc_mine_radius			= 0.9,1.3		; m: he sets it off, it hurts
+nlc_mine_most			= 4,6			; of one poltergeist, of all
+nlc_mine_dist			= 12			; m from it to him
+nlc_mine_speed			= 2.5			; m/s, only if he is faster
+nlc_mine_pause			= 2.5			; s between two under his feet
+nlc_alight				= true			; surge, dash, blow, fireball and explosion of a fire one set his sleeves on fire for a moment
+nlc_alight_time			= 3.2			; s
+nlc_alight_rain			= 0.5			; time x that in heavy rain, not under a roof
+nlc_alight_power		= 0.015			; burn a second, about 5 % of his health in all on master. Not on top of burning ground, never kills. 0: none
+nlc_alight_soot			= true			; soot on his gloves and sleeves until he puts away what he holds
+nlc_mine_sparks			= true			; a mine is right under him: sparks over his gloves, watch and weapon, grit rises, until he is off it; its burst comes out of the ground
+nlc_mine_sparks_k		= 1.0			; how many sparks
+nlc_mine_grit_k			= 1.0			; how much grit
+nlc_mine_sound_sparks	= anomaly\nlc_electra\tick
+nlc_mine_shoot			= true			; a bullet sets it off, also while it closes
+; he stays in one place while it knows where he is: a mine under him, also behind cover. Costs no points and does not count above
+nlc_camp				= true
+nlc_camp_mine			= 2.0,6,0.12	; armed after s, stays s, shock
+nlc_camp_radius			= 2				; m, so long he is in one place
+nlc_camp_time			= 3				; s there until the first one
+nlc_camp_again			= 1.5			; s, where one has been before
+nlc_camp_burnt			= 20			; s it remembers that place
+nlc_camp_pause			= 4				; s between two
+nlc_camp_dist			= 25			; m from it to him
+nlc_last				= true			; exposed for good, nearly dead and no way out: one last discharge, it dies of it
+nlc_last_dist			= 4				; m, a killing blow of his from nearer than this does the same
+nlc_shell_fire_holds	= 4				; s at most that fire on it keeps it in the open
+nlc_last_health			= 0.2
+nlc_last_warn			= 1.0			; s
+nlc_last_radius			= 3			; m
+nlc_last_power			= 0.45			; shock up to 1 m, half at the edge; never more than 0.8 of a whole man's health
+
+; It senses you: the edges of the picture and a hum, nlc_sense.ps. Only the strongest of them counts. All but nlc_sense: only from this section
+nlc_sense				= 1.0			; how clearly he feels it, 0 = not at all
+nlc_notice				= true			; how soon it notices him before a fight, by his speed. false: the old way, a run took 0.2 s. Only his movement counts, not sight
+nlc_notice_speed		= 1.4,2.0,4.3,6.5	; m/s: crouched, slow walk, run, sprint
+nlc_notice_time			= 0,5,2.5,1.2	; s until it notices him at that speed, 12 m away with weak psy protection on master; nearer sooner. 0: never
+nlc_sense_from			= 0.3			; share of detection_success_level from which on it shows
+nlc_sense_known			= 0.25			; what stays as long as it knows where he is, also when he stands still
+nlc_sense_stays			= 0.55			; brightness once it has noticed him
+nlc_sense_beat			= 0.35			; s, the jump of the picture when it notices him
+nlc_sense_silence		= 0.5			; s, the hum holds its breath then
+nlc_sense_dust			= 2600			; electric: grains of dust and grit that rise round him, 0 = none
+nlc_sense_dust_big		= true			; larger grains, from the knees to the chest
+nlc_sense_dust_glow		= 0.065			; share of them that glow, more and more of them the better it senses him; 0 = none
+nlc_sense_dust_haze		= 0.5			; thin veils over the ground, 0 = none
+nlc_sense_dust_light	= 3.5			; m, the light of the one discharge in it, 0 = none
+nlc_sense_things		= 8				; m, loose cans and bottles so near tremble from half strength on, 0 = none
+nlc_sense_things_push	= 0.7			; m/s at most
+nlc_sense_lamps			= 0.3,0.9		; how much the lamps round him are disturbed: at its strongest, when it notices him
+nlc_sense_width			= 1.5			; of a filament, pixels of a picture of 1080 lines
+nlc_sense_volume		= 0.3,0.5		; hum of an electric one, draught of a fire one
+nlc_sense_volume_notice	= 0.6,0.5		; when it notices him: electric, fire
+nlc_sense_pitch			= 0.85,1.35		; hum, from the first moment to noticed
+nlc_sense_pitch_fire	= 0.85,1.15
+; sounds of all of them: no spaces between several names, one of them is taken by chance (docs/POLTERGEIST_DESIGN.md 6.13)
+nlc_sense_sound			= monsters\poltergeist\nlc\el_sense
+nlc_sense_sound_fire	= monsters\poltergeist\nlc\fi_sense
+nlc_sense_sound_notice	= monsters\poltergeist\nlc\el_notice
+nlc_sense_sound_notice_fire	= monsters\poltergeist\nlc\fi_notice
+nlc_mine_sound_rise		= monsters\poltergeist\nlc\el_mine_rise		; its ring closes
+nlc_mine_sound_bang		= monsters\poltergeist\nlc\el_mine_bang_1,monsters\poltergeist\nlc\el_mine_bang_2,monsters\poltergeist\nlc\el_mine_bang_3
+nlc_throw_sound_tell	= monsters\poltergeist\nlc\el_throw_tell		; a stone of its own or a piece of the ground
+nlc_throw_sound			= monsters\poltergeist\nlc\el_throw_1,monsters\poltergeist\nlc\el_throw_2
+nlc_shield_sound		= monsters\poltergeist\nlc\el_shield
+nlc_juke_sound			= monsters\poltergeist\nlc\el_juke_1,monsters\poltergeist\nlc\el_juke_2,monsters\poltergeist\nlc\el_juke_3		; jerk aside, hop
+nlc_shell_sound_hit		= anomaly\nlc_electra\arc		; its core is hit, or it hides again
+nlc_shell_sound_open	= monsters\poltergeist\nlc\el_open
+nlc_last_sound			= monsters\poltergeist\nlc\el_last_warn		; as long as nlc_last_warn
+nlc_last_sound_bang		= monsters\poltergeist\nlc\el_last_bang
+nlc_fire_hit_sound		= monsters\poltergeist\nlc\you_fire_hit_1,monsters\poltergeist\nlc\you_fire_hit_2,monsters\poltergeist\nlc\you_fire_hit_3	; fire of a poltergeist hits him
+nlc_alight_sound		= monsters\poltergeist\nlc\you_alight		; his sleeves burn, loop
+
+; NLC: the zap of an electric one and the heat of a fire one (docs/POLTERGEIST_DESIGN.md 2a, poltergeist_strike.cpp). Raw power, difficulty and suit come on top
+nlc_zap_power			= 0.25			; shock of one zap up to nlc_zap_full
+nlc_zap_reach			= 15			; m, only with a free line when the arc comes
+nlc_zap_full			= 3			; m, full strength and the shortest charge up to here
+nlc_zap_far_k			= 0.3			; share of the strength at nlc_zap_reach
+nlc_zap_charge			= 1.0,1.8		; s, at nlc_zap_full and at nlc_zap_reach
+nlc_zap_pause			= 3.0,4.0		; s between two zaps of the same one; how many there are together: nlc_ai_points
+nlc_zap_hit_profile		= nlc_zone_hit_zap	; how it is divided over the body, zone_hit_profiles.ltx
+nlc_zap_open			= true			; while it charges its stones stand still and open towards him, its core shows and grows. false: more and more arcs
+nlc_zap_open_angle		= 53,83			; the same without nlc_zap_tight: stones nearer than the second one move out to between the two
+nlc_zap_tight			= true			; the stones close up instead and leave one small hole on its way to him
+nlc_zap_hole			= 26			; degrees from that way
+nlc_zap_hold			= 3.5,0.12		; he hides: s it keeps the full charge, s he must be seen until it fires. 0: the charge is lost
+nlc_zap_spot			= 0.4,1.2		; he does not come out: it strikes where it last saw him, share of the zap up to so many m from there with a free line. 0: the charge is lost
+nlc_zap_break			= 2				; so many hits on the open core break the charge off. 0: never
+nlc_zap_break_stones	= 4				; stones that fall then
+nlc_zap_grenade			= true			; a live grenade near the core while a zap charges goes off, the zap is lost
+nlc_zap_grenade_radius	= 1.0			; m
+nlc_zap_grenade_from	= 0			; share of the charge from which on
+nlc_zap_sound_charge	= monsters\poltergeist\nlc\el_zap_charge		; its pitch follows the time of the charge
+nlc_zap_sound_hold		= monsters\poltergeist\nlc\el_zap_hold		; loop
+nlc_zap_sound			= monsters\poltergeist\nlc\el_zap_1,monsters\poltergeist\nlc\el_zap_2,monsters\poltergeist\nlc\el_zap_3
+nlc_zap_sound_broken	= anomaly\nlc_electra\arc_big	; hits on the open core have broken it off
+nlc_heat_power			= 0.04			; burn a second up to nlc_heat_full; several do not add up
+nlc_heat_reach			= 5			; m, nothing from here on
+nlc_heat_full			= 1.5			; m
+nlc_heat_near			= 1.5			; m, so near it needs not feel you move
+nlc_heat_build			= 1.5			; s until it is at its full heat
+nlc_heat_calm			= 0				; share of its heat while it does not feel you: its edge does not burn. 1: always hot
+nlc_heat_sound			= monsters\poltergeist\nlc\fi_heat	; 1 to 3
+
+; The fire one: a surge along the ground, burnt low after some of them, overfed by a flamethrower (docs/POLTERGEIST_DESIGN.md 4, poltergeist_flame_thrower.cpp)
+nlc_surge				= true
+nlc_surge_breath		= 1.0			; s it breathes in before
+nlc_surge_aim			= 0.4			; s before it runs its way settles; until then it follows him. A step aside helps from here on
+nlc_surge_tell			= true			; it sinks to the ground and flares up white
+nlc_surge_tell_run		= 0.42			; s until the crack of a dash has run all of its lane
+nlc_surge_tell_low		= 0.42			; m over the ground
+nlc_surge_speed			= 18			; m/s
+nlc_surge_width			= 2.5			; m
+nlc_surge_lead			= 0.7,3.5		; aims at where he will be: share of the way, m at most
+nlc_surge_turn			= 0.62			; radians/s its line turns after him at most. 0: at once
+nlc_surge_height		= 0.5			; m, his feet so much above the ground of the surge: it does not reach him. Low flames on the ground: jump
+nlc_surge_reach			= 10			; m
+nlc_surge_from			= 9				; m, it starts one only when he is so near. Farther away it dashes
+nlc_surge_power			= 0.5			; burn, one hit
+nlc_surge_pause			= 4,5			; s
+nlc_surge_sound_breath	= monsters\poltergeist\nlc\fi_surge_breath	; its pitch follows nlc_surge_breath
+nlc_surge_sound			= monsters\poltergeist\nlc\fi_surge_1,monsters\poltergeist\nlc\fi_surge_2,monsters\poltergeist\nlc\fi_surge_3
+nlc_dash_sound_crack	= monsters\poltergeist\nlc\fi_dash_crack
+nlc_dash_sound			= monsters\poltergeist\nlc\fi_dash
+nlc_ball_sound_flare	= monsters\poltergeist\nlc\fi_ball_flare
+nlc_ball_sound_fly		= monsters\poltergeist\nlc\fi_ball_fly		; loop
+nlc_ball_sound_burst	= monsters\poltergeist\nlc\fi_ball_burst_1,monsters\poltergeist\nlc\fi_ball_burst_2,monsters\poltergeist\nlc\fi_ball_burst_3
+nlc_flame_tips			= 0				; the tips of its flames: 0 ordinary, 1 bluish, 2 crimson
+nlc_surge_row			= 2				; surges one after another, each aimed anew
+nlc_surge_row_gap		= 0.6			; s between the end of one and the start of the next
+nlc_surge_again_k		= 0.3			; x the power for every further hit of the same row
+nlc_surge_ground_late	= 0.5			; s until the ground burns behind it: who jumps over it does not land in fire
+nlc_surge_ground		= 3				; s the ground burns on behind it, one strip at a time. 0: not
+nlc_surge_ground_burn	= 0.03,0.5,0.75	; burn, every so many s, with his feet within m of a patch
+nlc_surge_one_fire		= true			; the low flames of the line stay lit and become the burning ground. Looks only
+nlc_surge_bare			= true			; the burning body sends them too
+nlc_surge_bare_near		= 3				; m, nearer than that it does not
+; the burning body, right before him: a blow from its left to its right
+nlc_blow				= true
+nlc_blow_dist			= 2.0			; m, it strikes from here on
+nlc_blow_reach			= 2.6			; m, so far it hits
+nlc_blow_lunge			= 0.6			; m, half a step into it, 0: none
+nlc_blow_power			= 0.15			; burn
+nlc_blow_pause			= 1.5			; s
+; dash: the hidden one itself, along a straight free lane that ends beside him. The exposed one never does it
+nlc_dash				= true
+nlc_dash_chance			= 0.4			; that a surge becomes a dash when the lane is free
+nlc_dash_chance_far		= 0.8			; the same farther away than nlc_surge_from. Strong 0.9, dark 0.95
+nlc_dash_from			= 16			; m, he is at most so far when it starts one. Strong 20, dark 24
+nlc_dash_tell			= 0.7			; s: flames are sucked into it, a glowing crack runs along the lane
+nlc_dash_tell_far		= 0.2			; s more at 20 m, nothing more up to 10 m
+nlc_dash_lane			= 5,22			; m, the shortest and the longest; 6 more than nlc_dash_from, he may run away from it. Strong 26, dark 30
+nlc_dash_past			= 3.5			; m it goes on behind him ...
+nlc_dash_past_least		= 1.3			; ... and at least, where there is no room for more
+nlc_dash_curve			= true			; the crack grows over the tell, its tip steers after him, the dash follows it. No room: straight
+nlc_dash_curve_angle	= 40,45			; degrees beside the way to him it sets out, to the side he runs to
+nlc_dash_curve_turn		= 0.55			; 1/m, how sharp it bends at most
+nlc_dash_still			= 0.2			; s before the dash the crack stands still
+nlc_dash_lead			= 0.85,3.5		; as nlc_surge_lead, for the dash only, curved and straight
+nlc_dash_grenade		= true			; a live hand grenade beside its way goes off and the dash ends there
+nlc_dash_grenade_radius	= 1.0			; m
+nlc_dash_grenade_open	= 10			; s it is open then at least, however weak the blast; nlc_fire_blast_most does not cap this
+nlc_dash_speed			= 20			; m/s. Strong 24, dark 28
+nlc_dash_power			= 0.35			; burn
+nlc_dash_push			= 4.5,1.5		; m/s along and up
+nlc_dash_gather			= 1.0			; s it stays where it ends, small and weak. Strong 0.8, dark 0.7
+nlc_dash_pause			= 8				; s. Strong 6.5, dark 5.5
+nlc_low_after			= 0				; surges until it is burnt low and seen for a moment. 0: never
+nlc_low_time			= 2.5			; s it is seen
+nlc_low_wait			= 0				; s of a fight without showing itself: burnt low as well. 0: never
+nlc_feed				= true			; false: fire just hurts it
+nlc_feed_radius			= 0.6			; m, fire finds it here
+nlc_feed_time			= 2			; s in the flame until it is full
+nlc_feed_fade			= 4			; s until all of that is gone again
+nlc_feed_units			= 22		; the flamethrower: units until it is full
+nlc_feed_hold			= 8			; s without fire before it begins to fade
+nlc_feed_half_open		= 5			; at least half full and no more fire: it bursts and is open for so many s
+nlc_feed_half_hurt		= 0.1		; share of its health that costs
+nlc_fuel_body			= 11		; units of the flamethrower for a whole exposed body, electric ones too
+nlc_feed_speed			= 0.5			; x its speed while it comes to him, fed
+nlc_feed_near			= 2			; m, not nearer
+nlc_feed_warn			= 1.0			; s from full to the explosion
+nlc_feed_sound			= monsters\poltergeist\nlc\fi_feed
+nlc_feed_sound_boom		= monsters\poltergeist\nlc\fi_boom
+nlc_feed_sound_half		= monsters\poltergeist\nlc\fi_half
+nlc_boom_look			= true			; dark for a moment, a dense ball of fire, then a wave that is seen and pushes. false: as before
+nlc_boom_wet			= true			; in rain: spray and a little steam for dust, a thin column of smoke
+nlc_boom_wave			= 8				; m/s, how fast that wave runs
+nlc_boom_wave_late		= 0.1			; s after the explosion it starts
+nlc_boom_push_reach		= 3,5.5			; m: the whole push up to the first, none from the second. The wave is seen up to about 5 m
+nlc_boom_push			= 2.75			; m/s, when the wave is at him, 0 = none
+nlc_boom_loose			= 5				; m, loose things nearer than that fly, 0 = none
+nlc_fire_compact		= true			; the hidden one is one bright bundle with more embers, also from afar
+; what is seen of the hidden one: a dark, turning mist with a hole that bends what is behind it. It feels you: the edge catches fire, the hole turns to you (docs/POLTERGEIST_DESIGN.md 11.19 b)
+nlc_fire_eye			= true			; false: the flames of before
+nlc_eye_radius			= 0.86			; m
+nlc_eye_height			= 1.2			; m over the ground
+nlc_eye_calm			= 1.0			; how lively it is while it feels nobody, 0: as when it burns
+; fireballs above it: as many as it can throw. Between its big attacks. Bullets do nothing to them, the stream of a flamethrower burns away what flies at him
+nlc_ball				= true
+nlc_ball_count			= 2				; 5 at most
+nlc_ball_grow			= 5				; s for each, one after another
+nlc_ball_tell			= 0.5			; s it flares up before it flies
+nlc_ball_speed			= 15			; m/s
+nlc_ball_lead			= 0.5,3			; aims at where he will be: share of the way, m at most
+nlc_ball_power			= 0.18			; burn
+nlc_ball_radius			= 1.0			; m, from half of it on less
+nlc_ball_patch			= 3				; s the ground burns where it lands, 0: not
+nlc_ball_pause			= 1.2,2			; s between two
+nlc_ball_reach			= 3,18			; m, not nearer, not farther
+nlc_ball_stream			= 5,0.8			; m, a flamethrower that fires burns them away: length of its stream, half its width. 0: not
+nlc_feed_boom_radius	= 4			; m
+nlc_feed_boom_power		= 1.2			; burn up to 1.5 m, a third of it at the edge; a whole man survives it
+nlc_feed_bare_time		= 15			; s its burning body is seen afterwards
+nlc_fire_burn_rate		= 0.08			; health a second fire takes at most of an exposed body, electric ones too: steady fire for 12.5 s kills it, whatever its kind
+nlc_fire_open_hurt		= 0.25			; share of its full health it costs to be laid open by fire: a fire one overfed, an electric one by the share of its stones that fire took. Never the last of it. 0: nothing
+nlc_fire_blast_rocket	= 3				; m from its core, a launcher round so near can lay it open
+nlc_fire_blast			= 3				; m, other blasts
+nlc_fire_blast_open		= 4,22		; s it is open then, and s more for its whole health: the share this blast would take
+nlc_fire_blast_most		= 12,14			; s at most, hand grenade and launcher. Later blasts never hold it open longer than the second
+nlc_fire_blast_least	= 0.12			; a smaller share does not lay it open
+nlc_fire_blast_rocket_k	= 3.2			; x the share of a launcher round, for the time only: it stays open longer than after any hand grenade
+nlc_body_look			= true			; seen: a fire one is burnt and its cracks glow, an electric one shines at its edges
+nlc_body_goes			= 0.8			; s its body fades before it is hidden, it can still be hurt
+nlc_dead_glow			= 7				; s its cracks and edges glow on after its death
+nlc_body_fall			= 1.5			; x the speed of its fall out of the light
+nlc_fire_blast_k		= 0.2			; what of a blast hurts the hidden one
+nlc_fire_hit_profile	= nlc_zone_hit_zharka	; how surge and explosion are divided over the body, zone_hit_profiles.ltx
+
+
+; lamps of the level: every one in an emission, those round the player when an electric poltergeist senses him (docs/POLTERGEIST_DESIGN.md 11.11a, HangingLamp.cpp).
+; Each has its own beat. Fires take no part
+[nlc_lamps]
+emission	= 0.9			; how much an emission disturbs them, 0 - 1. 0: not at all
+dim			= 0.8			; share of the light lost at the most
+dip			= 1.25			; and the short dips on top of it, x the disturbance
+gap			= 0.125,0.575	; s between two dips, at the most and the least disturbance
+glide		= 4,1.5			; a second, into it and out of it
+radius		= 8,12			; m round the player: all of it, nothing of it
+glass		= 0.12			; under this share of the light the glass goes dark too
 
 [m_Poltergeist_damage]
 ;bone_name		 = <hit_scale>,-1,<wound_scale>
@@ -252,8 +662,14 @@ default				= 1.0,	-1,	0.1
 bip01_pelvis 		= 1.0, -1, 0.2
 bip01_spine 		= 1.0, -1, 0.2
 bip01_spine1 		= 1.0, -1, 0.2
-bip01_neck 			= 1.0, -1, 0.5
+bip01_neck 			= 1.5, -1, 0.5
 bip01_head 			= 2.0, -1, 0.3
+bip01_l_upperarm    = 0.7, -1, 0.1
+bip01_l_forearm     = 0.5, -1, 0.1
+bip01_l_hand        = 0.5, -1, 0.1
+bip01_r_upperarm    = 0.7, -1, 0.1
+bip01_r_forearm     = 0.5, -1, 0.1
+bip01_r_hand        = 0.5, -1, 0.1
 [m_poltergeist_attack_params]
 ;---
 ;	anim			| time[0..1] | hit_power | impulse | impulse_dir (x,y,z)  |	Field of hit_test  (left,right, top, bottom) |	Test Dist
@@ -308,6 +724,31 @@ explosion_immunity		= 0.35
 fire_wound_immunity 	= 0.0
 
 
+[poltergeist_immunities_bare]
+; exposed, an electric one. Its stones stay strong, its body is soft (docs/POLTERGEIST_DESIGN.md 11.14). There is no strong or dark electric one: 0.112 and 0.093 if there ever is
+burn_immunity 			= 2.0
+strike_immunity 		= 0.2
+shock_immunity 			= 0.0
+wound_immunity 			= 0.15
+radiation_immunity 		= 0.0
+telepatic_immunity 		= 0.0
+chemical_burn_immunity 	= 0.0
+explosion_immunity		= 0.15 ; one launcher round 0.39 of its health, an RGD-5 at 1.5 m 0.79 (11.25)
+fire_wound_immunity 	= 0.14
+
+[poltergeist_immunities_bare_fire]
+; exposed, a fire one: tougher than an electric one, and a second blast does not kill it at once
+burn_immunity 			= 2.0
+strike_immunity 		= 0.2
+shock_immunity 			= 0.0
+wound_immunity 			= 0.15
+radiation_immunity 		= 0.0
+telepatic_immunity 		= 0.0
+chemical_burn_immunity 	= 0.0
+explosion_immunity		= 0.15
+fire_wound_immunity 	= 0.068
+
+
 [m_poltergeist_normal]:m_poltergeist_e
 $spawn              = "monsters\old\poltergeist_normal"
 spec_rank			= normal
@@ -315,16 +756,10 @@ rank				= 401
 community			= poltergeist
 type				= telekinetic
 
-Tele_Fly_Time					= 0.30
-Tele_Fly_Velocity				= 30
 
 Tele_Find_Radius				= 15
-Tele_Object_Min_Mass			= 15
-Tele_Object_Max_Mass			= 500
-Tele_Object_Count				= 4
-Tele_Hold_Time					= 1500
-Tele_Wait_Time					= 2500
-Tele_Delay_Between_Objects_Time	= 1000
+Tele_Object_Min_Mass			= 15			; NLC: below it no loot, lamps, boxes with things in them or things of the story
+Tele_Object_Count				= 3			; NLC: so many in the air at most
 Tele_Distance					= 30
 Tele_Object_Height				= 2
 Tele_Time_Object_Keep			= 12500
@@ -347,48 +782,16 @@ sound_die						= monsters\poltergeist\tele_death_
 sound_tele_hold					= monsters\burer\burer_tele_hold
 sound_tele_throw				= monsters\burer\burer_tele_throw
 
-flame_sound				= monsters\poltergeist\attack_hit_flame
-flame_particles_prepare	= monsters\polter_yadro
-flame_particles_fire	= static\monsters_fire_idle
-flame_particles_stop	= static\monsters_fire_stop
-flame_fire_time_delay	= 1000
-flame_fire_time_play	= 6000
-flame_length			= 8.0
-flame_hit_value			= 0.3
-flame_hit_delay			= 200
-flames_count			= 3
-flames_delay			= 2000
-flame_aura_radius		= 10
-
-flame_scan_radius		= 10
-flame_scan_sound			= monsters\burer\burer_scan_affect_0
-flame_scan_effector_section	= m_poltergeist_scan_effector
-flame_scan_delay_min_max	= 5000,10000
-
-
-
-
-flame_min_dist			= 2
-flame_max_dist			= 15
-flame_min_height		= 0.5
-flame_max_height		= 1.0
-
 
 [m_poltergeist_normal_tele]:m_poltergeist_normal
 $spawn               = "monsters\poltergeists\poltergeist_normal_tele"
 
 type							= telekinetic
 
-Tele_Fly_Time					= 0.30
-Tele_Fly_Velocity				= 30
 
 Tele_Find_Radius				= 15
-Tele_Object_Min_Mass			= 15
-Tele_Object_Max_Mass			= 500
-Tele_Object_Count				= 4
-Tele_Hold_Time					= 1300
-Tele_Wait_Time					= 2300
-Tele_Delay_Between_Objects_Time	= 1000
+Tele_Object_Min_Mass			= 15			; NLC: below it no loot, lamps, boxes with things in them or things of the story
+Tele_Object_Count				= 3			; NLC: so many in the air at most
 Tele_Distance					= 30
 Tele_Object_Height				= 2
 Tele_Time_Object_Keep			= 11000
@@ -411,18 +814,21 @@ sound_die						= monsters\poltergeist\tele_death_
 sound_tele_hold					= monsters\burer\burer_tele_hold
 sound_tele_throw				= monsters\burer\burer_tele_throw
 
-psy_pp_effector_name = postprocess_psi_aura
-psy_linear_factor    = 0.2
-psy_quadratic_factor = 0
-psy_max_distance     = 10.0
-psy_max_power        = 1.1
-psy_sound            = monsters\controller\controller_control1 ; anomaly\psy_voices_1_l
-psy_pp_highest_at    = 0.01
+; NLC: no psy aura any more, that is the controller's (docs/POLTERGEIST_DESIGN.md 2a)
 
 [m_poltergeist_tele_outdoor]:m_poltergeist_normal_tele
 $spawn               = "monsters\poltergeists\poltergeist_tele_outdoor"
 
 Tele_Find_Radius				= 20
+nlc_guard_late					= 0.25		; its stones follow his aim quicker
+nlc_juke_twice					= 0.45		; often it jerks twice
+nlc_juke_pause					= 0.8,1.4	; and sooner again
+nlc_shell_back					= 0.75		; more of its shell comes back
+nlc_zap_spot					= 0.6,1.6	; he hides: it strikes harder and deeper round his cover
+nlc_shell_stone_hp				= 2.9		; tougher stones
+nlc_zap_charge					= 0.9,1.5	; and a faster zap
+nlc_look_white					= true		; hot white lightning with a violet haze instead of blue
+nlc_look_strokes				= 2			; a second, from its core into the ground; three times as many right before a zap
 
 
 [m_poltergeist_normal_flame]:m_poltergeist_normal
@@ -432,29 +838,10 @@ rank				     = 401
 
 detection_far_range = 15
 
-flame_sound				= monsters\poltergeist\attack_hit_flame
-flame_particles_prepare	= monsters\polter_yadro
-flame_particles_fire	= static\monsters_fire_idle
-flame_particles_stop	= static\monsters_fire_stop
-flame_fire_time_delay	= 1000
-flame_fire_time_play	= 6000
-flame_length			= 8.0
-flame_hit_value			= 0.3
-flame_hit_delay			= 200
-flames_count			= 3
-flames_delay			= 2000
-flame_aura_radius		= 10
 
-flame_scan_radius		= 10
-flame_scan_sound			= monsters\burer\burer_scan_affect_0
-flame_scan_effector_section	= m_poltergeist_scan_effector
-flame_scan_delay_min_max	= 5000,10000
 immunities_sect		=   poltergeist_immunities
+visible_immunities_sect	= poltergeist_immunities_bare_fire
 
-flame_min_dist			= 2
-flame_max_dist			= 15
-flame_min_height		= 0.5
-flame_max_height		= 1.0
 
 Particles_Damage				= monsters\polter_damage
 Particles_Death					= monsters\polter_death_00
@@ -464,40 +851,41 @@ Particles_Hidden				= monsters\polter_linza_00
 Hidden_Particles				= monsters\polter_linza_00	;monsters\polter_hidden
 Sound_Idle						= monsters\poltergeist\fire_idle_0
 
-fire_max_distance			=	10.0
-fire_max_power				=	0.1
-fire_linear_factor			=	1
-fire_quadratic_factor		=	1
+; NLC: no engine fire aura any more, nlc_heat_* instead
 pp_effector_name			= 	postprocess_thermal
 pp_highest_at				= 	0.01
 
-[m_poltergeist_scan_effector]
-duality_h			= 0.003
-duality_v			= 0.002
-blur				= 1.5
-gray				= 0.3
-noise_intensity		= 0.0
-noise_grain			= 2
-noise_fps			= 8
-color_base			= 0.55,0.5,0.5;0.637,0.442,0.456
-color_gray			= 0.333,0.333,0.333
-color_add			= 0.05,0.0,0.0
-time				= 10.00
-time_attack			= 0.3		; fade in
-time_release		= 0.85		; fade out
-
-
 [m_poltergeist_strong_flame]:m_poltergeist_normal_flame
 $spawn               = "monsters\poltergeists\poltergeist_strong_flame"
-Spawn_Inventory_Item_Probability  = 0.25
+Spawn_Inventory_Item_Probability = 0.45
 rank				= 801
 
 detection_far_range = 20
 immunities_sect		= poltergeist_immunities_strong
+visible_immunities_sect	= poltergeist_immunities_bare_strong
 
-flame_hit_value			= 0.7
+nlc_surge_power		= 0.6
+nlc_flame_tips			= 1
+nlc_surge_sound_breath	= monsters\poltergeist\nlc\fi_surge_breath_strong
+nlc_surge_sound			= monsters\poltergeist\nlc\fi_surge_strong_1,monsters\poltergeist\nlc\fi_surge_strong_2,monsters\poltergeist\nlc\fi_surge_strong_3
+nlc_dash_sound_crack	= monsters\poltergeist\nlc\fi_dash_crack_strong
+nlc_dash_sound			= monsters\poltergeist\nlc\fi_dash_strong
+nlc_ball_sound_burst	= monsters\poltergeist\nlc\fi_ball_burst_strong_1,monsters\poltergeist\nlc\fi_ball_burst_strong_2,monsters\poltergeist\nlc\fi_ball_burst_strong_3
+nlc_surge_breath	= 0.85
+nlc_surge_speed		= 20
+nlc_dash_speed		= 24
+nlc_dash_from		= 20
+nlc_dash_lane		= 5,26
+nlc_dash_chance_far	= 0.9
+nlc_dash_gather		= 0.8
+nlc_dash_pause		= 6.5
+nlc_surge_from		= 11
+nlc_surge_reach		= 12
+nlc_surge_ground	= 4
+nlc_surge_row		= 3
+nlc_ball_count		= 3
 
-Spawn_Inventory_Item_Probability = 0.25
+
 Velocity_RunFwdNormal	= 4.4,		3.3,			3.3,		0.4,	1.0
 Velocity_RunFwdDamaged	= 2.6,  	3.2,			3.2,		0.4,	1
 
@@ -512,26 +900,53 @@ chemical_burn_immunity 	= 0.0
 explosion_immunity		= 0.3
 fire_wound_immunity = 0.0
 
+[poltergeist_immunities_bare_strong]
+; exposed, a strong fire one
+burn_immunity 			= 1.5
+strike_immunity 		= 0.16
+shock_immunity 			= 0.0
+wound_immunity 			= 0.12
+radiation_immunity 		= 0.0
+telepatic_immunity 		= 0.0
+chemical_burn_immunity 	= 0.0
+explosion_immunity		= 0.12
+fire_wound_immunity 	= 0.054
+
 [m_poltergeist_dark_flame]:m_poltergeist_normal_flame
 $spawn               = "monsters\poltergeists\poltergeist_strong_flame"
-Spawn_Inventory_Item_Probability  = 0.28
+Spawn_Inventory_Item_Probability = 0.45
 rank				    = 901
 
 detection_far_range = 30
 
-flames_count			= 4
-flames_delay			= 2000
-flame_aura_radius		= 50
 
 Velocity_RunFwdNormal	= 4.6,		3.3,			3.3,		0.4,	1.0
 Velocity_RunFwdDamaged	= 2.6,  	3.2,			3.2,		0.4,	1
 
-flame_scan_radius		= 40
-flame_scan_sound			= monsters\burer\burer_scan_affect_1
-flame_scan_delay_min_max	= 5000,10000
-flame_hit_value			= 0.9
 
 immunities_sect			= poltergeist_immunities_dark
+visible_immunities_sect	= poltergeist_immunities_bare_dark
+
+nlc_surge_power		= 0.7
+nlc_flame_tips			= 2
+nlc_surge_sound_breath	= monsters\poltergeist\nlc\fi_surge_breath_dark
+nlc_surge_sound			= monsters\poltergeist\nlc\fi_surge_dark_1,monsters\poltergeist\nlc\fi_surge_dark_2,monsters\poltergeist\nlc\fi_surge_dark_3
+nlc_dash_sound_crack	= monsters\poltergeist\nlc\fi_dash_crack_dark
+nlc_dash_sound			= monsters\poltergeist\nlc\fi_dash_dark
+nlc_ball_sound_burst	= monsters\poltergeist\nlc\fi_ball_burst_dark_1,monsters\poltergeist\nlc\fi_ball_burst_dark_2,monsters\poltergeist\nlc\fi_ball_burst_dark_3
+nlc_surge_breath	= 0.75
+nlc_surge_speed		= 22
+nlc_dash_speed		= 28
+nlc_dash_from		= 24
+nlc_dash_lane		= 5,30
+nlc_dash_chance_far	= 0.95
+nlc_dash_gather		= 0.7
+nlc_dash_pause		= 5.5
+nlc_surge_from		= 11
+nlc_surge_reach		= 12
+nlc_surge_ground	= 5
+nlc_surge_row		= 3
+nlc_ball_count		= 3
 
 [poltergeist_immunities_dark]
 burn_immunity 		= 0.5
@@ -543,3 +958,15 @@ telepatic_immunity 	= 0.0
 chemical_burn_immunity 	= 0.0
 explosion_immunity		= 0.22
 fire_wound_immunity = 0.0
+
+[poltergeist_immunities_bare_dark]
+; exposed, a dark fire one
+burn_immunity 			= 1.3
+strike_immunity 		= 0.13
+shock_immunity 			= 0.0
+wound_immunity 			= 0.1
+radiation_immunity 		= 0.0
+telepatic_immunity 		= 0.0
+chemical_burn_immunity 	= 0.0
+explosion_immunity		= 0.10
+fire_wound_immunity 	= 0.045

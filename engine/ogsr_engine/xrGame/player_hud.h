@@ -472,8 +472,12 @@ public:
 
     // NLC: HUD anchors (docs/HAND_STATUS_DESIGN.md 3.4), UI roots locked to arm bones
     CNlcHudAnchors* m_nlc_anchors{};
-    IRenderVisual* m_nlc_rimed[2]{}; // the hands that have the shaders with rime now, only to compare
+    IRenderVisual* m_nlc_rimed[2]{}; // the hands that have the shaders with rime or soot now, only to compare
+    u32 m_nlc_coat[2]{}; // which of them, IRenderVisual::nlcFrosted, nlcBurnt
     void nlc_rime_update();
+    // NLC: what is drawn of him: 0 right hand, 1 left hand, 2 and 3 what he holds. X: from the camera ( poltergeist_tingle.cpp )
+    bool nlc_part(u32 i, IKinematics*& K, Fmatrix& X, shared_str& name);
+    u32 m_nlc_part_frame[4]{};
     CNlcHudAnchors* nlc_anchors() const { return m_nlc_anchors; }
 
 public:

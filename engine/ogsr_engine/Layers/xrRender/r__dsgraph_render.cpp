@@ -5,11 +5,23 @@
 
 #include "FBasicVisual.h"
 #include "HUDInitializer.h"
+#include "Debug/nlcCost.h" // NLC
 
 extern float psHUD_FOV;
 extern float ps_r__LOD_k;
 
 using namespace R_dsgraph;
+
+namespace
+{
+// NLC: r_nlc_cost
+ICF u8 nlc_cost_of(const IRenderable* O, const u32 phase)
+{
+    if (!nlc_cost::on || !O || !O->nlc_cost)
+        return nlcCostNone;
+    return O->nlc_cost == nlcCostShell && phase != CRender::PHASE_NORMAL ? u8(nlcCostShellShadow) : O->nlc_cost;
+}
+} // namespace
 
 void R_dsgraph_structure::r_dsgraph_render_graph_static(const u32 _priority, const bool skip_tree_branches, const bool skip_tree_trunks)
 {
@@ -231,7 +243,10 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
 
                     const float lod = calcLOD(item.ssa);
                     cmd_list.lod.set_lod(lod);
-                    item.pVisual->Render(cmd_list, lod, phase != CRender::PHASE_NORMAL);
+                    {
+                        const nlc_cost::scope timer(context_id, nlc_cost_of(item.pObject, phase)); // NLC
+                        item.pVisual->Render(cmd_list, lod, phase != CRender::PHASE_NORMAL);
+                    }
 
                     if (need_near_projection)
                     {
@@ -281,6 +296,7 @@ void render_item(u32 context_id, const T& item)
     // item.first is the sort key (squared distance), the item keeps its SSA
     const float lod = calcLOD(item.second.ssa);
     dsgraph.cmd_list.lod.set_lod(lod); // !!!
+    const nlc_cost::scope timer(context_id, nlc_cost_of(item.second.pObject, dsgraph.phase)); // NLC
     V->Render(dsgraph.cmd_list, lod, dsgraph.phase != CRender::PHASE_NORMAL);
 }
 
@@ -338,6 +354,7 @@ void render_large_map(const u32 context_id, mapSortedLarge_T& map)
 
             const float lod = calcLOD(item.ssa);
             dsgraph.cmd_list.lod.set_lod(lod);
+            const nlc_cost::scope timer(context_id, nlc_cost_of(item.pObject, dsgraph.phase)); // NLC
             item.pVisual->Render(dsgraph.cmd_list, lod, dsgraph.phase != CRender::PHASE_NORMAL);
         }
         items.items->clear();

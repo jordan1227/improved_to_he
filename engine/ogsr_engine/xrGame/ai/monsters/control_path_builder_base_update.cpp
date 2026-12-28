@@ -36,7 +36,11 @@ void CControlPathBuilderBase::update_target_point()
     STarget saved_target;
     saved_target.set(m_target_found.position(), m_target_found.node());
 
-    if (global_failed())
+    if (m_nlc_flee && m_target_type == eRetreatFromTarget && nlc_flee_target())
+    {
+        // NLC: m_target_found is set
+    }
+    else if (global_failed())
         find_target_point_failed();
     else
         // выбрать ноду и позицию в соответствии с желаемыми нодой и позицией

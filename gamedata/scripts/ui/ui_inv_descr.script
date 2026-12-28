@@ -1257,6 +1257,10 @@ function get_add_out_desc(item)
 	local m_cond = (not is_resp) and ms and (ms ~= "?") and vergas_masks.get_mask_condition(item:id())
 	if m_cond then txt = txt.."\\n%c[255,255,140,0]"..string.format("%s: %s%%", translate("ui_inv_outfit_mask_cond"), m_cond) end
 	
+	if get_bool(item:section(), "nlc_insulated", false) then -- docs/POLTERGEIST_DESIGN.md 2a; the 40 % is in CActor::nlc_insulated
+		txt = txt .. (item:condition() >= 0.4 and "\\n%c[255,120,190,255]" .. translate("ui_inv_outfit_insulated")
+			or "\\n%c[255,200,90,70]" .. translate("ui_inv_outfit_insulation_lost"))
+	end
 	txt = txt .. sivol_exo.desc_lines(item) -- sivol: exo servos, charge, plates
 	local end_time = bind_upg_outfit.get_end_time(sobj)
 	if end_time and end_time > timers.Get_Game_Minutes() and not he_exo_charge.is_exo(item) then
@@ -2953,6 +2957,12 @@ function CUIDescriptionWnd:ShowOutfitParams()
 			v2,
 			comparison
 		})
+    end
+
+    if self.lalt and get_bool(self.section, "nlc_insulated", false) then -- a hint on purpose, no rules
+        self.protection_info_lines = self.protection_info_lines or {}
+        table.insert(self.protection_info_lines, "%c[UI_orange]"
+            .. translate(self.condition >= 0.4 and "ui_inv_outfit_insulated" or "ui_inv_outfit_insulation_lost") .. ":%c[gray] " .. translate("ui_inv_prot_desc_insulated"))
     end
     
     -- Доп. вес

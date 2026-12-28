@@ -1,4 +1,8 @@
 #include "stdafx.h"
+#include "../xrRender/Debug/nlcCost.h" // NLC
+
+// NLC: r_nlc_cost; the six parts of a point light with shadows count as their light
+static u8 nlc_cost_of(const light* L) { return L->ssfx_parent ? L->ssfx_parent->nlc_cost : L->nlc_cost; }
 
 static bool check_grass_shadow(const light* L, const CFrustum& VB)
 {
@@ -593,6 +597,8 @@ void CRender::render_lights_shadowed_one(light_ctx& task)
                 cache_t& C = L->smap_cache;
 
                 stats.s_merged++;
+                std::optional<nlc_cost::scope> timer; // NLC: ends before the next light of this list
+                timer.emplace(task.context_id, nlc_cost_of(L));
 
                 if (C.mode == cache_t::mode_build)
                 {
@@ -658,6 +664,7 @@ void CRender::render_lights_shadowed_one(light_ctx& task)
                 }
 
                 Target->phase_smap_spot_end(dsgraph.cmd_list);
+                timer.reset(); // NLC
 
                 if (++task.curr < task.lights.size())
                     render_lights_shadowed_one(task);
@@ -877,6 +884,7 @@ void CRender::render_lights_shadowed(light_Package& LP)
             for (light* p_light : L_spot_s)
             {
                 Target->rt_smap_lights->set_slice_read(p_light->vis.smap_ID);
+                const nlc_cost::scope timer(cmd_list.context_id, nlc_cost_of(p_light)); // NLC
                 Target->accum_spot(cmd_list, p_light);
                 if (needVolumetric)
                 {
@@ -913,6 +921,7 @@ void CRender::render_lights(light_Package& LP)
             {
                 if (p_light->vis.visible)
                 {
+                    const nlc_cost::scope timer(cmd_list.context_id, nlc_cost_of(p_light)); // NLC
                     Target->accum_point(cmd_list, p_light);
                 }
             }

@@ -43,8 +43,19 @@ end
 
 function get_interference()
     local intensity = (sivol_pda and sivol_pda.get_glitch_intensity()) or 0
+    intensity = math.max(intensity, level.nlc_polter_charge()) -- a poltergeist's zap is coming
     if time_global() < surge_until then intensity = math.max(intensity, surge_strength) end
     return math.max(0, math.min(1, intensity))
+end
+
+-- Interference for a few seconds, no failure. strength 0..1
+function surge(strength)
+    if not actor_ok() or not watch_gate.has_watch() then return end
+    local cfg = sivol_emp_config.WATCH_EMP
+    strength = math.max(0, math.min(1, strength or 0))
+    surge_until = time_global() + cfg.surge_duration_min +
+        (cfg.surge_duration_max - cfg.surge_duration_min) * strength
+    surge_strength = math.max(0.45, strength)
 end
 
 -- Called once AFTER an existing shared critical event is successfully scheduled.
@@ -54,9 +65,7 @@ function on_critical_event(severity)
     local cfg = sivol_emp_config.WATCH_EMP
     local strength = math.max(0, math.min(1, severity or 0))
     local now = time_global()
-    surge_until = now + cfg.surge_duration_min +
-        (cfg.surge_duration_max - cfg.surge_duration_min) * strength
-    surge_strength = math.max(0.45, strength)
+    surge(strength)
     if strength < cfg.critical_threshold or not refresh() then return end
     if math.random() >= cfg.critical_chance then return end
     local duration = math.random(cfg.outage_min, cfg.outage_max)

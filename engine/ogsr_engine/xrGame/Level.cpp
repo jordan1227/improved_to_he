@@ -59,6 +59,8 @@
 #include "embedded_editor/embedded_editor_main.h"
 #include "nlc_stealth.h"
 #include "nlc_flash_light.h"
+#include "nlc_polter_test.h"
+#include "ai/monsters/poltergeist/poltergeist_strike.h" // NLC
 #include "ai/monsters/burer/burer_fx.h"
 #include "nlc_gunplay.h"
 #include "..\xr_3da\xr_ioc_cmd.h"
@@ -138,6 +140,8 @@ CLevel::~CLevel()
 {
     nlc_flash_light::clear(); // NLC: scripted flash lights
     nlc_burer_fx::clear(); // NLC: short burer effects
+    nlc_polter_test::clear(); // NLC
+    nlc_polter::clear(); // NLC
     nlc_gunplay::clear(); // NLC: HUD clips and springs
     xr_delete(g_player_hud);
     //	g_pGameLevel		= NULL;
@@ -431,6 +435,8 @@ void CLevel::OnFrame()
     nlc_stealth::on_frame(); // NLC: bolt contacts queued by the physics thread, handled here on the main thread (Lua, AI memory)
     nlc_flash_light::on_frame(); // NLC: scripted flash light envelopes
     nlc_burer_fx::on_frame(); // NLC: short burer effects
+    nlc_polter::on_frame(); // NLC: zaps and heat; empties nlc_fx() for everybody below
+    nlc_polter_test::on_frame(); // NLC: only after its console command
 
     //просчитать полет пуль
     Device.Statistic->BulletManager.Begin();

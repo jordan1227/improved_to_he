@@ -180,6 +180,7 @@ void CRenderTarget::ssfx_create_targets(const u32 w, const u32 h)
     s_nlc_rain_far.create("nlc_rain_far"); // NLC: distant rain, live switches
     nlc_tendrils_create(); // NLC: the Greedy
     nlc_prints_create(); // NLC: out of a Kisel
+    nlc_fx_create(); // NLC: ribbons and flames that code moves
     // NLC .237: sky + clouds behind the scene for the fog colour ( combine_1, distant rain veil ); always on, ~2.4 k pixels
     rt_nlc_sky_bg.create(r2_RT_nlc_sky_bg, 80, 45, DXGI_FORMAT_R16G16B16A16_FLOAT);
     s_nlc_sky_bg.create("nlc_sky_bg");

@@ -88,6 +88,8 @@ public:
     virtual void set_moveable(bool) = 0;
     virtual bool get_moveable() = 0;
 
+    u8 nlc_cost{}; // NLC: what the cost log counts it as ( nlc_fx.h ENlcCost )
+
     virtual ~IRender_Light();
 };
 struct ENGINE_API resptrcode_light : public resptr_base<IRender_Light>

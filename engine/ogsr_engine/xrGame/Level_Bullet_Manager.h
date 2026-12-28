@@ -224,6 +224,9 @@ public:
         Fvector center;
         float radius, squash; // height / width
         u32 time;
+        // a stone of an electric poltergeist or its core ( poltergeist_shell.cpp ): everything that is shot ends there, not only bullets
+        u16 part{u16(-1)};
+        Fvector axis{0.f, 1.f, 0.f}; // flat along it
     };
     static void nlc_held_set(u16 holder, const xr_vector<SNlcHeld>& held);
 
@@ -247,6 +250,9 @@ private:
         u16 id, shooter;
         Fvector point, dir;
         float impulse;
+        u16 part, weapon;
+        float power;
+        ALife::EHitType type;
     };
     xr_vector<SNlcHeld> m_nlc_held; // this update's copy
     xr_vector<SNlcHeldHit> m_nlc_held_hits; // told to the holder in CommitEvents (main thread)

@@ -71,6 +71,12 @@ private:
     Fvector m_nlc_dir{};
     float m_nlc_cone{};
     bool m_nlc_spot{};
+    // its light while an emission or a poltergeist disturbs it: nlc_lamps.h
+    Fcolor m_nlc_color{0.f, 0.f, 0.f, 1.f}; // undisturbed
+    float m_nlc_k{1.f}, m_nlc_disturbed{}, m_nlc_next_tick{}, m_nlc_next_dip{};
+    bool m_nlc_fire{}, m_nlc_dark{}; // dark: its glass too
+    void nlc_disturb();
+    void nlc_glass(bool dark);
 
 public:
     DECLARE_SCRIPT_REGISTER_FUNCTION

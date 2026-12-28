@@ -241,14 +241,80 @@ local last_cam_name, next_cam_same_t, next_cam_any_t = nil, 0, 0
 local cam_slot = 0 -- the hit cameras alternate between CAM_ID and CAM_ID + 1
 local concussion_end, concussion_vol = 0, nil
 local next_cure_t = 0
-local snd = nil
-local SOUNDS = { "arts_hit_1", "arts_hit_2", "arts_hit_3", "pain_1", "pain_2", "pain_3", "pain_4", "pain_5", "pain_6", "pain_7", "pain_8" }
+
+-- the hurt voice (docs/PLAYER_FEEDBACK_DESIGN.md 2.2): 1 grunt, 2 cry, 3 long
+local VOICES = {
+	{ "hurt1", "hurt2", "hurt3", "hurt4", "hurt5", "hurt6", "hurt7", "bullet_hit_pain_1", "bullet_hit_pain_3", "arts_hit_1" },
+	{ "pain_1", "pain_2", "pain_3", "pain_4", "pain_5", "pain_6", "pain_7", "pain_8" },
+	{ "arts_hit_2", "arts_hit_3", "bullet_hit_pain_2" },
+}
+local VOICE_DEALT = { 0.03, 0.10, 0.25 } -- health lost from which a tier starts
+local VOICE_STOPPED, VOICE_STOPPED_RAW = 0.80, 0.10 -- armour took this share of a hit this strong: a grunt
+local VOICE_GAP_MS = 900
+local VOICE_GRUNT_CHANCE = 0.6
+local STRAIN_HEAVY_S, STRAIN_CONCUSSION_S, STRAIN_DELAY_MS = 6, 4, 800 -- laboured breathing afterwards (sak.strain_breath)
+local LIMP_CHECK_MS = 500
+local snd, snd_tier, snd_name, next_voice_t = nil, 0, nil, 0
+local hit_tier = nil -- while a hit is being resolved: the highest tier asked for; the hit plays one voice at its end
+local next_limp_t = 0
 
 
-local function play_pain()
-	if snd and snd:playing() then return end
-	snd = xr_sound.get_safe_sound_object("actor\\" .. SOUNDS[math.random(table.getn(SOUNDS))])
+-- a voice is heard: he_body_health does not groan over it
+function voice_busy() return snd ~= nil and snd:playing() end
+
+-- The only owner of the hurt voice. A higher tier interrupts a lower one, never the other way round.
+local function voice(tier)
+	if tier < 1 then return end
+	if hit_tier then
+		hit_tier = math.max(hit_tier, tier)
+		return
+	end
+	if sivol_adrenaline and sivol_adrenaline.active() then tier = 1 end
+	if tier == 3 then sak.strain_breath(STRAIN_HEAVY_S, 3, STRAIN_DELAY_MS) end
+	local now = time_global()
+	local busy = voice_busy()
+	if (busy or now < next_voice_t) and tier <= snd_tier then return end
+	if tier == 1 and math.random() > VOICE_GRUNT_CHANCE then return end
+	if busy then snd:stop() end
+	he_body_health.stop_groan()
+	local list = VOICES[tier]
+	local i = math.random(table.getn(list))
+	if list[i] == snd_name then i = i % table.getn(list) + 1 end
+	snd_name, snd_tier, next_voice_t = list[i], tier, now + VOICE_GAP_MS
+	snd = xr_sound.get_safe_sound_object("actor\\" .. snd_name)
 	snd:play_at_pos(db.actor, vector(), 0, sound_object.s2d)
+	if DEBUG then log2("[sivol_actor_crit] voice %d %s", tier, snd_name) end
+end
+
+local function voice_tier(info)
+	local tier = 0
+	for i, from in ipairs(VOICE_DEALT) do
+		if info.dealt >= from then tier = i end
+	end
+	if tier == 0 and info.absorbed >= VOICE_STOPPED and info.raw >= VOICE_STOPPED_RAW then tier = 1 end
+	return tier
+end
+
+-- the side a hit came from as a camera clip. info.dir points back to the source in the player's axes (x right, z forward;
+-- CEntity::Hit inverts it). For a blow the place of the one who struck is surer; a grenade's thrower is not where it went off
+local KICK_SIDES = { [0] = "front", "front_right", "right", "back_right", "back", "back_left", "left", "front_left" }
+local function kick_side(info)
+	local x, z
+	if info.who and (info.type == hit.wound or info.type == hit.strike) and info.who:id() ~= db.actor:id() then
+		local d = info.who:position():sub(db.actor:position())
+		local c = device().cam_dir
+		x, z = d.x * c.z - d.z * c.x, d.x * c.x + d.z * c.z
+	elseif info.dir then
+		x, z = info.dir.x, info.dir.z
+	end
+	if not x or x * x + z * z < 0.0001 then return "front" end
+	return KICK_SIDES[math.floor(math.atan2(x, z) / (math.pi / 4) + 0.5) % 8]
+end
+
+-- share of the clip's strength: 0.4 for a scratch, full from KICK_FULL health lost (the engine takes no more than 1)
+local KICK_MIN, KICK_FROM, KICK_FULL = 0.4, 0.05, 0.40
+local function kick_power(dealt)
+	return KICK_MIN + (1 - KICK_MIN) * clamp((dealt - KICK_FROM) / (KICK_FULL - KICK_FROM), 0, 1)
 end
 
 local function camera(info)
@@ -259,20 +325,21 @@ local function camera(info)
 	if sivol_hit_fx and sivol_hit_fx.active and sivol_hit_fx.active() then
 		cam = sivol_hit_fx.camera_for(info)
 	end
+	local power = nil
 	if not cam then
-		if info.zone == "head" then
-			cam = "camera_effects\\head_shot.anm"
-		elseif info.zone == "arm" or info.zone == "leg" then
-			cam = math.random() < 0.5 and "camera_effects\\hit_front_left.anm" or "camera_effects\\hit_front_right.anm"
-		else
-			cam = "camera_effects\\hit_front.anm"
-		end
+		cam = "camera_effects\\" .. (info.zone == "head" and "head_shot" or "hit_" .. kick_side(info)) .. ".anm"
+		power = kick_power(info.dealt)
 	end
 	if cam == last_cam_name and now < next_cam_same_t then return end
 	-- a new effector with the id of a running one replaces it and the view snaps back (user test 2026-10-20);
 	-- two ids let the previous kick finish while the next one starts
 	cam_slot = 1 - cam_slot
-	level.add_cam_effector(cam, CAM_ID + cam_slot, false, "")
+	if power then
+		level.nlc_add_cam_effector(cam, CAM_ID + cam_slot, power)
+	else
+		level.add_cam_effector(cam, CAM_ID + cam_slot, false, "")
+	end
+	if DEBUG then log2("[sivol_actor_crit] camera %s power %s", cam, tostring(power)) end
 	last_cam_name, next_cam_same_t, next_cam_any_t = cam, now + CAM_SAME_MS, now + CAM_ANY_MS
 end
 
@@ -436,7 +503,7 @@ local function set_level(zone, lv, part)
 	if lv > 0 then set_value(SAVE[zone], lv) else remove_value(SAVE[zone]) end
 	if lv == 0 then charge[zone], heavy_of[zone] = 0, false end
 	apply_levels()
-	if worse then play_pain() end
+	if worse then voice(lv == 2 and 3 or 2) end
 	if DEBUG then log2("[sivol_actor_crit] %s injury level %d", zone, lv) end
 end
 
@@ -462,13 +529,12 @@ local function rebreak(zone, part)
 	set_fracture(zone, true, part)
 	queue_think(zone, "severe", old_stage)
 	apply_levels()
-	play_pain()
+	voice(3)
 end
 
 -- a hit that makes the arm severe may knock the weapon out of the hand (design 36, instead of a chat line)
 local ARM_DROP_CHANCE = 0.30
 local function arm_shock()
-	level.add_cam_effector(math.random() < 0.5 and "camera_effects\\hit_front_left.anm" or "camera_effects\\hit_front_right.anm", CAM_ID + 2, false, "")
 	if math.random() >= ARM_DROP_CHANCE then return end
 	local item = db.actor:active_item()
 	if item and item:section() ~= "bolt" and not item:is_knife() and item:get_slot() ~= 7 then
@@ -546,7 +612,8 @@ local function concussion(dealt, absorbed, mutant)
 			db.actor:drop_item(item)
 		end
 	end
-	play_pain()
+	voice(2)
+	sak.strain_breath(STRAIN_CONCUSSION_S, 2, STRAIN_DELAY_MS)
 end
 
 local function torso_impact(info)
@@ -710,6 +777,12 @@ local function update_injuries()
 	end
 	if concussion_end > 0 and now >= concussion_end then end_concussion() end
 	flush_think(now)
+	-- running on a badly hurt leg, splinted or not: laboured breathing (docs/PLAYER_FEEDBACK_DESIGN.md 4.3)
+	if now >= next_limp_t then
+		next_limp_t = now + LIMP_CHECK_MS
+		local aobj = level_of.leg == 2 and get_actor_obj()
+		if aobj and (aobj:is_actor_running() or aobj:is_actor_sprinting()) then sak.strain_breath(2, 2) end
+	end
 	if now < next_cure_t then return end
 	next_cure_t = now + 1000
 	if applied_body ~= body_on() then apply_levels() end -- body health option switched
@@ -814,7 +887,7 @@ end
 -------------------------------------------------------------------------------
 local IGNORED = {}
 
-local function on_actor_hit(obj, amount, local_dir, who, bone_index)
+local function resolve_hit(obj, amount, local_dir, who, bone_index)
 	if not db.actor or not db.actor:alive() then return end
 	local htype = db.actor:nlc_last_hit_type()
 	if htype < 0 or IGNORED[htype] then return end
@@ -828,7 +901,7 @@ local function on_actor_hit(obj, amount, local_dir, who, bone_index)
 	local info = {
 		type = htype, bone = db.actor:nlc_last_hit_bone(), zone = zone_of(db.actor:nlc_last_hit_bone()),
 		raw = raw, post = post, dealt = dealt, absorbed = absorbed,
-		guarded = db.actor:nlc_last_hit_guarded(), who = who,
+		guarded = db.actor:nlc_last_hit_guarded(), who = who, dir = local_dir,
 		mutant = who and who:is_monster() or false,
 	}
 	-- mutant melee: injury zone by anatomy, size as a limb hit (the damage bone is the old remap)
@@ -854,9 +927,20 @@ local function on_actor_hit(obj, amount, local_dir, who, bone_index)
 	if get_console():get_bool("g_god") then return end
 	if not ENABLED or game_options.AdditionalMobHits == false then return end
 	if raw < 0.03 then return end
+	-- a poltergeist: no belt wear, no injury. A zap has its own stagger (sivol_polter_zap.script). Its steady heat and burning ground come
+	-- without a bone and do nothing here; surge, dash, blow, fireball and explosion come with one (poltergeist_strike.cpp, nlc_polter::burn)
+	if (htype == hit.shock or htype == hit.burn) and who and who:clsid() == CLID_POLTERGEIST then
+		if htype == hit.burn and info.bone >= 0 and info.bone ~= 65535 then
+			camera(info)
+			voice(math.max(voice_tier(info), 1))
+			sivol_polter_zap.burnt(raw)
+		end
+		return
+	end
 
 	-- explosions (grenades, explosive anomalies) have no bone: a gentle share to the belt and the limbs
 	if htype == hit.explosion then
+		voice(voice_tier(info))
 		if sivol_belt then sivol_belt.wear(dealt * BELT_WEAR_BLAST) end
 		add_charge("arm", dealt * BLAST_LIMB)
 		add_charge("leg", dealt * BLAST_LIMB)
@@ -881,6 +965,7 @@ local function on_actor_hit(obj, amount, local_dir, who, bone_index)
 	if not (info.mutant or (who and (who:is_stalker() or who:is_actor()))) and htype ~= hit.fire_wound then return end
 
 	camera(info)
+	voice(voice_tier(info))
 	torso_impact(info)
 
 	local z = info.zone
@@ -905,6 +990,14 @@ local function on_actor_hit(obj, amount, local_dir, who, bone_index)
 	end
 end
 
+local function on_actor_hit(obj, amount, local_dir, who, bone_index)
+	hit_tier = 0
+	resolve_hit(obj, amount, local_dir, who, bone_index)
+	local tier = hit_tier
+	hit_tier = nil
+	voice(tier)
+end
+
 -- console test: g_loadstring sivol_actor_crit.debug_injury("leg", 2)
 -- "arm" / "leg": set level 0..2 through the normal path (messages, effects, save);
 -- "head": level > 0 starts a concussion, 0 ends it
@@ -923,6 +1016,16 @@ function debug_injury(zone, lv)
 		return
 	end
 	log2("[sivol_actor_crit] debug_injury %s %d -> arm %d leg %d head %d", zone, lv, injury_level("arm"), injury_level("leg"), injury_level("head"))
+end
+
+-- console tests of docs/PLAYER_FEEDBACK_DESIGN.md 2: a voice of tier 1..3; a kick from a side ("left", "back_right" ...)
+function test_voice(tier)
+	next_voice_t = 0
+	voice(clamp(tonumber(tier) or 2, 1, 3))
+end
+function test_kick(side, dealt)
+	cam_slot = 1 - cam_slot
+	level.nlc_add_cam_effector("camera_effects\\hit_" .. (side or "front") .. ".anm", CAM_ID + cam_slot, kick_power(tonumber(dealt) or 0.4))
 end
 
 -- state API (watch icon): "arm" / "leg" 0..2 (splinted counts as 1), "head" 1 while a concussion runs
@@ -972,6 +1075,7 @@ end
 
 local function on_spawn()
 	end_concussion()
+	snd, snd_tier, next_voice_t, hit_tier = nil, 0, 0, nil
 	pending_think = {}
 	charge.arm, charge.leg = 0, 0
 	-- injuries survive save/load: restore the saved levels and their effects

@@ -1,0 +1,28 @@
+// NLC: thin smoke off his sleeves ( docs/POLTERGEIST_DESIGN.md 11.26 ), lit by the weather ( nlc_smoke_hud.vs ), by the torch and by the fire itself.
+// Colour: r = the light of the fire, a = how thick
+#include "common.h"
+#include "nlc_particle.h"
+#include "nlc_torch_beam.h"
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+p_particle_out main(v2p_nlc_particle I)
+{
+    const float4 tex = s_base.Sample(smp_base, I.tc0);
+    const float a = tex.a * I.c.a;
+    clip(a - 0.002f);
+
+    float3 light = I.env.xxx;
+    [branch] if (nlc_ptcl_torch0.w > 0.0f) // what of its beam comes back from the hands, they are too near for the beam itself
+        light += nlc_ptcl_torch2.rgb * 0.12f;
+    light = min(light, 1.0f) + float3(1.0f, 0.42f, 0.11f) * I.c.r;
+
+    p_particle_out O;
+    O.main = float4(tex.rgb * light, a);
+    O.additional = 0.0f;
+    return O;
+}

@@ -95,7 +95,7 @@ bool bfGetActionSuccessProbability(GroupHierarchyHolder::MEMBER_REGISTRY& Member
 }
 
 u32 dwfChooseAction(u32 dwActionRefreshRate, float fMinProbability0, float fMinProbability1, float fMinProbability2, float fMinProbability3, u32 dwTeam, u32 dwSquad, u32 dwGroup,
-                    u32 a0, u32 a1, u32 a2, u32 a3, u32 a4, CEntity* tpEntity, float fGroupDistance)
+                    u32 a0, u32 a1, u32 a2, u32 a3, u32 a4, CEntity* tpEntity, float fGroupDistance, const xr_vector<const CEntityAlive*>* nlc_enemies)
 {
     if (fis_zero(fMinProbability0))
         return (0);
@@ -118,7 +118,7 @@ u32 dwfChooseAction(u32 dwActionRefreshRate, float fMinProbability0, float fMinP
     const CCustomMonster* monster = smart_cast<const CCustomMonster*>(tpEntity);
     VERIFY(monster);
     const CAI_Stalker* stalker = smart_cast<const CAI_Stalker*>(monster);
-    const xr_vector<const CEntityAlive*>& VisibleEnemies = monster->memory().enemy().objects();
+    const xr_vector<const CEntityAlive*>& VisibleEnemies = nlc_enemies ? *nlc_enemies : monster->memory().enemy().objects();
 
     GroupHierarchyHolder::MEMBER_REGISTRY Members;
     if (!tpEntity)

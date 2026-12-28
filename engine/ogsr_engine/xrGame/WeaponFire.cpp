@@ -14,6 +14,7 @@
 #include "effectorshot.h"
 
 #include "level_bullet_manager.h"
+#include "nlc_flamer.h" // NLC
 #include "../xr_3da/IGame_Persistent.h"
 
 float CWeapon::GetWeaponDeterioration() { return conditionDecreasePerShot; };
@@ -52,12 +53,15 @@ void CWeapon::FireTrace(const Fvector& P, const Fvector& D)
         nlc_cartridge.m_kHit *= m_nlc_shot_hit_k;
     }
     //выстерлить пулю (с учетом возможной стрельбы дробью)
-    for (int i = 0; i < l_cartridge.m_buckShot; ++i)
+    const bool nlc_fuel = m_nlc_stream && !nlc_puppet && ParentIsActor();
+    if (nlc_fuel)
+        nlc_flamer::shot(this);
+    for (int i = 0; i < l_cartridge.m_buckShot && !nlc_fuel; ++i)
     {
         FireBullet(P, D, fire_disp, nlc_puppet ? nlc_cartridge : l_cartridge, parent_id, ID(), SendHit);
     }
 
-    if (m_bLightShotEnabled)
+    if (m_bLightShotEnabled && !nlc_fuel)
         Light_Start();
 
     const Fvector ShotPos = Fvector().mad(P, D, 1.5f);

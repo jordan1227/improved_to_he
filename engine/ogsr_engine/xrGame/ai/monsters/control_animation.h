@@ -12,6 +12,7 @@ struct SAnimationPart
     CBlend* blend;
     bool actual;
     u32 time_started;
+    float nlc_from{}; // NLC: s into the clip it starts, once
 
     void init()
     {
@@ -19,6 +20,7 @@ struct SAnimationPart
         blend = 0;
         actual = true;
         time_started = 0;
+        nlc_from = 0.f;
     }
 
     void set_motion(MotionID const& m);

@@ -319,6 +319,7 @@ public:
     // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.15, 5.21 ): an anomaly dissolves this body, a mutant's or a stalker's
     virtual void renderable_Render(u32 context_id, IRenderable* root) override;
     void nlc_eaten(float& share, float& ground) override;
+    u32 nlc_coat() const; // the shaders its skin has now: rime, a film, or its own ( IRenderVisual::nlc* )
     bool nlc_eat_start(float seconds, Fvector& ground, bool dry = false); // dry: a Greedy sucks it dry, nlc_eaten.h. false = it cannot be; ground = the spot under it
     bool nlc_eat_step(float dt); // false = nothing is left
     void nlc_eat_stop(); // whole again
@@ -354,6 +355,9 @@ public:
     // 5.11c F: Kisel's film on its legs: called while it is in there; look 0 .. 1 = how much of it shows, it dries within dry s afterwards
     void nlc_wet_in(float look, float dry, float film = 1.f); // film: 0 .. 1 how full it is
     float nlc_wet_out() const; // of the film while it is outside, 0 inside
+    // docs/POLTERGEIST_DESIGN.md 6.6: soot of a fire on its skin, 0 .. 1; heat: how much glows in its cracks. Rime goes first, a film last
+    void nlc_burnt_look(float share, float heat);
+    float nlc_burnt_share() const { return m_nlc_burnt; }
 
 private:
     struct SNlcWet
@@ -364,6 +368,10 @@ private:
     class IRenderVisual* m_nlc_wet_on{}; // as m_nlc_frosted, with Kisel's film; rime wins over it
     void nlc_wet_update();
     void nlc_wet_clear();
+    float m_nlc_burnt{}, m_nlc_burnt_heat{};
+    class IRenderVisual* m_nlc_burnt_on{}; // as m_nlc_frosted, with soot
+    void nlc_burnt_update();
+    void nlc_burnt_clear();
     struct SNlcCold
     {
         float points{}, from{}, limit{1.f}; // from: the share it showed when the last burst came

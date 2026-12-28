@@ -1,0 +1,77 @@
+-- sivol_polter_zap.script: what the zap of an electric poltergeist does besides its damage (docs/POLTERGEIST_DESIGN.md 2a).
+-- The engine decides when it zaps, how hard, and whether the player is insulated (poltergeist_strike.cpp, CActor::nlc_insulated).
+-- sivol_hit_shock hands every such hit over here instead of rolling for it. Numbers of the devices: sivol_emp_config.POLTER_ZAP.
+
+local NO_BONE = 65535      -- the engine sends a zap at an insulated player without a bone
+local SLOW, SLOW_MS = 0.5, 700 -- share of the step lost at full strength, and for how long
+local BURN_SLOW, BURN_MS, BURN_FULL = 0.4, 500, 0.5 -- the same for the fire of a fire one: a surge, a dash; full from this raw power on
+local BATTERY = 0.04       -- charge lost at full strength
+local CAM_ID = 7731
+
+local function source_section(hit_data)
+	if not hit_data or hit_data.hit_type ~= hit.shock or not hit_data.who_id then return nil end
+	local who = level.object_by_id(hit_data.who_id)
+	return who and who:clsid() == CLID_POLTERGEIST and who:section() or nil
+end
+
+function is_zap(hit_data)
+	return source_section(hit_data) ~= nil
+end
+
+local slow_until, slow_by, slow_n = 0, 0, 0 -- a later or harder hit goes on when the timer of an earlier one is over
+
+function end_stagger(n)
+	if n and n ~= slow_n then return end
+	slow_by, slow_until = 0, 0
+	if db.actor then sivol.remove_move_penalty("polter_zap") end
+end
+
+local function slow(by, ms)
+	local now = time_global()
+	if now >= slow_until then slow_by = 0 end
+	slow_by = math.max(slow_by, by)
+	slow_until = math.max(slow_until, now + ms)
+	slow_n = slow_n + 1
+	sivol.add_move_penalty("polter_zap", 1 - slow_by)
+	schedule.add("polter_zap", string.format("sivol_polter_zap.end_stagger(%d)", slow_n), slow_until - now)
+end
+
+local function stagger(k)
+	slow(SLOW * k, SLOW_MS)
+	level.nlc_add_cam_effector("camera_effects\\hit_front.anm", CAM_ID, k)
+end
+
+-- a fire one has hit him (sivol_actor_crit.resolve_hit, which moves the camera)
+function burnt(raw)
+	slow(BURN_SLOW * math.min(raw / BURN_FULL, 1), BURN_MS)
+end
+
+local function drain_battery(k)
+	local accum = sak.get_accum()
+	if accum then params.upd_condition(accum:id(), math.max(accum:condition() - BATTERY * k, 0)) end
+end
+
+local function hit_devices(sec, k)
+	local cfg = sivol_emp_config.POLTER_ZAP
+	local kind = cfg[sec] or cfg.normal
+	local shield = sivol_pda and sivol_pda.get_artifact_shield() or 0
+	local ms = cfg.outage
+	local critical = math.random() < kind.critical * k * (1 - shield)
+	if critical then ms = math.random(kind.duration_min, kind.duration_max) end
+	sivol_critical_malfunction.knock_out(ms, cfg.outage)
+	if critical then he_watch_status.on_critical_event(k) else he_watch_status.surge(k) end
+	return critical, ms
+end
+
+function on_zap(hit_data)
+	local sec = source_section(hit_data)
+	if not sec or not db.actor or not db.actor:alive() then return end
+	local k = math.max(0, math.min(1, (hit_data.power or 0) / math.max(get_float(sec, "nlc_zap_power", 0.25), 0.001)))
+	local insulated = hit_data.bone_id == NO_BONE
+	local critical, ms = hit_devices(sec, k)
+	if not insulated then
+		drain_battery(k)
+		stagger(k)
+	end
+	log2("[sivol_polter_zap] %s x%.2f insulated=%s devices off %d ms critical=%s", sec, k, tostring(insulated), ms, tostring(critical))
+end

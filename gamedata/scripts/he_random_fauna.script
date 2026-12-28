@@ -82,6 +82,11 @@ local function load()
 	read_section(ini, "refill", function(k, v)
 		if k == "level" then
 			refill.level = v
+		elseif k == "info" then
+			refill.info = v
+		elseif k == "never" then
+			refill.never = {}
+			for c in string.gmatch(v, "[%w_]+") do refill.never[c] = true end
 		elseif k == "interval" then
 			refill.interval = tonumber(v) or refill.interval
 		elseif k == "pool" then
@@ -160,6 +165,15 @@ function accepts(smart, community)
 	return rule[community] == true
 end
 
+-- [sivol] the refilled level (X-18) takes no mutant from outside before its info, and the kinds in "never" at no time.
+-- For whoever sends a mutant there; what is placed there or already lives there is not asked.
+function level_refuses(lvl, community)
+	load()
+	if not lvl or lvl ~= refill.level then return false end
+	if refill.info and not has_alife_info(refill.info) then return true end
+	return refill.never ~= nil and refill.never[community] == true
+end
+
 local function refill_lair(sim, name)
 	local smart = sim:object(name)
 	if not smart or not smart.initialize_if_needed then return end
@@ -198,6 +212,7 @@ function on_update()
 	end
 	if now < nxt then return end
 	set_value(REFILL_KEY, now + refill.interval)
+	if refill.info and not has_alife_info(refill.info) then return end -- his first visit is as it was placed
 	if level.name() == refill.level then return end
 	local sim = alife()
 	if not sim then return end

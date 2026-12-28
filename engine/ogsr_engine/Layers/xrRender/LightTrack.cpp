@@ -164,13 +164,14 @@ void CROS_impl::update(IRenderable* O)
         return;
     }
 
-    if (isnan(_object->renderable.xform._41) || 
-        isnan(_object->renderable.xform._42) ||
-        isnan(_object->renderable.xform._43))
+    if (isnan(O->renderable.xform._41) || // NLC: O, not _object: a renderable that is no game object has none
+        isnan(O->renderable.xform._42) ||
+        isnan(O->renderable.xform._43))
     {
         if (!skip)
         {
-            Msg("~ NaN position for obj id=%d sect [%s] name [%s]. Skip!", _object->ID(), _object->cNameSect().c_str(), _object->cName().c_str());
+            if (_object)
+                Msg("~ NaN position for obj id=%d sect [%s] name [%s]. Skip!", _object->ID(), _object->cNameSect().c_str(), _object->cName().c_str());
             skip = true;
         }
 

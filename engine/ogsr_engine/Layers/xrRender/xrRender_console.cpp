@@ -2,6 +2,7 @@
 
 #include "xrRender_console.h"
 #include "../../xr_3da/nlc_tendrils.h" // NLC
+#include "Debug/nlcCost.h" // NLC
 #include "../../xr_3da/nlc_lens.h" // NLC
 #include "dxRenderDeviceRender.h"
 #include <..\NVIDIA_DLSS\DLSS\include\nvsdk_ngx.h>
@@ -1016,6 +1017,21 @@ public:
     void Execute(LPCSTR) override { ps_ssfx_il_lights_info = 1; }
 };
 
+class CCC_NlcCost final : public IConsole_Command
+{
+public:
+    CCC_NlcCost(LPCSTR N) : IConsole_Command(N)
+    {
+        bEmptyArgsHandled = TRUE;
+        SetCanSave(false);
+    }
+    void Execute(LPCSTR args) override
+    {
+        const int s = args && args[0] ? atoi(args) : 10;
+        nlc_cost::start(u32(std::clamp(s, 1, 60)));
+    }
+};
+
 class CCC_NlcTendrilsInfo final : public IConsole_Command
 {
 public:
@@ -1527,6 +1543,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "ssfx_haze", &ps_ssfx_haze, 0, 1);
     CMD4(CCC_Integer, "nlc_tendrils", &ps_nlc_tendrils, 0, 1); // NLC: the Greedy's tendrils and hole
     CMD1(CCC_NlcTendrilsInfo, "nlc_tendrils_info");
+    CMD1(CCC_NlcCost, "r_nlc_cost"); // NLC: what the tagged effects cost, into the log
     CMD4(CCC_Integer, "nlc_lens", &ps_nlc_lens, 0, 1); // NLC: the Flytrap's threads and the Matrix
     CMD1(CCC_NlcLensInfo, "nlc_lens_info");
     CMD4(CCC_SsfxSessionInt, "ssfx_haze_particles", &ps_ssfx_haze_particles, 0, 1); // 0 = idle particles of hazed zones hidden

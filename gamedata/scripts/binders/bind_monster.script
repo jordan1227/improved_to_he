@@ -1434,34 +1434,14 @@ function generic_object_binder:update( delta )
 	end
 
 	if classid == CLID_POLTERGEIST and sfobj:alive() then
-		local enemy = sfobj:best_enemy()
-		if enemy and sfpos:distance_to( enemy:position() ) < ( balance_conf.poltergeist_dist_attack or 3 ) and sfobj:see(enemy) then
-			charge_tushkano( sfobj )
-		end
-		local bobj = self.object:get_base_monster()
-		if not bobj then return end
-
-		local aura_active = true
-		if db.actor then
-			local armor = db.actor:item_in_slot(6)
-			if armor and (armor:section() == 'ecolog_outfit' or armor:section() == 'protection_outfit') then
-				aura_active = false
-			end
-		end
-		if self.sivol_emp_aura_active ~= aura_active then
-			bobj:enable_aura(CBaseMonster.ePsyTypeAura, aura_active)
-			bobj:enable_aura(CBaseMonster.eFireTypeAura, aura_active)
-			self.sivol_emp_aura_active = aura_active
-			diagnostic_log( "polter_aura_" .. sfobj:id(), 0, "poltergeist id=%d section=%s aura=%s", sfobj:id(), sfobj:section(), tostring( aura_active ) )
-		end
-
+		-- the zap and the heat are in the engine now (poltergeist_strike.cpp, docs/POLTERGEIST_DESIGN.md 2a)
 		-- EMP registration: electric variants only, per-source tier carried along
 		local sec = sfobj:section()
 		local emp_tier = sivol_emp_config.POLTERGEIST_TIER[sec]
 		if emp_tier then
-			sivol_emp_sources.register(sfobj:id(), sfpos, aura_active, emp_tier, "poltergeist")
+			sivol_emp_sources.register(sfobj:id(), sfpos, true, emp_tier, "poltergeist")
 			if diagnostics then
-				diagnostic_log( "polter_emp_" .. sfobj:id(), 5000, "poltergeist id=%d EMP registered tier=%s active=%s dist=%.1f", sfobj:id(), tostring( emp_tier ), tostring( aura_active ), dist_to_actor )
+				diagnostic_log( "polter_emp_" .. sfobj:id(), 5000, "poltergeist id=%d EMP registered tier=%s dist=%.1f", sfobj:id(), tostring( emp_tier ), dist_to_actor )
 			end
 		else
 			sivol_emp_sources.unregister(sfobj:id())  -- covers the fire variants, and any leftover stale entry
@@ -1880,7 +1860,7 @@ function generic_object_binder:update( delta )
 			h.draftsman = sfobj
 			h.direction = sfobj:direction()
 			actor:hit( h )
-			sak.snd_rand_geiger()
+			sak.snd_rand_geiger( 0.01 )
 			diagnostic_log( "boar_aura_" .. sfobj:id(), 5000, "boar id=%d radiation power=%.5f dist=%.1f", sfobj:id(), h.power, dist_to_actor )
 		end
 		return
@@ -1897,7 +1877,7 @@ function generic_object_binder:update( delta )
 			h.draftsman = sfobj
 			h.direction = sfobj:direction()
 			actor:hit( h )
-			sak.snd_rand_geiger()
+			sak.snd_rand_geiger( 0.015 )
 			diagnostic_log( "giant_aura_" .. sfobj:id(), 5000, "giant id=%d radiation power=%.5f dist=%.1f", sfobj:id(), h.power, dist_to_actor )
 		end
 	end
@@ -2198,9 +2178,6 @@ function generic_object_binder:hit_callback(obj, amount, local_direction, who, b
 		trigger_electro_chimera_discharge(obj)
 	end
 	if amount<0.015 then
-		if obj:clsid() == CLID_POLTERGEIST and who:id() == db.actor:id() then
-			flamethrower.on_monster_hit(obj, amount, local_direction, who, bone_index)
-		end
 		-- sivol: buckshot pellets on a bloodsucker count toward the temple bonus (sivol_bloodsucker_head.on_pellet)
 		if who and sivol_bloodsucker_head and sivol_bloodsucker_head.on_pellet and strpos(obj:section(),"bloodsucker",1,true) then
 			sivol_bloodsucker_head.on_pellet(obj, amount, local_direction, who, bone_index)

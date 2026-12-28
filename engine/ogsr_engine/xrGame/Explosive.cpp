@@ -34,6 +34,8 @@
 
 #include "..\Include/xrRender/Kinematics.h"
 #include "../xr_3da/IGame_Persistent.h"
+#include "ai/monsters/poltergeist/poltergeist_shell.h" // NLC
+#include "ExplosiveRocket.h" // NLC
 
 #define EFFECTOR_RADIUS 30.f
 const u16 TEST_RAYS_PER_OBJECT = 5;
@@ -387,6 +389,7 @@ void CExplosive::Explode()
     g_pGamePersistent->GrassBendersAddExplosion(cast_game_object()->ID(), pos, {0, -99, 0}, 1.33f, ps_ssfx_int_grass_params_2.y, ps_ssfx_int_grass_params_2.x, m_fBlastRadius * 2.0f);
     nlc_impact_add(pos, 1.f, 3, std::clamp(m_fBlastRadius / 4.f, 0.5f, 2.f)); // NLC .216: puddle / water rings and splash
     nlc_acid_blast(pos, Level().Objects.net_Find(Initiator())); // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.11b ): in a fruit punch
+    nlc_polter::blast(pos, m_fBlastRadius, !!smart_cast<CExplosiveRocket*>(cast_game_object())); // NLC ( docs/POLTERGEIST_DESIGN.md 3 ): the stones of an electric one
 
     //	Msg("---------CExplosive Explode [%d] frame[%d]",cast_game_object()->ID(), Device.dwFrame);
     OnBeforeExplosion();

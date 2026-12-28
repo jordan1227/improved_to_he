@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "poltergeist_movement.h"
 #include "poltergeist.h"
+#include "poltergeist_brain.h" // NLC
+#include "poltergeist_fire.h" // NLC
+#include "poltergeist_shell.h" // NLC
 #include "../../../detail_path_manager.h"
 
 void CPoltergeisMovementManager::move_along_path(CPHMovementControl* movement_control, Fvector& dest_position, float time_delta)
@@ -8,6 +11,16 @@ void CPoltergeisMovementManager::move_along_path(CPHMovementControl* movement_co
     if (!m_monster->is_hidden())
     {
         inherited::move_along_path(movement_control, dest_position, time_delta);
+        return;
+    }
+
+    // NLC: its dash carries it, or a jerk to the side
+    const CPolterFlame* F = m_monster->nlc_fire();
+    const CPolterShell* S = m_monster->nlc_shell();
+    if ((F && F->carries(m_monster->m_current_position)) || (S && S->slip().carries(m_monster->m_current_position)))
+    {
+        m_speed = 0.f;
+        dest_position = m_monster->Position() = CalculateRealPosition();
         return;
     }
 
@@ -31,7 +44,8 @@ void CPoltergeisMovementManager::move_along_path(CPHMovementControl* movement_co
     // Вычислить пройденную дистанцию, определить целевую позицию на маршруте,
     //			 изменить detail().curr_travel_point_index()
 
-    float desirable_speed = old_desirable_speed(); // желаемая скорость объекта
+    float desirable_speed = old_desirable_speed() * m_monster->nlc_brain().fly_k(); // NLC: x
+    // // желаемая скорость объекта
     float dist = desirable_speed * time_delta; // пройденное расстояние в соостветствие с желаемой скоростью
     float desirable_dist = dist;
 

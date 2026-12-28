@@ -19,6 +19,7 @@ local sound_hit = {
 
 function attach( sm )
 	sm:subscribe({ signal = "on_actor_before_hit", fun = this.on_actor_before_hit })
+	sm:subscribe({ signal = "on_actor_hit_resolved", fun = this.on_actor_hit_resolved })
 	sm:subscribe({ signal = "on_key_up",           fun = this.on_key_up           })
 	sm:subscribe({ signal = "on_spawn",            fun = this.on_spawn            })
 end
@@ -46,19 +47,30 @@ local function from_ice( who_id )
 	return zone and get_float( zone:section(), "nlc_ice", -1 ) >= 0
 end
 
+-- NLC: a burn makes thirsty by the health it really cost, after the suit ( it was the raw power: one hit of 0.5 made half thirsty at once ).
+-- The aura of a Burner has a rule of its own ( sivol_anom_effects.script )
+local BURN_THIRST = 0.1 -- thirst for a whole health
+local BURN_THIRST_MAX = 0.5 -- burns alone never make thirstier
+
+function on_actor_hit_resolved( info )
+	if info.type ~= hit.burn or not info.dealt or info.dealt <= 0 then return end
+	if get_console():get_bool( "g_god" ) or game_options.AdditionalMobHits == false then return end
+	local who = info.who
+	-- the steady heat of a poltergeist, burning ground and his burning sleeves come without a bone: nothing
+	if who and who:clsid() == CLID_POLTERGEIST and ( info.bone < 0 or info.bone == 65535 ) then return end
+	if who and from_ice( who:id() ) then return end
+	local t = thirst.get_thirst()
+	if t < BURN_THIRST_MAX then
+		thirst.set_thirst( math.min( BURN_THIRST_MAX, t + BURN_THIRST * info.dealt ) )
+	end
+end
+
 function check_critical( amount, who_id, bone_index, hit_type )
 	if not amount or not hit_type then return end
 	if get_console():get_bool( "g_god" ) then return end -- NLC: god mode: no critical effects, no thirst from burns
 	if hit_type == hit.radiation then return end
 	if game_options.AdditionalMobHits == false then return end
 	if not db.actor then return end
-
-	if hit_type == hit.burn and not from_ice( who_id ) then
-		local t = thirst.get_thirst()
-		if t < 0.5 then
-			thirst.set_thirst( math.min( 0.5, t + amount ) )
-		end
-	end
 
 	if amount <= 0.03 or not bone_index then return end
 	if not who_id or who_id <= 0 or who_id >= 65535 then return end

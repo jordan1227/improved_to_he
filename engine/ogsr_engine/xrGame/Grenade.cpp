@@ -69,6 +69,17 @@ void CGrenade::nlc_bullet_detonate(u16 shooter)
     Destroy();
 }
 
+bool CGrenade::nlc_set_off(LPCSTR by)
+{
+    if (H_Parent() || getDestroy() || m_dwDestroyTime == 0xffffffff || !CExplosive::Useful())
+        return false;
+    nlc_fuse_register(false);
+    m_nlc_tele_held = false;
+    Msg("~ [grenade] %s [%d] detonated by %s", cNameSect().c_str(), ID(), by);
+    Destroy();
+    return true;
+}
+
 void CGrenade::Hit(SHit* pHDS)
 {
     // NLC: a grenade lying or flying in the world (no owner, not exploding yet) explodes when a bullet hits it or an

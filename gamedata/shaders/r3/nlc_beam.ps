@@ -1,0 +1,38 @@
+// NLC: an electric arc between two points ( docs/POLTERGEIST_DESIGN.md 4 ). A ribbon that faces the camera, tc.y = -1 .. 1 across: a thin hot core
+// and its glow. Added, as nlc_arc.ps
+#include "common.h"
+
+struct v2p
+{
+    float2 tc0 : TEXCOORD0;
+    float4 c : COLOR0;
+    float4 hpos : SV_Position;
+    float fog : FOG;
+    float4 tctexgen : TEXCOORD1;
+};
+
+struct p_particle_out
+{
+    float4 main : SV_Target0;
+    float4 additional : SV_Target1;
+};
+
+#define NLC_BEAM_GLOW 1.7f
+
+p_particle_out main(v2p I)
+{
+    float d = saturate(1.0f - abs(I.tc0.y));
+    float core = smoothstep(0.86f, 0.97f, d);
+    float3 col = I.c.rgb * (d * d * d * 0.45f) + lerp(I.c.rgb, 1.0f, 0.7f) * (core * 1.6f);
+    col *= NLC_BEAM_GLOW * I.c.a * I.fog * I.fog;
+#ifndef NLC_BEAM_HUD
+    col *= saturate((I.tctexgen.w - 0.25f) * 2.5f); // do not cut across the camera
+#endif
+    float lum = dot(col, 0.333f);
+    clip(lum - 0.002f);
+
+    p_particle_out O;
+    O.main = float4(col, saturate(lum));
+    O.additional = lum > 0.2f ? float4(0.0f, lum, 0.0f, 1.0f) : 0.0f; // as particle.ps
+    return O;
+}

@@ -1,0 +1,155 @@
+-- sivol_rad_fx.script: radiation specks (docs/PLAYER_FEEDBACK_DESIGN.md 3).
+-- White dots and short streaks: particles that hit the eye, and many more in a night vision device. They follow the
+-- radiation around the player (level.nlc_rad_field, engine nlc-3.612.124+, the number the Geiger counter clicks by),
+-- not the dose, so they stop when the player leaves. Shader: shaders/r3/nlc_rad.h, called from combine_2_naa.ps.
+-- Also tells the counter about radioactive artifacts on the player: they click a little and show no specks.
+--
+-- Console:
+--   fl sivol_rad_fx.show()                settings (changed ones marked *) and the live values
+--   fl sivol_rad_fx.set("size", 1)        change one setting (live, not saved)
+--   fl sivol_rad_fx.reset()               back to DEFAULTS
+--   fl sivol_rad_fx.test(0.03)            specks as in an average zone (weak 0.01, strong 0.06); test() = the real field
+--   fl sivol_rad_fx.test_zone(0.03, 20)   a field at the player for so many seconds: clicks and specks, no dose
+--   fl sivol_rad_fx.intensity(0.5)        how many, 0..1, saved in game.options (RadFxStrength)
+
+local DEFAULTS = { -- the user's values from the preview page, 2026-12-28 (D15)
+	eye_amount = 2.5, eye_flash = 22, eye_bright = 1.15, -- flash in ms
+	nvd_amount = 1.25, nvd_bright = 1.5,
+	size = 0.85, streaks = 0.25, glow = 2,
+	carry_full = 0.0005, -- radiation of carried artifacts that gives carry_clicks
+	carry_field = 0.0033, -- as this much field: 2 clicks/s
+}
+local EYE_CELL, NVD_CELL = 64, 22 -- px at 1080p, as in nlc_rad.h
+local EYE_GAIN, NVD_GAIN = 1.15, 1.2 -- brightness of the preview shader
+local CARRY_MS = 1000
+local WRAP = 4096
+
+local cfg = {}
+local function reset_cfg()
+	for k, v in pairs(DEFAULTS) do cfg[k] = v end
+end
+reset_cfg()
+
+local fx_k = 1
+local last_time, next_carry_t = nil, 0
+local phase, slot = 0, 0
+local carry = 0
+local test_field = nil
+local shown = false
+local live = { field = 0, eye = 0, nvd = 0 }
+
+local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+
+-- specks per second
+local function eye_rate(f) return f > 0 and 4 * (f / 0.01) ^ 1.51 or 0 end
+local function nvd_rate(f) return f > 0 and 60 * (f / 0.01) ^ 1.797 or 0 end
+
+local function clear()
+	shader_set_custom_param("m_nlc_rad", 0, 0, 0, 0)
+	shown = false
+end
+
+local function update_carry(now)
+	if now < next_carry_t then return end
+	next_carry_t = now + CARRY_MS
+	local rad = arc_radiation.get_inv_arts_radiation()
+	carry = cfg.carry_field * clamp(rad / cfg.carry_full, 0, 1)
+	level.nlc_rad_carry(carry)
+end
+
+local function on_update()
+	local now = time_global()
+	local dt = last_time and clamp((now - last_time) * 0.001, 0, 0.1) or 0
+	last_time = now
+	local actor = db.actor
+	local f = 0
+	if actor and actor:alive() then
+		if level.nlc_rad_field then
+			update_carry(now)
+			f = math.max(0, level.nlc_rad_field() - carry)
+		end
+		f = test_field or f
+		if sleep_manager.is_sleep_active() then f = 0 end
+	end
+	local on = game_options.RadFx ~= false and fx_k or 0
+	live.field, live.eye, live.nvd = f, eye_rate(f) * cfg.eye_amount * on, 0
+	if on > 0 and nvd_params.get_NVD_powered() then live.nvd = nvd_rate(f) * cfg.nvd_amount * on end
+	if live.eye < 0.01 and live.nvd < 0.01 then
+		if shown then clear() end
+		return
+	end
+	shown = true
+
+	-- flashes last a fixed time, at least a frame, so their number does not depend on the frame rate
+	local eye_len = math.max(cfg.eye_flash * 0.001, dt)
+	local nvd_len = math.max(1 / 60, dt)
+	phase = (phase + dt / eye_len) % WRAP
+	slot = (slot + dt / nvd_len) % WRAP
+	local w, h = device().width, device().height
+	local k = h / 1080
+	local function chance(rate, len, cell) return clamp(rate * len * cell * cell * k * k / (w * h), 0, 1) end
+	shader_set_custom_param("m_nlc_rad", chance(live.eye, eye_len, EYE_CELL), chance(live.nvd, nvd_len, NVD_CELL), phase, math.floor(slot))
+	shader_set_custom_param("m_nlc_rad_2", math.max(1, k) * cfg.size, cfg.streaks, cfg.glow, k)
+	shader_set_custom_param("m_nlc_rad_3", cfg.eye_bright * EYE_GAIN, cfg.nvd_bright * NVD_GAIN, 0, 0)
+end
+
+local function on_first_update()
+	fx_k = clamp(tonumber(game_options.RadFxStrength) or 1, 0, 1)
+	carry, next_carry_t, test_field = 0, 0, nil
+	if level.nlc_rad_reset then level.nlc_rad_reset() end -- a scripted source of the game before
+	clear()
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = on_update })
+	sm:subscribe({ signal = "on_first_update", fun = on_first_update })
+	sm:subscribe({ signal = "on_stop_modules", fun = clear })
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- console helpers
+
+function show()
+	local keys = {}
+	for k in pairs(DEFAULTS) do table.insert(keys, k) end
+	table.sort(keys)
+	for _, k in ipairs(keys) do
+		log2("[rad_fx] %s = %s%s", k, tostring(cfg[k]), cfg[k] ~= DEFAULTS[k] and " *" or "")
+	end
+	log2("[rad_fx] live: field=%.4f eye=%.1f/s nvd=%.1f/s carry=%.4f strength=%.2f option=%s test=%s engine=%s",
+		live.field, live.eye, live.nvd, carry, fx_k, tostring(game_options.RadFx ~= false), tostring(test_field), tostring(level.nlc_rad_field ~= nil))
+end
+
+function set(key, value)
+	if DEFAULTS[key] == nil or not tonumber(value) then
+		log2("[rad_fx] unknown setting '%s' or no number", tostring(key))
+		return
+	end
+	cfg[key] = tonumber(value)
+	log2("[rad_fx] %s = %s", key, tostring(cfg[key]))
+end
+
+function reset()
+	reset_cfg()
+	log2("[rad_fx] settings reset")
+end
+
+function test(field)
+	test_field = tonumber(field)
+	log2("[rad_fx] %s", test_field and string.format("specks as in a field of %.4f", test_field) or "back to the real field")
+end
+
+function test_zone(field, seconds)
+	if not level.nlc_rad_expose then
+		log2("[rad_fx] needs engine nlc-3.612.124")
+		return
+	end
+	level.nlc_rad_expose(tonumber(field) or 0.03, tonumber(seconds) or 20)
+end
+
+function intensity(v)
+	fx_k = clamp(tonumber(v) or 1, 0, 1)
+	game_options.RadFxStrength = fx_k
+	game_options.save_game_options()
+	log2("[rad_fx] strength %.2f", fx_k)
+end

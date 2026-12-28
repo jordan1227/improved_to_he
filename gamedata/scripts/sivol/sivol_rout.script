@@ -66,6 +66,13 @@ local function panic_cry(npc, delay)
     local id = (e and IsMonster(e)) and stalker_ids.sound_panic_monster or stalker_ids.sound_panic_human
     npc:play_sound(id, delay or 0, delay and math.floor(delay * 0.75) or 0, PANIC_STOP_MAX, PANIC_STOP_MIN)
 end
+-- On fire (engine nlc_aflame, flamethrower): he runs about without aim until the fire is out, whatever his morale is.
+-- The engine says it every 1.6 s while he burns.
+fire_enabled = true
+local FIRE_HOLD_MS = 2600                -- the engine is silent this long: the fire is out
+local FIRE_KICK_MS = { 1100, 1900 }      -- a new direction
+local FIRE_DIST    = { 9, 18 }
+local FIRE_TURN    = 1.3                 -- rad to either side of straight away from who burns him
 -- schemes whose NPCs never rout (they follow somebody or are scripted travellers)
 local EXEMPT_SCHEMES = { companion = true, follower = true, karavan = true }
 
@@ -356,8 +363,64 @@ local function finish(npc, s, why)
     s.corner_t = nil
     s.post = nil
     s.walking = nil
+    s.fire = nil
     s.scene, s.scene_p = nil, nil
     s.cool = now + ((why == "cornered") and CORNER_COOL or END_COOL)
+end
+
+-- called by the engine: he has caught fire, or he still burns
+function on_fire(npc)
+    if not (enabled and fire_enabled) or not npc:alive() then return end
+    local id = npc:id()
+    local s = state[id]
+    local now = time_global()
+    if s and s.engaged and s.fire then
+        s.fire_until = now + FIRE_HOLD_MS
+        return
+    end
+    local refuse = npc:character_community() == "zombied" and "zombied" or refusal(npc)
+    if not s then
+        s = {}
+        state[id] = s
+    end
+    if refuse then
+        if not s.fire_refused or now - s.fire_refused > 10000 then
+            s.fire_refused = now
+            rlog("%s is on fire but does not run: %s", npc:name(), refuse)
+        end
+        return
+    end
+    local enemy = enemy_of(npc) or db.actor
+    local ep = enemy:position()
+    s.engaged, s.fire, s.kind = true, true, "fire"
+    s.name, s.post, s.walking, s.scene, s.scene_p, s.force = nil, nil, nil, nil, nil, nil
+    s.epos = vector():set(ep.x, ep.y, ep.z)
+    s.t0 = now
+    s.fire_until = now + FIRE_HOLD_MS
+    s.fire_set = nil
+    s.rank = rank_of(npc)
+    s.kick = 0
+    rlog("%s is on fire and runs", npc:name())
+end
+
+local function fire_step(npc, s, now)
+    if not s.fire_set then
+        s.fire_set = true
+        state_mgr.set_state(npc, FLEE_STATE[s.rank] or "sprint")
+    end
+    if now < s.kick then return end
+    s.kick = now + math.random(FIRE_KICK_MS[1], FIRE_KICK_MS[2])
+    local pos = npc:position()
+    local a = math.atan2(pos.z - s.epos.z, pos.x - s.epos.x) + (math.random() * 2 - 1) * FIRE_TURN
+    local far = FIRE_DIST[1] + math.random() * (FIRE_DIST[2] - FIRE_DIST[1])
+    s.lvid = level.vertex_in_direction(npc:level_vertex_id(), vector():set(math.cos(a), 0, math.sin(a)), far)
+    -- a wall in that direction: the other way, past whoever burns him if need be
+    if level.vertex_position(s.lvid):distance_to(pos) < 3 then
+        s.lvid = level.vertex_in_direction(npc:level_vertex_id(), vector():set(-math.cos(a), 0, -math.sin(a)), far)
+    end
+    utils.send_to_nearest_accessible_vertex(npc, s.lvid)
+    local e = npc:best_enemy()
+    npc:play_sound((e and IsMonster(e)) and stalker_ids.sound_panic_monster or stalker_ids.sound_panic_human, 0, 0, 900, 300)
 end
 
 -- evaluator: engaged -> keep running until an end condition; otherwise score the morale
@@ -451,6 +514,11 @@ function evaluator_rout:evaluate()
         -- the run needs "not wounded"; a wounded NPC keeping this true would leave no plan
         if self.wounded_eva:evaluate() or npc:is_talking() or not npc:alive() then
             finish(npc, s, "wounded")
+            return false
+        end
+        if s.fire then
+            if now < s.fire_until then return true end
+            finish(npc, s, "fire out")
             return false
         end
         if s.post then
@@ -556,6 +624,11 @@ function action_rout:initialize()
     npc:set_detail_path_type(move.line)
     npc:set_desired_position()
     npc:set_desired_direction()
+    if s.fire then
+        s.fire_set = nil
+        fire_step(npc, s, time_global())
+        return
+    end
     if s.kind == "vigil" then return end
     if s.lvid then utils.send_to_nearest_accessible_vertex(npc, s.lvid) end
     state_mgr.set_state(npc, FLEE_STATE[s.rank] or "sprint")
@@ -578,6 +651,10 @@ function action_rout:execute()
     local s = state[npc:id()]
     if not (s and s.engaged) then return end
     local now = time_global()
+    if s.fire then
+        fire_step(npc, s, now)
+        return
+    end
     if s.post then
         if s.kind == "vigil" and s.lvid and now < s.walk_until then
             if not s.walking then

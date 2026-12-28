@@ -7,10 +7,21 @@
 class "main_menu" (CUIScriptWnd)
 function main_menu:__init() super()
 	self.mbox_mode = 0
+	self:ReleaseTemporaryFov()
 	self:InitControls()
 	self:InitCallBacks()
 	-- [HE-PORT]
 	self:InitGameSetupMenu()  -- Load game opts
+end
+
+-- NLC: script zooms (sprint, empty hands, harvest, hold breath, paper) write the fov / hud_fov settings
+-- themselves. The options window reads and saves those, so every zoom ends before the menu is built.
+function main_menu:ReleaseTemporaryFov()
+	if not (level.present() and db.actor) then return end
+	sivol_sprint_fov.release_camera_fov("main menu")
+	sivol_weapon_zoom.release_hud_fov("main menu")
+	monster_parts.release_camera_fov()
+	ui_paper_reader.release_hud_fov()
 end
 
 function main_menu:Update()
@@ -269,28 +280,10 @@ function main_menu:close_and_delete_menu()
 end
 
 function main_menu:InitGameSetupMenu()
-	local fs = getFS()
-	if fs:exist("$app_data_root$", "game.options") == nil then
-		local f1 = fs:update_path("$fs_root$", "fsgame.ltx")
-		local f2 = fs:update_path("$app_data_root$", "game.options")
-		fs:file_copy(f1, f2)
-		game_options.save_game_options()
-	else
-		local file = io.open(fs:update_path("$app_data_root$", "game.options"), "r")
-		local opt, val, n = "", "", 0
-		local m = _G[script_name()]
-		for line in file:lines() do
-			opt, val = string.match(line, "([%w_]+)%s*=%s*(.+)")
-			if opt == "InterfaceFont" then game_options.InterfaceFont = val end
-			if opt and m[opt]~=nil then
-				n = tonumber(val)
-				if n then m[opt] = n
-				elseif val=='true' then m[opt] = true
-				elseif val=='false' then m[opt] = false
-				elseif val~="" then m[opt] = val end
-			end
-		end
-		file:close(file)
-	end
+	-- NLC: the file must be read into game_options. A copy of the loader here wrote into this module's own
+	-- table, so before a game was loaded the options showed the defaults and accept saved them over the file.
+	game_options.load_game_options()
+	-- BalanceValue follows the difficulty of the running game, not the file
+	if level.present() and db.actor then game_options.sync_balance_value() end
 end
 if list_tools.record_list and windows.CUIScriptDialog then wprintf("~CA0[~T]. #OK: class extensions found ~C07") end

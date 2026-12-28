@@ -254,11 +254,12 @@ void CControlManagerCustom::seq_run(MotionID motion)
     ctrl_data->motions.clear();
     ctrl_data->motions.push_back(motion);
     ctrl_data->speed_k = 1.f; // NLC
+    ctrl_data->from_s = 0.f;
 
     m_man->activate(ControlCom::eControlSequencer);
 }
 
-void CControlManagerCustom::seq_run(MotionID motion, float speed_k)
+void CControlManagerCustom::seq_run(MotionID motion, float speed_k, float from_s)
 {
     if (!m_man->check_start_conditions(ControlCom::eControlSequencer))
         return;
@@ -272,6 +273,7 @@ void CControlManagerCustom::seq_run(MotionID motion, float speed_k)
     ctrl_data->motions.clear();
     ctrl_data->motions.push_back(motion);
     ctrl_data->speed_k = speed_k;
+    ctrl_data->from_s = from_s; // NLC
 
     m_man->activate(ControlCom::eControlSequencer);
 }

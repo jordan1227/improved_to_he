@@ -7,6 +7,7 @@
 #include "../xrRender/QueryHelper.h"
 
 #include "FidelityFX/host/ffx_fsr3.h"
+#include "../xrRender/Debug/nlcCost.h" // NLC
 
 IC bool pred_sp_sort(ISpatial* _1, ISpatial* _2)
 {
@@ -297,6 +298,8 @@ void CRender::Render()
         rmNormal(cmd_list);
         return;
     }
+
+    nlc_cost::render_begin(); // NLC: r_nlc_cost
 
     constexpr float temporalCameraCutDistance = 5.f;
     constexpr float temporalCameraCutDirectionDot = 0.25f;

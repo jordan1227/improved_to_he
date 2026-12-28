@@ -46,8 +46,15 @@ function get_inv_arts_radiation()
         end
         changed = false
     end
-    local belt_rrs = inventory.on_belt_restore_speed("radiation_restore_speed")
-    if belt_rrs < radiation_v then belt_rrs = 0 end
+    -- NLC: the belt read directly (there is no "inventory" module); only what emits counts
+    local belt_rrs = 0
+    for i = 0, db.actor:belt_count() - 1 do
+        local obj = db.actor:item_on_belt(i)
+        local base_rrs = obj and nominal_radiation(obj) or 0
+        if base_rrs > 0 then
+            belt_rrs = belt_rrs + math.max(0, base_rrs * get_effective_strength_raw(obj:condition(), obj:section(), false, "radiation_restore_speed"))
+        end
+    end
     return inv_arts_radiation + belt_rrs
 end
 

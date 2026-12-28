@@ -24,8 +24,10 @@ public:
         nlcWhole = 0,
         nlcEatenFlesh,
         nlcEatenBones,
+        nlcGone, // a poltergeist that shows or hides its body ( nlc_gone_deffer.h )
         nlcFrosted, // rime that follows the cold ( nlc_frosted.h ); parts without such a shader stay as they are
         nlcWet, // Kisel's film ( nlc_wet_deffer.h ), the same way
+        nlcBurnt, // soot on his hands, its edge glows ( nlc_burnt_deffer.h, nlc_burnt_glow.ps ), the same way
     };
     virtual void nlc_set_eaten(u32 kind) {}
 

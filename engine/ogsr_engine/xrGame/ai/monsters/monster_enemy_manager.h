@@ -33,6 +33,9 @@ class CMonsterEnemyManager
     u32 m_time_updated;
     u32 m_time_start_see_enemy;
 
+    xr_vector<const CEntityAlive*> m_nlc_counted;
+    u32 m_nlc_panic_until{}; // NLC: a panic lasts at least until then
+
 public:
     CMonsterEnemyManager();
     ~CMonsterEnemyManager() = default;
@@ -40,6 +43,9 @@ public:
     void reinit();
 
     void update();
+
+    // NLC: the enemies that count for panic: its target, others only near and seen lately (docs/MUTANT_FLEE_DESIGN.md B)
+    void nlc_panic_enemies(xr_vector<const CEntityAlive*>& list) const;
 
     void force_enemy(const CEntityAlive* enemy);
     void unforce_enemy();

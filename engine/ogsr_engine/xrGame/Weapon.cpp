@@ -347,6 +347,7 @@ void CWeapon::Load(LPCSTR section)
 
     if (m_eSilencerStatus == ALife::eAddonPermanent)
         m_bLightShotEnabled = false;
+    m_nlc_stream = !!READ_IF_EXISTS(pSettings, r_bool, section, "nlc_stream", false); // NLC
 
     m_bZoomEnabled = !!pSettings->r_bool(section, "zoom_enabled");
     m_bUseScopeZoom = !!READ_IF_EXISTS(pSettings, r_bool, section, "use_scope_zoom", false);

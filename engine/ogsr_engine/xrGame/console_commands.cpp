@@ -1334,6 +1334,12 @@ struct CCC_DbgBullets : public CCC_Integer
 #include "Inventory.h"
 #include "HUDManager.h"
 #include "HUDTarget.h"
+#include "nlc_aflame.h"
+#include "nlc_polter_test.h" // NLC
+#include "ai/monsters/poltergeist/poltergeist_brain.h" // NLC
+#include "ai/monsters/poltergeist/poltergeist_sense.h" // NLC
+#include "ai/monsters/poltergeist/poltergeist_strike.h" // NLC
+#include "ai/monsters/poltergeist/poltergeist_tele_fx.h" // NLC
 class CCC_TuneAttachableItem : public IConsole_Command
 {
 public:
@@ -1628,6 +1634,55 @@ public:
     CCC_NlcIntNoSave(LPCSTR N, int* V, int _min, int _max) : CCC_Integer(N, V, _min, _max) { SetCanSave(false); }
 };
 
+class CCC_NlcPolterTest : public IConsole_Command
+{
+public:
+    CCC_NlcPolterTest(LPCSTR N) : IConsole_Command(N)
+    {
+        bEmptyArgsHandled = true;
+        SetCanSave(false);
+    }
+    void Execute(LPCSTR args) override
+    {
+        if (args && args[0])
+            nlc_polter_test::command(args);
+        else
+            nlc_polter_test::help();
+    }
+};
+
+class CCC_NlcPolterAi : public IConsole_Command
+{
+public:
+    CCC_NlcPolterAi(LPCSTR N) : IConsole_Command(N)
+    {
+        bEmptyArgsHandled = true;
+        SetCanSave(false);
+    }
+    void Execute(LPCSTR args) override
+    {
+        if (g_pGameLevel)
+            nlc_polter::ai_command(args);
+    }
+    void Info(TInfo& I) override { xr_strcpy(I, "poltergeists: what the nearest one does, jump to a phase, switch an attack off"); }
+};
+
+class CCC_NlcFlamer : public IConsole_Command
+{
+public:
+    CCC_NlcFlamer(LPCSTR N) : IConsole_Command(N)
+    {
+        bEmptyArgsHandled = true;
+        SetCanSave(false);
+    }
+    void Execute(LPCSTR args) override
+    {
+        if (g_pGameLevel)
+            nlc_aflame::command(args ? args : "");
+    }
+    void Info(TInfo& I) override { xr_strcpy(I, "the nearest mutant or stalker, dead or alive: light ( sets it alight ), char ( the soot only ), empty: how it burns"); }
+};
+
 class CCC_NlcGaitReload : public IConsole_Command
 {
 public:
@@ -1665,6 +1720,7 @@ extern float g_3dss_lens_fade_in;
 extern float g_3dss_lens_exit_unzoom;
 extern float g_3dss_lens_exit_dark;
 extern float g_3dss_lens_close_ppe;
+constexpr xr_token polter_quality_token[]{{"st_opt_low", 0}, {"st_opt_medium", 1}, {"st_opt_high", 2}, {}};
 constexpr xr_token lens_mode_token[]{{"st_opt_3dss_lens_screen", 0}, {"st_opt_3dss_lens_lens", 1}, {"st_opt_3dss_lens_hybrid", 2}, {}};
 
 void CCC_RegisterCommands()
@@ -1871,6 +1927,12 @@ void CCC_RegisterCommands()
     CMD4(CCC_Integer, "g_nlc_gait_clock", &g_nlc_gait_clock, 0, 1); // NLC: 0 = legacy step timers and bob
     CMD4(CCC_NlcIntNoSave, "g_nlc_gait_debug", &g_nlc_gait_debug, 0, 2); // NLC: 1 stat line, 2 foot minima + steps (log)
     CMD1(CCC_NlcGaitReload, "g_nlc_gait_reload"); // NLC
+    CMD1(CCC_NlcPolterTest, "nlc_polter_test"); // NLC: effects of the new poltergeist, only to measure them
+    CMD1(CCC_NlcPolterAi, "nlc_polter_ai"); // NLC
+    CMD1(CCC_NlcFlamer, "nlc_flamer"); // NLC
+    CMD3(CCC_Token, "nlc_polter_quality", &nlc_polter::g_quality, polter_quality_token); // NLC: the lights of the poltergeists
+    CMD4(CCC_Integer, "nlc_polter_sense", &nlc_polter::g_sense, 0, 1); // NLC: the edge of the picture and the hum while one senses him
+    CMD4(CCC_Integer, "nlc_polter_tele_fx", &nlc_polter::g_tele_fx, 0, 1); // NLC: current on what an electric one holds
     CMD4(CCC_Integer, "g_nlc_loco", &g_nlc_loco, 0, 1); // NLC locomotion: 0 = legacy instant speed changes (A/B)
     CMD4(CCC_NlcIntNoSave, "g_nlc_loco_debug", &g_nlc_loco_debug, 0, 3); // NLC: 1 stat line, 2 + modes, 3 + multiplier chain (log)
     CMD1(CCC_NlcLocoReload, "g_nlc_loco_reload"); // NLC

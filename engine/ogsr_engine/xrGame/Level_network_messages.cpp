@@ -154,7 +154,7 @@ void CLevel::ClientReceive()
         default: break;
         }
 
-        net_msg_Release();
+        net_msg_Release(P);
     }
 
     //	if (!g_bDebugEvents) ProcessGameSpawns();

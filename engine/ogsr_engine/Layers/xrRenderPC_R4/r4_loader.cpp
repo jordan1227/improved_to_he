@@ -65,7 +65,8 @@ void CRender::level_Load(IReader* fs)
 
         // NLC: frozen creatures ( uber_deffer.cpp ): else the first one that Snezhnaya catches waits for its shader
         for (LPCSTR name : {"deffer_base_bump_nlc_frosted", "deffer_base_flat_nlc_frosted", "deffer_base_aref_bump_nlc_frosted", "deffer_base_aref_flat_nlc_frosted",
-                            "deffer_base_bump_nlc_wet", "deffer_base_flat_nlc_wet", "deffer_base_aref_bump_nlc_wet", "deffer_base_aref_flat_nlc_wet"}) // the last four: out of Kisel
+                            "deffer_base_bump_nlc_wet", "deffer_base_flat_nlc_wet", "deffer_base_aref_bump_nlc_wet", "deffer_base_aref_flat_nlc_wet", // out of Kisel
+                            "deffer_base_bump_nlc_burnt", "deffer_base_flat_nlc_burnt", "deffer_base_aref_bump_nlc_burnt", "deffer_base_aref_flat_nlc_burnt", "nlc_burnt_glow"}) // his sleeves
             nlc_ready_ps.emplace_back() = dxRenderDeviceRender::Instance().Resources->_CreatePS(name);
     }
 

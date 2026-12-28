@@ -858,7 +858,7 @@ void CBaseMonster::on_restrictions_change()
 
     if (nlc_restr_goes_on())
     {
-        nlc_restr_log("goes on in a fight");
+        nlc_restr_log(nlc_flee_in_panic() ? "goes on in its flight" : "goes on in a fight");
         nlc_restr_watch();
         return;
     }

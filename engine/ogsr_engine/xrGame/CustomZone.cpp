@@ -44,6 +44,7 @@ void nlc_lens_start(); // NLC: misc\nlc_lens.ltx, once
 #include "../xr_3da/gamemtllib.h"
 #include "PhysicsCommon.h"
 #include "PhysicObject.h"
+#include "../xr_3da/nlc_fx.h" // NLC
 
 //////////////////////////////////////////////////////////////////////////
 #define PREFETCHED_ARTEFACTS_NUM 1 //количество предварительно проспавненых артефактов
@@ -614,6 +615,10 @@ BOOL CCustomZone::net_Spawn(CSE_Abstract* DC)
         m_nlc_beat_strike = -1;
         m_nlc_beat_left = m_nlc_beat_shine = 0.f;
     }
+    if (m_sIdleParticles.size() && !strncmp(m_sIdleParticles.c_str(), "nlc\\zhar", 8)) // NLC: a Burner is what r_nlc_cost compares with
+        for (ref_light* L : {&m_pIdleLight, &m_pLight, &m_nlc_beat_light})
+            if (*L)
+                (*L)->nlc_cost = nlcCostBurnerLight;
     m_nlc_is_spent = m_nlc_pulling = m_nlc_ground_done = m_nlc_room_done = m_nlc_gas_done = false;
     m_nlc_ground_tilted = m_nlc_ground_tilt && g_nlc_zone_tilt;
     m_nlc_sleep = -1.f;
@@ -3184,7 +3189,7 @@ void CCustomZone::nlc_room_measure()
 }
 
 // NLC: litter that fits the ground ( docs/ANOMALY_VISUALS_DESIGN.md 5.8 )
-static ENlcGround nlc_ground_kind_of(LPCSTR mtl)
+ENlcGround nlc_ground_kind_of(LPCSTR mtl)
 {
     auto has = [&](std::initializer_list<LPCSTR> words) { return std::any_of(words.begin(), words.end(), [&](LPCSTR w) { return !!strstr(mtl, w); }); };
     if (has({"asphalt"}))

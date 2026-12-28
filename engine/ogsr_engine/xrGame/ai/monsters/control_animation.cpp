@@ -16,6 +16,7 @@ void SAnimationPart::set_motion(MotionID const& m)
 {
     VERIFY(m.valid());
     motion = m;
+    nlc_from = 0.f; // NLC
 }
 
 void CControlAnimation::reinit()
@@ -180,6 +181,8 @@ void CControlAnimation::play_part(SAnimationPart& part, PlayCallback callback)
     {
         part.blend->timeCurrent = part.blend->timeTotal * pos;
     }
+    if (const float from = std::exchange(part.nlc_from, 0.f); from > 0.f && part.blend) // NLC
+        part.blend->timeCurrent = std::min(from, 0.8f * part.blend->timeTotal);
 
     part.time_started = Device.dwTimeGlobal;
     part.actual = true;

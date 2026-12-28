@@ -4,6 +4,7 @@
 
 #include "Environment.h"
 #include "nlc_tendrils.h" // NLC
+#include "nlc_fx.h" // NLC
 #include "nlc_lens.h" // NLC
 #include "nlc_prints.h" // NLC
 #include "xr_efflensflare.h"
@@ -1269,6 +1270,13 @@ void nlc_tendrils_remove(u16 id)
 }
 
 void nlc_tendrils_clear() { nlc_tendrils_all().clear(); }
+
+// NLC: ribbons and flames that code moves ( nlc_fx.h )
+SNlcFx& nlc_fx()
+{
+    static SNlcFx fx;
+    return fx;
+}
 
 // NLC: prints out of a Kisel ( nlc_prints.h )
 SNlcPrintsCfg& nlc_prints_cfg()

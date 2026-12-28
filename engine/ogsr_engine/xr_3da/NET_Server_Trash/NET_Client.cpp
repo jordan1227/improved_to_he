@@ -58,7 +58,10 @@ NET_Packet* INetQueue::Retreive()
     NET_Packet* P = 0;
     cs.Enter();
     if (!ready.empty())
+    {
         P = ready.front();
+        ready.pop_front();
+    }
     //---------------------------------------------
     else
     {
@@ -74,21 +77,20 @@ NET_Packet* INetQueue::Retreive()
     cs.Leave();
     return P;
 }
-void INetQueue::Release()
+void INetQueue::Release(NET_Packet* P)
 {
     cs.Enter();
-    VERIFY(!ready.empty());
+    VERIFY(P);
     //---------------------------------------------
     u32 tmp_time = GetTickCount() - 60000;
     u32 size = unused.size();
     if ((LastTimeCreate < tmp_time) && (size > 32))
     {
-        xr_delete(ready.front());
+        xr_delete(P);
     }
     else
-        unused.push_back(ready.front());
+        unused.push_back(P);
     //---------------------------------------------
-    ready.pop_front();
     cs.Leave();
 }
 

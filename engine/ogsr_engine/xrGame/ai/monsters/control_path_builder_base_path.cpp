@@ -4,6 +4,7 @@
 #include "../../cover_manager.h"
 #include "../../cover_evaluators.h"
 #include "BaseMonster/base_monster.h"
+#include "monster_home.h"
 #include "../../detail_path_manager.h"
 #include "../../level_location_selector.h"
 #include "../../level_path_manager.h"
@@ -199,6 +200,122 @@ bool CControlPathBuilderBase::nlc_closed_target(const Fvector& nearest, u32 node
         return true;
     }
     return false; // nowhere to go here: the stock random point
+}
+
+// NLC: the flight (docs/MUTANT_FLEE_DESIGN.md C2). Stock aims 30 m straight away without a look at the ground: at a wall the way there may
+// lead past the enemy, at a leash and after a failed path it ran in a random direction
+void CControlPathBuilderBase::nlc_flee_mark_bad(float yaw)
+{
+    auto& slot = m_nlc_flee_bad[0].until <= m_nlc_flee_bad[1].until ? m_nlc_flee_bad[0] : m_nlc_flee_bad[1];
+    slot.yaw = yaw;
+    slot.until = Device.dwTimeGlobal + 4000;
+}
+
+void CControlPathBuilderBase::nlc_flee_new_way()
+{
+    if (m_nlc_flee_ok)
+        nlc_flee_mark_bad(m_nlc_flee_yaw);
+    prepare_builder();
+}
+
+void CControlPathBuilderBase::nlc_flee_give_up(u32 time_ms)
+{
+    prepare_builder();
+    m_nlc_flee_off = Device.dwTimeGlobal + time_ms;
+    m_time_global_failed_started = time();
+}
+
+bool CControlPathBuilderBase::nlc_flee_target()
+{
+    const CBaseMonster::SNlcFleeParams& p = m_object->m_nlc_flee_p;
+    const u32 now = Device.dwTimeGlobal;
+    if (now < m_nlc_flee_off)
+        return false;
+    if (now < m_nlc_flee_next)
+        return m_nlc_flee_ok; // m_target_found still holds the last one
+
+    const u32 start = m_object->ai_location().level_vertex_id();
+    if (!ai().level_graph().valid_vertex_id(start))
+        return false;
+    const Fvector self = m_object->Position();
+    const Fvector enemy = m_target_set.position();
+
+    // the last way failed before it got anywhere
+    if (m_nlc_flee_ok && global_failed() && m_time_global_failed_started >= m_nlc_flee_time && self.distance_to_xz(m_nlc_flee_from) < 2.f)
+        nlc_flee_mark_bad(m_nlc_flee_yaw);
+
+    Fvector away = Fvector().sub(self, enemy);
+    away.y = 0.f;
+    const float base = away.square_magnitude() > EPS_L ? atan2f(away.x, away.z) : ::Random.randF(0.f, PI_MUL_2);
+    const bool running = m_nlc_flee_ok && now < m_nlc_flee_time + 4000;
+    const Fvector from = ai().level_graph().vertex_position(start);
+
+    static constexpr float turns[] = {0.f, 20.f, -20.f, 40.f, -40.f, 60.f, -60.f, 80.f};
+    const float side = ::Random.randI(2) ? 1.f : -1.f;
+    float best = -flt_max, best_yaw = 0.f, best_turn = 0.f;
+    u32 best_node = u32(-1), open = 0;
+
+    m_man->path_builder().restrictions().add_border(start, p.dist);
+    for (const float turn : turns)
+    {
+        const float yaw = base + deg2rad(turn * side);
+        bool bad = false;
+        for (const auto& b : m_nlc_flee_bad)
+            bad = bad || (now < b.until && angle_difference(angle_normalize(yaw), angle_normalize(b.yaw)) < deg2rad(15.f));
+        if (bad)
+            continue;
+        float reach = p.dist;
+        Fvector to;
+        do
+        {
+            to.set(from.x + _sin(yaw) * reach, from.y, from.z + _cos(yaw) * reach);
+            reach -= 3.f;
+        } while (reach >= p.min_dist && !ai().level_graph().valid_vertex_position(to)); // not over the edge of the map
+        if (!ai().level_graph().valid_vertex_position(to))
+            continue;
+        u32 node = u32(-1);
+        ai().level_graph().farthest_vertex_in_direction(start, from, to, node, nullptr, true);
+        if (!ai().level_graph().valid_vertex_id(node) || node == start)
+            continue;
+        const Fvector end = ai().level_graph().vertex_position(node);
+        if (self.distance_to_xz(end) < p.min_dist)
+            continue;
+        ++open;
+        float score = end.distance_to_xz(enemy) + ::Random.randF(0.f, 1.5f);
+        if (running && angle_difference(angle_normalize(yaw), angle_normalize(m_nlc_flee_yaw)) < deg2rad(30.f))
+            score += 3.f; // no zigzag at every new target
+        score -= _max(m_object->Home->nlc_outside(end, 1.f), 0.f);
+        if (score > best)
+        {
+            best = score;
+            best_yaw = yaw;
+            best_turn = turn * side;
+            best_node = node;
+        }
+    }
+    m_man->path_builder().restrictions().remove_border();
+
+    if (best_node != u32(-1) && !m_man->path_builder().accessible(best_node))
+        best_node = u32(-1);
+
+    const bool was_ok = m_nlc_flee_ok;
+    m_nlc_flee_next = now + 300;
+    m_nlc_flee_ok = best_node != u32(-1);
+    if (!m_nlc_flee_ok)
+    {
+        if (CBaseMonster::s_nlc_flee_debug && (was_ok || now > m_nlc_flee_time + 5000))
+            Msg("~ [flee] t=%u [%s] no straight way of %.0f m: %s", now, m_object->cName().c_str(), p.min_dist, global_failed() ? "random" : "cover or nearest point");
+        m_nlc_flee_time = now;
+        return false;
+    }
+    m_target_found.set(ai().level_graph().vertex_position(best_node), best_node);
+    if (CBaseMonster::s_nlc_flee_debug && (!running || angle_difference(angle_normalize(best_yaw), angle_normalize(m_nlc_flee_yaw)) > deg2rad(30.f)))
+        Msg("~ [flee] t=%u [%s] way: %.0f deg aside, %.1f m, %.1f m -> %.1f m from the enemy (%u of 8 open)", now, m_object->cName().c_str(), _abs(best_turn),
+            self.distance_to_xz(m_target_found.position()), self.distance_to_xz(enemy), m_target_found.position().distance_to_xz(enemy), open);
+    m_nlc_flee_yaw = best_yaw;
+    m_nlc_flee_time = now;
+    m_nlc_flee_from = self;
+    return true;
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -4,9 +4,11 @@
 #include "../ai_monsters_misc.h"
 #include "../../ai_object_location.h"
 #include "../../memory_manager.h"
+#include "../../enemy_manager.h"
 #include "../../visual_memory_manager.h"
 #include "../../actor.h"
 #include "../../actor_memory.h"
+#include "../../nlc_aflame.h" // NLC
 
 CMonsterEnemyManager::CMonsterEnemyManager()
 {
@@ -23,6 +25,34 @@ CMonsterEnemyManager::CMonsterEnemyManager()
 }
 
 void CMonsterEnemyManager::init_external(CBaseMonster* M) { monster = M; }
+
+// NLC: stock counts every enemy it remembers: a stalker seen once, minutes ago and far away, made a lone pseudodog run from the actor.
+// The target counts only if the visual memory knows it, as in stock (one only heard or felt never caused a panic)
+void CMonsterEnemyManager::nlc_panic_enemies(xr_vector<const CEntityAlive*>& list) const
+{
+    list.clear();
+    const CBaseMonster::SNlcFleeParams& p = monster->m_nlc_flee_p;
+    const u32 now = Device.dwTimeGlobal;
+    for (const CEntityAlive* e : monster->memory().enemy().objects())
+    {
+        if (!e || e->getDestroy() || !e->g_Alive())
+            continue;
+        if (e == enemy)
+        {
+            list.insert(list.begin(), e);
+            continue;
+        }
+        if (p.enemy_dist > 0.f && e->Position().distance_to(monster->Position()) > p.enemy_dist)
+            continue;
+        if (p.enemy_ms)
+        {
+            const u32 seen = monster->memory().visual().visible_object_time_last_seen(e);
+            if (seen == u32(-1) || now > seen + p.enemy_ms)
+                continue;
+        }
+        list.push_back(e);
+    }
+}
 
 void CMonsterEnemyManager::update()
 {
@@ -97,7 +127,13 @@ void CMonsterEnemyManager::update()
     // обновить опасность врага
     danger_type = eNone;
 
-    switch (dwfChooseAction(0, monster->panic_threshold(), 0.f, 0.f, 0.f, monster->g_Team(), monster->g_Squad(), monster->g_Group(), 0, 1, 2, 3, 4, monster, 30.f))
+    const CBaseMonster::SNlcFleeParams& flee = monster->m_nlc_flee_p;
+    const bool nlc_count = flee.enemy_ms || flee.enemy_dist > 0.f;
+    if (nlc_count)
+        nlc_panic_enemies(m_nlc_counted);
+
+    switch (dwfChooseAction(0, monster->panic_threshold(), 0.f, 0.f, 0.f, monster->g_Team(), monster->g_Squad(), monster->g_Group(), 0, 1, 2, 3, 4, monster, 30.f,
+                            nlc_count ? &m_nlc_counted : nullptr))
     {
     case 4:
     case 3:
@@ -105,6 +141,24 @@ void CMonsterEnemyManager::update()
     case 1: danger_type = eStrong; break;
     case 0: danger_type = eWeak; break;
     }
+
+    // NLC: no flipping between panic and attack; threshold 0 = never panics (alphas, phantoms)
+    if (fis_zero(monster->panic_threshold()))
+        m_nlc_panic_until = 0;
+    else if (danger_type == eStrong)
+    {
+        if (!m_nlc_panic_until)
+            m_nlc_panic_until = Device.dwTimeGlobal + flee.hold_ms;
+    }
+    else if (Device.dwTimeGlobal < m_nlc_panic_until)
+        danger_type = eStrong;
+    else
+        m_nlc_panic_until = 0;
+    // NLC: cornered, it fights for a moment
+    if (danger_type == eStrong && monster->nlc_flee_cornered())
+        danger_type = eWeak;
+    if (nlc_aflame::panics(monster->ID())) // NLC: a small one on fire
+        danger_type = eStrong;
 
     // обновить флаги
     flags.zero();
@@ -205,6 +259,7 @@ void CMonsterEnemyManager::reinit()
     forced = false;
     prev_enemy = 0;
     danger_type = eNone;
+    m_nlc_panic_until = 0;
 
     my_vertex_enemy_last_seen = monster->ai_location().level_vertex_id();
     enemy_vertex_enemy_last_seen = u32(-1);

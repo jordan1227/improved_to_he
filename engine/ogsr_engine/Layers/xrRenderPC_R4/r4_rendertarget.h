@@ -261,6 +261,7 @@ private:
     ref_shader s_rain_drops;
     ref_shader s_gasmask_dudv;
     ref_shader s_nlc_frost;
+    ref_shader s_nlc_sense; // NLC: a poltergeist senses him
     ref_shader s_fakescope; //crookr
     ref_shader s_nightvision;
     ref_shader s_heatvision;
@@ -395,6 +396,13 @@ public:
     void nlc_tendrils_create();
     void phase_nlc_tendrils_ground(CBackend& cmd_list);
     bool phase_nlc_tendrils(CBackend& cmd_list); // true = drawn, targets have to be set again
+    ref_shader s_nlc_fx_stream, s_nlc_fx_beam, s_nlc_fx_beam_hud, s_nlc_fx_sheet[6], s_nlc_fx_hud[3], s_nlc_fx_bend, s_nlc_fx_soft; // NLC: ribbons and flames that code moves ( r4_rendertarget_phase_nlc_fx.cpp )
+    ref_geom g_nlc_fx;
+    void nlc_fx_create();
+    void phase_nlc_fx(CBackend& cmd_list, bool scope = false); // scope: the picture in a true scope; in the forward pass, after the particles
+    static bool nlc_fx_bends(); // one of them can be seen
+    void nlc_fx_distort(CBackend& cmd_list); // bent air, into the mask of the distortions
+    void phase_nlc_sense(CBackend& cmd_list); // rt_Postprocess_0, after the frost
     ref_shader s_nlc_print; // NLC: prints out of a Kisel ( r4_rendertarget_phase_nlc_prints.cpp )
     ref_geom g_nlc_print;
     void nlc_prints_create();

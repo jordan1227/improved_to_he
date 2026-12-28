@@ -1,0 +1,57 @@
+// NLC: bent air of the poltergeists ( docs/POLTERGEIST_DESIGN.md 11.10 ), drawn by CRenderTarget::nlc_fx_distort. One sprite each that faces the camera.
+// c: r shift / 0.25 m, g 0 = hot air, 0.5 = a lens that turns what is behind it ( r its radius / 4 m, b rad / 2.5 ), 1 = a ring that runs outwards ( the edge of the sprite ), b its own beat, a how much of it
+#include "common.h"
+
+struct v2p
+{
+    float2 tc0 : TEXCOORD0;
+    float4 c : COLOR0;
+    float4 hpos : SV_Position;
+    float fog : FOG;
+    float4 tctexgen : TEXCOORD1;
+};
+
+float4 main(v2p I) : SV_Target
+{
+    float2 at = float2(I.tc0.x * 2.0f - 1.0f, 1.0f - I.tc0.y * 2.0f); // right, up
+    float d = length(at), t = timers.x;
+    clip(1.0f - d);
+    float2 bend;
+    float mask;
+    float reach = I.c.r * 0.25f; // m for a bend of 1
+    [branch] if (I.c.g > 0.25f && I.c.g < 0.75f)
+    {
+        // as in the accepted film: strongest in the middle, a little pulled together half way out, uneasy
+        float in_ = saturate(1.0f - d * d), s, c;
+        sincos(I.c.b * 2.5f * in_ * in_, s, c);
+        float2 g = float2(at.x * c - at.y * s, at.x * s + at.y * c) * (1.0f - 0.30f * in_ * (1.0f - in_));
+        float2 n = s_base.Sample(smp_base, at * 0.35f + float2(t * 0.11f, -t * 0.07f)).rg + s_base.Sample(smp_base, at.yx * 0.6f - t * 0.09f).gb - 1.0f;
+        bend = g - at + n * 0.10f * sqrt(in_);
+        mask = smoothstep(1.0f, 0.88f, d);
+        reach = I.c.r * 4.0f;
+    }
+    else [branch] if (I.c.g > 0.5f)
+    {
+        float2 n = at / max(d, 1e-3f);
+        float q = (d - 0.80f) / 0.13f;
+        mask = exp(-q * q) * smoothstep(1.0f, 0.93f, d);
+        bend = n * (0.7f + 0.6f * s_base.Sample(smp_base, n * 0.22f + I.c.b).g);
+    }
+    else
+    {
+        // two layers that rise at different speeds
+        float3 a = s_base.Sample(smp_base, at * 0.42f + float2(I.c.b, I.c.b * 3.7f + t * 0.33f)).rgb;
+        float3 b = s_base.Sample(smp_base, at * 0.75f + float2(I.c.b * 5.1f, t * 0.61f)).rgb;
+        mask = smoothstep(1.0f, 0.35f, d);
+        bend = float2(a.r + b.b - 1.0f, a.g + b.r - 1.0f) * 1.6f;
+    }
+    // things before it stay as they are, and nothing right before the camera
+    float room = gbuffer_load_depth(I.tctexgen.xy / I.tctexgen.w) - I.tctexgen.w;
+    if (room < -0.2f)
+        room = 1.0f; // sky: not in the depth buffer
+    mask *= saturate(room * 3.0f + 0.4f) * saturate((I.tctexgen.w - 0.4f) * 1.5f) * I.c.a * I.fog * I.fog;
+    clip(mask - 0.004f);
+
+    float2 uv = bend * reach * float2(m_P[0][0], -m_P[1][1]) * 0.5f / max(I.tctexgen.w, 0.5f); // metres there -> the screen
+    return float4(saturate(127.0f / 255.0f + uv / def_distort), 0.5f, mask);
+}

@@ -1,9 +1,13 @@
 #include "stdafx.h"
 #include "poltergeist.h"
+#include "poltergeist_dust.h" // NLC
+#include "poltergeist_shell.h" // NLC
 #include "../../../PhysicsShell.h"
 #include "../../../level.h"
 #include "../../../material_manager.h"
 #include "../../../level_debug.h"
+#include "../../../inventory_item.h"
+#include "../../../Explosive.h"
 
 CPolterSpecialAbility::CPolterSpecialAbility(CPoltergeist* polter)
 {
@@ -46,6 +50,8 @@ void CPolterSpecialAbility::on_hide()
 {
     VERIFY(m_particles_object == 0);
     if (!m_object->g_Alive())
+        return;
+    if (m_object->nlc_fire() || (m_object->nlc_shell() && m_object->nlc_shell()->on())) // NLC: its embers, its stones and its current instead
         return;
 
     m_particles_object = m_object->PlayParticles(m_particles_hidden, m_object->Position(), Fvector().set(0.0f, 0.1f, 0.0f), false);
@@ -106,30 +112,38 @@ void CPolterSpecialAbility::on_hit(SHit* pHDS)
 //////////////////////////////////////////////////////////////////////////
 // Other
 //////////////////////////////////////////////////////////////////////////
-#define IMPULSE 10.f
 #define IMPULSE_RADIUS 5.f
 #define TRACE_DISTANCE 10.f
 #define TRACE_ATTEMPT_COUNT 3
 
-void CPoltergeist::PhysicalImpulse(const Fvector& position)
+// NLC: a jerk, not a throw. Nothing the player could want or that goes off
+// NLC: also for poltergeist_dust.cpp
+bool nlc_polter::loose(CObject* O)
+{
+    CPhysicsShellHolder* obj = smart_cast<CPhysicsShellHolder*>(O);
+    CPhysicsShell* shell = obj && !obj->getDestroy() ? obj->PPhysicsShell() : nullptr;
+    return shell && shell->isActive() && shell->getMass() <= 100.f && !obj->hasFixedBones() && shell->get_ApplyByGravity() && !smart_cast<CEntityAlive*>(O) && !smart_cast<CInventoryItem*>(O) &&
+        !smart_cast<CExplosive*>(O);
+}
+
+bool CPoltergeist::PhysicalImpulse(const Fvector& position)
 {
     m_nearest.clear();
     Level().ObjectSpace.GetNearest(m_nearest, position, IMPULSE_RADIUS, NULL);
+    m_nearest.erase(std::remove_if(m_nearest.begin(), m_nearest.end(),
+                                   [](CObject* O) { return !nlc_polter::loose(O); }),
+                    m_nearest.end());
     if (m_nearest.empty())
-        return;
+        return false;
 
-    u32 index = Random.randI((u32)m_nearest.size());
-
-    CPhysicsShellHolder* obj = smart_cast<CPhysicsShellHolder*>(m_nearest[index]);
-    if (!obj || !obj->m_pPhysicsShell)
-        return;
-
+    CPhysicsShellHolder* obj = smart_cast<CPhysicsShellHolder*>(m_nearest[Random.randI((u32)m_nearest.size())]);
     Fvector dir;
-    dir.sub(obj->Position(), position);
+    dir.random_dir();
+    dir.y = _abs(dir.y) + 0.5f;
     dir.normalize();
-
-    CPhysicsElement* E = obj->m_pPhysicsShell->get_ElementByStoreOrder(u16(Random.randI(obj->m_pPhysicsShell->get_ElementsNumber())));
-    E->applyImpulse(dir, IMPULSE * E->getMass());
+    obj->PPhysicsShell()->Enable();
+    obj->PPhysicsShell()->applyImpulse(dir, READ_IF_EXISTS(pSettings, r_float, cNameSect(), "nlc_ai_noise_push", 2.5f) * obj->PPhysicsShell()->getMass());
+    return true;
 }
 
 #pragma warning(push)

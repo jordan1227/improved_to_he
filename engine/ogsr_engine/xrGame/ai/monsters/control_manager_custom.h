@@ -61,7 +61,7 @@ public:
     void seq_switch(); // Перейти в следующее состояние, если такового не имеется - завершить
     void seq_run(MotionID motion);
     // NLC: single motion at a speed multiplier; seq_stop ends a running sequence early
-    void seq_run(MotionID motion, float speed_k);
+    void seq_run(MotionID motion, float speed_k, float from_s = 0.f); // from_s: NLC, s into the clip
     void seq_stop();
     bool seq_active();
 

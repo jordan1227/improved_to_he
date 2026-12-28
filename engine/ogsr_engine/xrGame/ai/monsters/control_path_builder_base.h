@@ -134,7 +134,9 @@ public:
     // Set methods
     void set_target_point(const Fvector& position, u32 node = u32(-1));
     void set_target_point(u32 node);
-    void set_retreat_from_point(const Fvector& position);
+    void set_retreat_from_point(const Fvector& position, bool nlc_flee = false); // NLC: nlc_flee = the panic runs, see nlc_flee_target
+    void nlc_flee_new_way(); // stuck: a new target, not in the direction it tried
+    void nlc_flee_give_up(u32 time_ms); // a random way for this long
 
     IC void set_rebuild_time(u32 time);
     IC void set_cover_params(float min, float max, float dev, float radius);
@@ -167,6 +169,18 @@ private:
     u32 m_nlc_pace_until{}, m_nlc_pace_node{u32(-1)}, m_nlc_closed_log{};
     Fvector m_nlc_pace{};
     void find_target_point_failed();
+    // NLC: the best of 8 straight ways away from the enemy; false = none is long enough, the stock search takes over
+    bool nlc_flee_target();
+    void nlc_flee_mark_bad(float yaw);
+    bool m_nlc_flee{}, m_nlc_flee_ok{};
+    u32 m_nlc_flee_next{}, m_nlc_flee_time{}, m_nlc_flee_off{};
+    float m_nlc_flee_yaw{};
+    Fvector m_nlc_flee_from{};
+    struct
+    {
+        float yaw;
+        u32 until;
+    } m_nlc_flee_bad[2]{};
 
     void select_target(); // выбрать
 

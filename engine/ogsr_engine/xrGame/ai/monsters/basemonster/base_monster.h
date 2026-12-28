@@ -1202,9 +1202,48 @@ public:
     void nlc_restr_watch(); // arms nlc_restr_check
     void nlc_restr_restart();
     void nlc_restr_check(); // every Think, before the state manager
-    bool nlc_restr_fighting();
+    virtual bool nlc_restr_fighting(); // a poltergeist has its own
     u32 m_nlc_restr_left{}; // ms left of the watch, 0 = off
     u32 m_nlc_restr_last{}, m_nlc_restr_stuck{};
+
+    // NLC: panic and flight (docs/MUTANT_FLEE_DESIGN.md), keys in [monster_evasion]; the defaults here are the stock behaviour
+    struct SNlcFleeParams
+    {
+        u32 enemy_ms{}; // others than its target count for panic this long after they were seen, 0 = always
+        float enemy_dist{}; // ... and only this near, 0 = at any distance
+        u32 hold_ms{}; // shortest panic
+        bool keep_panic{}; // nlc_restr_keep for the panic state too
+        bool best{}; // the best of 8 straight ways (CControlPathBuilderBase::nlc_flee_target)
+        float dist{30.f}, min_dist{6.f};
+        u32 rebuild_ms{2000};
+        bool skip_home{}; // to its home only when it is outside of it, not because the enemy is inaccessible
+        u32 stuck_ms{}; // less than 1 m of ground in this time: stuck, 0 = no check
+        u32 corner_ms{}; // stuck three times with the enemy near: it attacks this long, 0 = a random way
+    };
+    struct SNlcFlee
+    {
+        // stuck check of the run
+        Fvector ref{};
+        u32 ref_time{}, stuck_last{};
+        u8 stuck_n{};
+        u32 corner_until{};
+        // new ways instead of a restart (nlc_restr_check)
+        u32 redo_start{};
+        u8 redo_n{};
+        // log
+        bool on{};
+        u32 start{}, restarts{};
+        float ran{}, dist0{};
+        Fvector last{};
+    };
+    SNlcFleeParams m_nlc_flee_p;
+    SNlcFlee m_nlc_flee;
+    static bool s_nlc_flee_debug; // key flee_debug_log
+    bool nlc_flee_cornered() const;
+    bool nlc_flee_in_panic();
+    void nlc_flee_run_start(); // the panic run (re)starts
+    void nlc_flee_run(); // every update of the panic run
+    void nlc_flee_watch(); // every frame: when a panic starts and ends, for the log
 
     // bloodsucker: a cloaked monster keeps its sneak gait for an edge approach (TranslateActionToPathParams)
     virtual bool nlc_cloak_keeps_gait() { return false; }

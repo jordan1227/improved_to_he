@@ -765,6 +765,7 @@ void iterate_sounds2(LPCSTR prefix, u32 max_count, const luabind::object& object
 
 #include "actoreffector.h"
 #include "customzone.h" // NLC
+#include "radioactivezone.h" // NLC
 #include "ai/monsters/basemonster/base_monster.h" // NLC
 #include "ai/monsters/anomaly_detector.h" // NLC
 float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func)
@@ -946,6 +947,7 @@ void set_pp_effector_factor2(int id, float f)
 #include "nlc_view_lock.h" // NLC
 #include "nlc_acid.h" // NLC
 #include "nlc_whirl.h" // NLC
+#include "nlc_lamps.h" // NLC
 #include "nlc_locomotion.h" // NLC: locomotion setters
 #include "NlcTendrils.h" // NLC
 bool nlc_lens_reload(); // NLC: CustomZone.cpp
@@ -976,6 +978,7 @@ static void nlc_phantom_tell(CScriptGameObject* O, float k)
 }
 static bool nlc_afterimage_kept(u16 id) { return nlc_ghost_kept(id); } // or it is of no use to wait for it
 #include "ai/monsters/burer/burer_fx.h" // NLC: effect demo
+#include "ai/monsters/poltergeist/poltergeist_strike.h" // NLC
 
 int g_community_goodwill(LPCSTR _community, int _entity_id)
 {
@@ -1507,6 +1510,13 @@ void CLevel::script_register(lua_State* L)
             def("ray_query", &PerformRayQuery),
             def("nlc_ray_static_normal", &nlc_ray_static_normal), // NLC: placement tool
             def("nlc_burer_fx", [](LPCSTR what, float dist) { nlc_burer_fx::demo(what, dist); }), // NLC: burer effects in front of the camera
+            def("nlc_polter_charge", [] { return nlc_polter::charge(); }), // NLC: 0..1, a poltergeist's zap at the player is charging
+
+            def("nlc_lamps_emission", [](bool on) { nlc_lamps::emission(on); }), // NLC: the lamps flicker, asked every second
+
+            // NLC: the radiation around the player (docs/PLAYER_FEEDBACK_DESIGN.md 5.3)
+            def("nlc_rad_field", [] { return nlc_rad::field(); }), def("nlc_rad_expose", [](float power, float seconds) { nlc_rad::expose(power, seconds); }),
+            def("nlc_rad_carry", [](float power) { nlc_rad::carry(power); }), def("nlc_rad_reset", [] { nlc_rad::reset(); }),
 
             // Real Wolf 07.07.2014
             def("vertex_id", ((u32(*)(const Fvector&)) & vertex_id)), def("vertex_id", ((u32(*)(u32, const Fvector&)) & vertex_id)), def("nearest_vertex_id", &nearest_vertex_id),
