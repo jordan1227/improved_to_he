@@ -366,6 +366,7 @@ function shadow_inventory:__init ()
  self.hide_ids      = {}
  self.quantity = std_map() -- количество предметов каждой секции 
  self.init_time = time_global()
+ equip_reset()
  self:update_storage() 
  self.leave_avail = {}     -- набор карт того, чего прятать не надо
  self.leave_avail_ids = {} -- набор предметов, которые не должны прятаться по событию take
@@ -444,25 +445,109 @@ function shadow_inventory:drop_storage()
 	if self:update_storage() and self:hide_content(2) then
 		self.storage:get_container():close()
 		self.storage:set_name("dropped_rucksack") 
+		self.dropped_id, self.dropped_at = self.storage:id(), time_global()
 		self.holder:drop_item(self.storage) -- объект отделен от носителя!
 		self:update_storage() -- обработать сброс     
 		self.storage = nil
 	end 
 end
 
-local is_pickup_animating = false
-local PICKUP_HARD_LOCK_MS = 1000     -- fully blocked, from when the anim visibly starts
-local PICKUP_MOVE_PENALTY = 0.3      -- speed coefficient during the softer phase
+-- The rucksack goes on his back (docs/HARVEST_PARTS_DESIGN.md 5.1). It counts as worn from the moment he has it, so nothing he picks up
+-- drops any more; its clip follows by itself as soon as the hands are free. equip.phase: "wait" the hands are busy, "weapon" it is put
+-- away, "clip", "sort" the clip is off, the contents still have to be sorted.
+local EQUIP_WAIT_MS = 5000
+local EQUIP_WEAPON_MS = 2500
 local PICKUP_SKIP_WINDOW_MS = 1000
+local EQUIP_CAM_EFFECTOR = 9774
+local equip = nil
 
-local function abort_pickup_animation()
-    if is_pickup_animating then
-        sak.restore_weap()
-        if level.only_allow_movekeys then
+function equip_reset() equip = nil end
+
+function equip_waits() return equip ~= nil and equip.phase ~= "sort" end
+
+-- every way out; keep_sort: the contents are sorted at the next update
+local function equip_stop(reason, keep_sort)
+    local st = equip
+    if not st then return end
+    equip = keep_sort and { phase = "sort", id = st.id, since = time_global() } or nil
+    if st.token then sivol_slow_hands.release(st.phase == "clip" and sivol_slow_hands.release_ms() or 0) end
+    if st.phase == "clip" and reason ~= "complete" then
+        game.stop_hud_motion()
+        level.remove_cam_effector(EQUIP_CAM_EFFECTOR)
+    end
+    if st.token then
+        hud_animation_owner.release(st.token, reason)
+        if not (db.actor and db.actor:alive()) then
+            -- the owner gives the keys back to a living actor only, and the engine keeps the lock over a load
             level.only_allow_movekeys(false)
+            level.set_actor_allow_ladder(true)
         end
-        sivol.remove_move_penalty("backpack_pickup")
-        is_pickup_animating = false
+    end
+    if reason ~= "complete" then log2("[rucksack] equip clip stopped: %s", tostring(reason)) end
+end
+
+local function equip_sort()
+    inv_buttons_use.transfer_superfluous_in_inventory()
+    inv_buttons_use.imitation_opening_inventory()
+    inv_buttons_use.imitation_closing_inventory(0)
+end
+
+local function equip_begin()
+    local token = hud_animation_owner.reserve("rucksack_equip")
+    if not token then return end
+    if not hud_animation_owner.activate(token, "rucksack_equip") then
+        hud_animation_owner.release(token, "activation refused")
+        return
+    end
+    equip.token = token
+    -- a save, a load, a level change or his death
+    hud_animation_owner.register_lifecycle_cleanup(token, function(reason) equip_stop(reason, reason == "save") end)
+    hud_animation_owner.acquire_movement(token)
+    hud_animation_owner.acquire_weapon(token)
+    sivol_slow_hands.hold()
+    equip.phase = "weapon"
+    equip.since = time_global()
+end
+
+local function equip_play()
+    level.add_cam_effector("itemuse_anm_effects\\liz_backpack_equip.anm", EQUIP_CAM_EFFECTOR, false, "")
+    vergas_lib.s_play([[rykzack\give_rykzak_2]], 1)
+    local ms = tonumber(game.play_hud_motion(2, "backpack_pickup_hud", "anm_equip", false, 1)) or 0
+    equip.phase = "clip"
+    equip.end_at = time_global() + ms
+end
+
+-- every frame, bind_stalker.process_binder_update
+function equip_update()
+    local st = equip
+    if not st then return end
+    local actor, now = db.actor, time_global()
+    local bag = actor:alive() and actor:object("shadow_inventory")
+    if not bag or bag:id() ~= st.id then
+        equip_stop("the rucksack is gone")
+        return
+    end
+    if st.token and not hud_animation_owner.valid(st.token) then
+        equip_stop("owner lost", true)
+        return
+    end
+    if st.phase == "clip" then
+        if now >= st.end_at then
+            equip_stop("complete")
+            equip_sort()
+        end
+    elseif st.phase == "weapon" then
+        if (not actor:active_item() and game.hud_motion_allowed()) or now - st.since > EQUIP_WEAPON_MS then
+            equip_play()
+        end
+    elseif not level.main_input_receiver() and not actor:is_talking() then
+        if hud_animation_owner.busy() then return end -- never into the middle of another clip
+        if st.phase == "sort" or now - st.since > EQUIP_WAIT_MS then
+            equip_stop("complete")
+            equip_sort()
+        else
+            equip_begin()
+        end
     end
 end
 
@@ -470,83 +555,33 @@ function shadow_inventory:update_storage()
     if self.holder == nil then self.holder = client_obj(0) end
     if self.holder == nil then return nil end
     local obj = self.holder:object("shadow_inventory")
-    if hud_animation_owner and hud_animation_owner.busy and hud_animation_owner.busy() then
+    -- a dropped one still lies in the inventory until the engine has handled it
+    if obj and self.dropped_id == obj:id() and time_global() - self.dropped_at < 250 then
+        self.storage = nil
+        return nil
+    end
+    local put_on = self.storage == nil and obj ~= nil
+    if not put_on and hud_animation_owner and hud_animation_owner.busy and hud_animation_owner.busy() then
         return self.storage
     end
 
-    if self.storage == nil and obj then
-        if is_pickup_animating then
-            return obj
-        end
-		
-        local skip_anim = self.init_time and (time_global() - self.init_time < PICKUP_SKIP_WINDOW_MS)
-        if skip_anim then
-            self.storage = obj
-            obj:set_name("active_rucksack")
-            self.holder:give_info_portion("ui_inventory_hide")
-            sak_inventory.need_update_inventory()
-            return obj
-        end		
-		
-        is_pickup_animating = true
-
-        if sak.game_began then
+    if put_on then
+        local at_start = self.init_time and (time_global() - self.init_time < PICKUP_SKIP_WINDOW_MS)
+        if not at_start and sak.game_began then
             razgruzka.no_shadow_inv_mtv_upd()
         end
-
-        local has_weapon = db.actor:active_item() ~= nil
-        local WEAPON_HIDE_DELAY = has_weapon and 1200 or 75
-
-        sak.actor_hide_weapon()
-        if level.only_allow_movekeys then
-            level.only_allow_movekeys(true)
-        end
-
         self.storage = obj
         obj:set_name("active_rucksack")
         self.holder:give_info_portion("ui_inventory_hide")
         sak_inventory.need_update_inventory()
-        params.tiredness_add()
-
-        dsh.timeout(WEAPON_HIDE_DELAY, function()
-            if not is_pickup_animating then return end
-            if not db.actor:alive() then
-                abort_pickup_animation()
-                return
-            end
-
-            level.add_cam_effector("itemuse_anm_effects\\liz_backpack_equip.anm", 9774, false, "")
-            vergas_lib.s_play([[rykzack\give_rykzak_2]], 1)
-            local anim_duration = game.play_hud_motion(2, "backpack_pickup_hud", "anm_equip", false, 1) or 3000
-
-            -- Phase 2: drop from full lock to a soft move-penalty partway through the anim
-            local hard_lock = math.min(PICKUP_HARD_LOCK_MS, anim_duration)
-            dsh.timeout(hard_lock, function()
-                if not is_pickup_animating then return end
-                if not db.actor:alive() then return end
-                if level.only_allow_movekeys then
-                    level.only_allow_movekeys(false)
-                end
-                sivol.add_move_penalty("backpack_pickup", PICKUP_MOVE_PENALTY)
-            end)
-
-            dsh.timeout(anim_duration, function()
-                if not is_pickup_animating then return end
-                if not db.actor:alive() then
-                    abort_pickup_animation()
-                    return
-                end
-                inv_buttons_use.transfer_superfluous_in_inventory()
-                inv_buttons_use.imitation_opening_inventory()
-                inv_buttons_use.imitation_closing_inventory(0)
-                abort_pickup_animation()
-            end)
-        end)
+        if not at_start then
+            params.tiredness_add()
+            equip = { phase = "wait", id = obj:id(), since = time_global() }
+        end
+        return obj
 
     elseif self.storage and obj and self.storage:id() ~= obj:id() then
-        if is_pickup_animating then
-            abort_pickup_animation()
-        end
+        equip_stop("another rucksack")
         if not pda_battery.news_blocked() then db.actor:give_game_news("st_rucksack_changed", "ui\\ui_iconsTotal", Frect():set(498, 280, 83, 47), 0, 3000) end
         self.storage:set_name("dropped_rucksack")
         self.holder:drop_item(self.storage)

@@ -329,6 +329,8 @@ LPCSTR look_at_part(u16 object_id, LPCSTR tokens, u32 ms, float pitch_offset_deg
     float best_cos = -2.f;
     for (u16 i = 0, cnt = K->LL_BoneCount(); i < cnt; ++i)
     {
+        if (!K->LL_GetBoneVisible(i)) // cut off already
+            continue;
         string256 name;
         xr_strcpy(name, K->LL_BoneName(i));
         xr_strlwr(name);

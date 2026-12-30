@@ -5,6 +5,7 @@
 #include "common.h"
 #include "sload.h"
 #include "nlc_eaten.h"
+#include "nlc_cut.h"
 
 Texture2D s_nlc_rime; // fx\nlc_ice_ground, g: snow
 
@@ -34,6 +35,7 @@ f_deffer main(p_bumped I)
 #ifdef NLC_FROSTED_AREF
     calc_alpha_test(I.tcdh.xy, base.a);
 #endif
+    nlc_cut_flesh(L_hotness.w < 9000.0f ? saturate(I.RDrops.x) : 0.0f, I.position.xyz, 0.0f, 0.0f, base.rgb, Ne, gloss); // of a body without a part; his hands have rain drops there
 
     const float A = saturate(frac(abs(L_hotness.z)) / 0.99f), top = max(floor(abs(L_hotness.z)) * 0.01f, 0.25f);
     const float2 uv = I.tcdh.xy;

@@ -319,6 +319,8 @@ public:
     // NLC ( docs/ANOMALY_VISUALS_DESIGN.md 5.15, 5.21 ): an anomaly dissolves this body, a mutant's or a stalker's
     virtual void renderable_Render(u32 context_id, IRenderable* root) override;
     void nlc_eaten(float& share, float& ground) override;
+    void nlc_cut_from_save(ALife::_TIME_ID died); // at its spawn; died = 0: it lives
+    void nlc_cut_update(); // docs/HARVEST_PARTS_DESIGN.md 2.6: its bones were hidden or shown, or it came dead from a save
     u32 nlc_coat() const; // the shaders its skin has now: rime, a film, or its own ( IRenderVisual::nlc* )
     bool nlc_eat_start(float seconds, Fvector& ground, bool dry = false); // dry: a Greedy sucks it dry, nlc_eaten.h. false = it cannot be; ground = the spot under it
     bool nlc_eat_step(float dt); // false = nothing is left
@@ -371,6 +373,9 @@ private:
     float m_nlc_burnt{}, m_nlc_burnt_heat{};
     class IRenderVisual* m_nlc_burnt_on{}; // as m_nlc_frosted, with soot
     void nlc_burnt_update();
+    bool m_nlc_cut{}, m_nlc_cut_meat{}; // a dead one without a part: raw flesh, with or without a bone in it
+    ALife::_TIME_ID m_nlc_died{}; // from the save, GetGameDeathTime starts anew with every load; 0 = it died here
+    void nlc_skin_whole(); // no coat any more: its own shaders, or those with the raw flesh
     void nlc_burnt_clear();
     struct SNlcCold
     {

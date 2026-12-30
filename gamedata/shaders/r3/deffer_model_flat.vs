@@ -7,7 +7,7 @@ v2p_flat _main(v_model I)
     float3 N_w = mul(m_W, I.N);
 
     // Eye-space pos/normal
-    v2p_flat O;
+    v2p_flat O = (v2p_flat)0;
     float3 Pe = mul(m_WV, I.P);
     O.hpos = mul(m_WVP, I.P);
     O.hpos_curr = O.hpos;
@@ -42,6 +42,8 @@ v2p_flat _main(v_model I)
 #ifdef USE_TDETAIL
     O.tcdbump = O.tcdh * dt_params; // dt tc
 #endif
+
+    O.RDrops.x = nlc_skin_cut; // NLC: nlc_cut.h
 
     return O;
 }

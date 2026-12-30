@@ -1357,6 +1357,58 @@ void CCustomMonster::nlc_eaten(float& share, float& ground)
         share = floorf(std::clamp(Visual()->getVisData().box.y2, 0.25f, 2.5f) * 100.f) + std::clamp(m_nlc_wet.at, 0.f, 1.f) * 0.99f;
         ground = Position().y;
     }
+    else if (m_nlc_cut) // nlc_cut_deffer.h: which kind of a wound, then how dry it is; a night dries it
+    {
+        share = m_nlc_cut_meat ? 2.f : 1.f;
+        const ALife::_TIME_ID now = Level().GetGameTime(), died = m_nlc_died ? m_nlc_died : GetGameDeathTime();
+        ground = now > died ? std::min(float(now - died) / (12.f * 3600.f * 1000.f), 1.f) : 0.f;
+    }
+}
+
+void CCustomMonster::nlc_skin_whole()
+{
+    Visual()->nlc_set_eaten(IRenderVisual::nlcWhole);
+    if (m_nlc_cut)
+        Visual()->nlc_set_eaten(IRenderVisual::nlcCut);
+}
+
+void CCustomMonster::nlc_cut_from_save(ALife::_TIME_ID died)
+{
+    m_nlc_cut = m_nlc_cut_meat = false;
+    m_nlc_died = died;
+    nlc_cut_update();
+}
+
+static xr_vector<shared_str> nlc_cut_list(LPCSTR key)
+{
+    xr_vector<shared_str> names;
+    LPCSTR list = READ_IF_EXISTS(pSettings, r_string, "nlc_cut_parts", key, "");
+    string128 name;
+    for (int i = 0, n = _GetItemCount(list); i < n; ++i)
+        names.emplace_back(_GetItem(list, i, name));
+    return names;
+}
+
+void CCustomMonster::nlc_cut_update()
+{
+    static const xr_vector<shared_str> parts[2] = {nlc_cut_list("bony"), nlc_cut_list("meaty")};
+    IKinematics* K = Visual() ? Visual()->dcast_PKinematics() : nullptr;
+    if (!K || getDestroy())
+        return;
+    bool cut[2]{};
+    if (!g_Alive())
+        for (u32 k = 0; k < 2; ++k)
+            for (const shared_str& name : parts[k])
+            {
+                const u16 id = K->LL_BoneID(name);
+                cut[k] |= id != BI_NONE && !K->LL_GetBoneVisible(id);
+            }
+    const bool was = m_nlc_cut;
+    m_nlc_cut = cut[0] || cut[1];
+    m_nlc_cut_meat = cut[1];
+    K->nlc_set_stumps(m_nlc_cut);
+    if (was != m_nlc_cut && !m_nlc_eaten && nlc_coat() == IRenderVisual::nlcWhole)
+        nlc_skin_whole();
 }
 
 void CCustomMonster::nlc_burnt_look(float share, float heat)
@@ -1378,7 +1430,7 @@ void CCustomMonster::nlc_burnt_update()
 void CCustomMonster::nlc_burnt_clear()
 {
     if (m_nlc_burnt_on && m_nlc_burnt_on == Visual() && !m_nlc_eaten)
-        Visual()->nlc_set_eaten(IRenderVisual::nlcWhole);
+        nlc_skin_whole();
     m_nlc_burnt_on = nullptr;
     m_nlc_burnt = m_nlc_burnt_heat = 0.f;
 }
@@ -1426,7 +1478,7 @@ void CCustomMonster::nlc_wet_update()
 void CCustomMonster::nlc_wet_clear()
 {
     if (m_nlc_wet_on && m_nlc_wet_on == Visual() && !m_nlc_eaten)
-        Visual()->nlc_set_eaten(IRenderVisual::nlcWhole);
+        nlc_skin_whole();
     m_nlc_wet_on = nullptr;
     m_nlc_wet = {};
 }
@@ -1722,7 +1774,7 @@ void CCustomMonster::nlc_cold_clear()
     m_nlc_stiff = {};
     m_nlc_grip_deadly = false;
     if (m_nlc_frosted && m_nlc_frosted == Visual() && !m_nlc_eaten)
-        Visual()->nlc_set_eaten(IRenderVisual::nlcWhole);
+        nlc_skin_whole();
     m_nlc_frosted = nullptr;
 }
 
@@ -1751,6 +1803,8 @@ void CCustomMonster::nlc_eat_stop()
     if (m_nlc_eaten && m_nlc_eaten_usable)
         set_nonscript_usable(true);
     xr_delete(m_nlc_eaten);
+    if (m_nlc_cut && Visual() && !getDestroy())
+        nlc_skin_whole();
 }
 
 float CCustomMonster::nlc_eat_at() const { return m_nlc_eaten ? m_nlc_eaten->at() : -1.f; }

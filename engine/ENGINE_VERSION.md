@@ -7,9 +7,9 @@ Build history: `engine/CHANGELOG_NLC.md`.
 
 | | |
 |---|---|
-| Engine build in `bin_x64/xrEngine.exe` | `nlc-3.612.136` |
+| Engine build in `bin_x64/xrEngine.exe` | `nlc-3.612.137` |
 | Upstream base | OGSR `main` `68fbac8a` (2026-11-30, tag `3.612_SoC`) |
-| exe SHA-256 | `EA0CDE15B7269552057274E0CD18F837D931AFB7511A32A8A2D0F02D037A08D2` |
-| PDB | `nlc_tools/builds/20261228_200601_ea0cde15/xrEngine.pdb` |
+| exe SHA-256 | `4855BA7D42383EFFC8FD67D2E401B758245634E7AD73351ACCB6C576B223BFFC` |
+| PDB | `nlc_tools/builds/20261230_041235_4855ba7d/xrEngine.pdb` |
 
 Update this file whenever a new engine exe is committed to `bin_x64/`.

@@ -374,6 +374,9 @@ BOOL CBaseMonster::net_Spawn(CSE_Abstract* DC)
     if (!fis_zero(m_fire_aura.max_distance()))
         Actor()->conditions().set_monsters_aura_radius(m_fire_aura.max_distance());
 
+    const CSE_ALifeCreatureAbstract* se_creature = smart_cast<CSE_ALifeCreatureAbstract*>(e);
+    nlc_cut_from_save(se_creature && !g_Alive() ? se_creature->m_game_death_time : 0); // NLC: the save keeps which bones are hidden
+
     return (TRUE);
 }
 

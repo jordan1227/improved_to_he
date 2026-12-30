@@ -261,16 +261,171 @@ local HARVEST_PART_BONES = {
 	mutant_zombie_hand = "hand",
 	mutant_burer_hand = "hand",
 	mutant_hand_kontroler = "hand",
-	mutant_psevdogigant_hand = "hand",
-	mutant_boar_leg = "foot,calf",
+	mutant_psevdogigant_hand = "tophand",
+	mutant_boar_leg = "calf,foot",
 	mutant_snork_leg = "foot,calf",
-	mutant_chimera_kogot = "hand,foot",
+	mutant_chimera_kogot = "middle",
 	mutant_flesh_eye = "eye,head",
 	mutant_poltergeist_glas = "eye,head",
 	mutant_krovosos_jaw = "jaw,head",
 	mutant_flesh_shkura = "spine",
 	mutant_e_chimera_kidney = "spine,pelvis",
 }
+
+-- What the body loses (docs/HARVEST_PARTS_DESIGN.md 2). sides: { left, right }, the one he cuts at goes, the other stays for the next
+-- cut; all: every one of them. from: the bone the body is jerked by, else its first one, the trunk. Nothing here for the poltergeist's eye (no bone of its own), the
+-- kidney and the skin. The same names stand in [nlc_cut_parts], creatures/monsters.ltx: the raw flesh of the engine.
+local CUT_BONES = {
+	mutant_dog_tail = { all = { "bip01_tail" }, from = "bip01_pelvis" },
+	mutant_psevdodog_tail = { all = { "bip01_tail" }, from = "bip01_pelvis" },
+	mutant_tail_cat = { all = { "bip01_tail" }, from = "bip01_pelvis" },
+	mutant_face_tushkano = { all = { "bip01_head" }, from = "bip01_spine" },
+	mutant_flesh_eye = { all = { "bip01_ponytail2" }, from = "bip01_head" },
+	mutant_krovosos_jaw = { all = { "bone01", "bone14", "bone19", "bone24" }, from = "bip01_head" },
+	mutant_boar_leg = { sides = { "bip01_l_calf", "bip01_r_calf" } },
+	mutant_snork_leg = { sides = { "leftfoot", "rightfoot" } },
+	mutant_zombie_hand = { sides = { "bip01_l_hand", "bip01_r_hand" } },
+	mutant_hand_kontroler = { sides = { "bip01_l_hand", "bip01_r_hand" } },
+	mutant_burer_hand = { sides = { "left_hand", "right_hand" } },
+	mutant_psevdogigant_hand = { sides = { "lefttophand", "righttophand" } },
+	mutant_chimera_kogot = { sides = { "l_middle", "r_middle" } },
+}
+-- the bag clip that shows the part, the generic piece of meat for the rest
+local STOW_CLIP = {
+	mutant_boar_leg = "anm_mob_loot_boar",
+	mutant_dog_tail = "anm_mob_loot_dog",
+	mutant_psevdodog_tail = "anm_mob_loot_pseudodog",
+	mutant_zombie_hand = "anm_mob_loot_zombie",
+	mutant_snork_leg = "anm_mob_loot_snork",
+	mutant_krovosos_jaw = "anm_mob_loot_bloodsucker",
+	mutant_flesh_eye = "anm_mob_loot_flesh",
+	mutant_poltergeist_glas = "anm_mob_loot_eye",
+	mutant_burer_hand = "anm_mob_loot_burer",
+	mutant_hand_kontroler = "anm_mob_loot_contr_hand",
+	mutant_tail_cat = "anm_mob_loot_cat_tail",
+	mutant_chimera_kogot = "anm_mob_loot_kogot",
+	mutant_psevdogigant_hand = "anm_mob_loot_gigant",
+	mutant_face_tushkano = "anm_mob_loot_tushkan_face",
+}
+-- Live: fl monster_parts.set_cut_fx("burst", 0); names: hide, burst, ground (radius in m), jerk (m/s), model. 0 = off
+local cut_fx = { hide = 1, burst = 1, ground = 0.25, jerk = 0.6, model = 1 }
+function set_cut_fx(name, v)
+	if cut_fx[name] == nil or not tonumber(v) then
+		log2("[monster_parts] set_cut_fx: hide, burst, ground, jerk or model, and a number")
+		return
+	end
+	cut_fx[name] = tonumber(v)
+	log2("[monster_parts] cut fx %s = %.2f", name, cut_fx[name])
+end
+local CUT_FRESH_HOURS = 12 -- an older body does not bleed any more (sivol_blood_pools.old_age_hours)
+
+harvest_diagnostics = true -- testing phase (docs/PART_LOOT_DESIGN.md)
+
+local function harvest_log(fmt, ...)
+	if harvest_diagnostics then log2(fmt, ...) end
+end
+
+local function has_bone(mob, name)
+	return mob:get_bone_id(name) ~= 65535
+end
+
+-- the engine takes and gives numbers here: true would count as 0, and 0 is true in Lua
+local function bone_shown(mob, name)
+	return has_bone(mob, name) and mob:get_bone_visible(name) ~= 0
+end
+
+local function show_bones(mob, names, on)
+	for _, name in ipairs(names) do mob:set_bone_visible(name, on and 1 or 0) end
+end
+
+-- which bones go: near = the bone he aims at, "" or nil for none. nil when the body has nothing left to lose
+local function cut_bones_of(mob, part_section, near)
+	local rec = CUT_BONES[part_section]
+	if not rec or cut_fx.hide <= 0 then return nil end
+	local out = {}
+	if rec.all then
+		for _, name in ipairs(rec.all) do
+			if bone_shown(mob, name) then out[#out + 1] = name end
+		end
+		return #out > 0 and out or nil
+	end
+	local first = mob:id() % 2 + 1
+	near = near or ""
+	if string.find(near, "^bip01_l_") or string.find(near, "^l") then
+		first = 1
+	elseif string.find(near, "^bip01_r_") or string.find(near, "^r") then
+		first = 2
+	end
+	for _, n in ipairs({ first, 3 - first }) do
+		local name = rec.sides[n]
+		if bone_shown(mob, name) then return { name } end
+	end
+	return nil
+end
+
+local function bleeds(mob)
+	if mob:nlc_frozen() or nlc_corpse_clock.froze_to_death(mob:id()) then return false end
+	local h = nlc_corpse_clock.age_hours(mob:id(), mob:section())
+	return h ~= nil and h < CUT_FRESH_HOURS
+end
+
+-- a light tug at the body, along the pull: up and towards him
+local function jerk_body(mob, part_section, k)
+	if cut_fx.jerk <= 0 or mob:nlc_frozen() then return end
+	local shell = mob:get_physics_shell()
+	if not shell then return end
+	local rec = CUT_BONES[part_section]
+	local el
+	if rec and rec.from and has_bone(mob, rec.from) then
+		el = shell:get_element_by_bone_name(rec.from) -- a limb: the trunk, below
+	end
+	el = el or shell:get_element_by_order(0)
+	if not el or el:is_fixed() then return end
+	local d = vector():sub(db.actor:position(), mob:position())
+	d.y = 0
+	if d:magnitude() < 0.05 then d:set(0, 0, 1) end
+	d:normalize()
+	local f = el:get_mass() * cut_fx.jerk * k * 100 -- for one physics step of 0.01 s
+	el:apply_force(d.x * f * 0.8, f * 0.6, d.z * f * 0.8)
+end
+
+local cut_marks = 0
+local function bleed_at(mob, pos)
+	if not bleeds(mob) then return end
+	if cut_fx.burst > 0 then
+		particles_object("nlc\\tear_small"):play_at_pos(pos)
+	end
+	if cut_fx.ground > 0 then
+		-- the owner number of a pool of the death is id + 65536 * 0..3
+		cut_marks = cut_marks % 40 + 1
+		get_console():execute(string.format("bpm %.3f %.3f %.3f 1.5 %.3f %d 900 3 %d %d 420 0 0", pos.x, pos.y + 0.2, pos.z,
+			cut_fx.ground, 1 + (mob:id() + cut_marks) % 24, (mob:id() * 53) % 360, mob:id() + 65536 * (200 + cut_marks)))
+	end
+end
+
+-- the part comes off
+local function part_off(state)
+	if state.off then return end
+	state.off = true
+	local mob = level.object_by_id(state.monster_id)
+	if not mob then return end
+	local bones = cut_bones_of(mob, state.part_section, state.bone)
+	local pos = bones and mob:bone_position(bones[1]) or state.focus_point
+	if bones then
+		show_bones(mob, bones, false)
+		state.hidden = bones
+	end
+	if pos then bleed_at(mob, vector():set(pos)) end
+	jerk_body(mob, state.part_section, 1)
+	harvest_log("[monster_parts] part off %s bones=%s", state.part_section, bones and table.concat(bones, ",") or "none")
+end
+
+local function part_back(state)
+	local mob = state.hidden and level.object_by_id(state.monster_id)
+	if not mob then return end
+	show_bones(mob, state.hidden, true)
+	state.hidden = nil
+end
 
 local HARVEST_REGULAR_SPEED = 0.95
 local HARVEST_IMPROVED_SPEED = 1.10
@@ -288,11 +443,6 @@ local is_processing = false
 local harvest_generation = 0
 local harvest_state = nil
 local harvest_visual = nil
-harvest_diagnostics = true -- testing phase (docs/PART_LOOT_DESIGN.md)
-
-local function harvest_log(fmt, ...)
-	if harvest_diagnostics then log2(fmt, ...) end
-end
 
 local function smoothstep(value)
 	return value * value * (3 - 2 * value)
@@ -556,6 +706,7 @@ local function cleanup_harvest(reason, interrupted)
 	-- [HE-PORT] the cut writes the after-cut prompt when it starts; an interrupted cut leaves the part
 	-- on the corpse, so put the real prompt back (it said "nothing to take" and the part looked gone)
 	if interrupted and not state.transferred and reason ~= "net_destroy" and state.monster_id then
+		part_back(state)
 		local mob = level.object_by_id(state.monster_id)
 		if mob then mob:set_tip_text(corpse_tip(mob)) end
 	end
@@ -567,13 +718,14 @@ local function cleanup_harvest(reason, interrupted)
 end
 
 local function begin_harvest_stow(state, now)
-	local stow_duration = game.play_hud_motion(2, "anm_mob_loot", "anm_show", false, 1, true)
+	local clip = cut_fx.model > 0 and STOW_CLIP[state.part_section] or "anm_mob_loot"
+	local stow_duration = game.play_hud_motion(2, clip, "anm_show", false, 1, true)
 	stow_duration = tonumber(stow_duration) or HARVEST_STOW_DURATION_FALLBACK
 	state.phase = "stow"
 	state.transfer_at = now + stow_duration * HARVEST_STOW_TRANSFER_FRACTION
 	state.phase_due_at = now + stow_duration
-	harvest_log("[monster_parts] stow knife=%s part=%s anim=anm_mob_loot duration=%s transfer_ms=%s",
-		state.knife_sect, state.part_section, tostring(stow_duration),
+	harvest_log("[monster_parts] stow knife=%s part=%s anim=%s duration=%s transfer_ms=%s",
+		state.knife_sect, state.part_section, clip, tostring(stow_duration),
 		tostring(math.floor(stow_duration * HARVEST_STOW_TRANSFER_FRACTION + 0.5)))
 end
 
@@ -582,7 +734,16 @@ local function update_harvest_phase()
 	if not state or not state.phase then return end
 
 	local now = time_global()
-	if state.phase == "skinning" and update_cut_speed(state, now) then
+	local cut_done = state.phase == "skinning" and update_cut_speed(state, now)
+	if state.phase == "skinning" then
+		if state.cut and state.cut.seg == "snag" and not state.snagged then
+			state.snagged = true
+			local mob = level.object_by_id(state.monster_id)
+			if mob then jerk_body(mob, state.part_section, 0.5) end
+		end
+		if cut_done or (state.cut and state.cut.seg == "pull") then part_off(state) end
+	end
+	if cut_done then
 		set_cut_k(1) -- the stow clip starts at the field factor of its moment
 		if state.stow_delay > 0 then
 			state.phase = "transition"
@@ -1220,6 +1381,7 @@ function process_monster_loot( monster, mutant_items, additional_items, token )
             ease_camera_pitch_to(state.saved_pitch + pitch_delta, 500)
         end
         state.focus_point = wound_pos
+        state.bone = bone
         local reach = wound_pos and db.actor:position():distance_to_xz(wound_pos) or -1
 
         -- Relinquish sprint/empty-hands camera ownership before capturing the
@@ -1435,6 +1597,8 @@ function on_npc_searched( npc, mob, part_section, part_id, left )
 			rec.l, rec.ln, rec.s, rec.i, rec.lt = npc:id(), npc:name(), part_section, part_id, timers.Get_Game_Seconds()
 			set_claim( id, rec )
 		end
+		local bones = cut_bones_of( mob, part_section )
+		show_bones( mob, bones or {}, false )
 		sivol_part_claim.count( "looted" )
 		log2( "[part_claim] %s looted %s from corpse %s", npc:name(), part_section, id )
 		mob:set_tip_text( left == 0 and sivol_part_claim.looted_tip( rec ) or "to_scan_body" )

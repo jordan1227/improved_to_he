@@ -88,6 +88,8 @@ public:
 
     virtual VisMask LL_GetBonesVisible() = 0;
     virtual void LL_SetBonesVisible(VisMask mask) = 0;
+    // NLC ( docs/HARVEST_PARTS_DESIGN.md 2.2 ): the skin of hidden bones closes over their joint and follows it; off again when the model goes back to the pool
+    virtual void nlc_set_stumps(bool on) = 0;
 
 	virtual void LL_SetMeshVisible(u16 bone_id, bool val, bool bRecursive) {}
     virtual bool LL_GetMeshVisible(u16 bone_id) { return false; }

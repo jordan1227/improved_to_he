@@ -1663,7 +1663,7 @@ u32 player_hud::anim_play(u16 part, const motion_params& P, const motion_descr& 
             {
                 if (pid == 0 || pid == 2)
                 {
-                    CBlend* B = m_model->PlayCycle(pid, M.mid, bMixIn);
+                    CBlend* B = m_model->PlayCycle(pid, M.mid, bMixIn || m_nlc_yielded);
                     R_ASSERT(B);
                     B->speed *= speed;
                     B->timeCurrent = CalculateMotionStartSeconds(P.start_k, B->timeTotal);
@@ -1686,7 +1686,7 @@ u32 player_hud::anim_play(u16 part, const motion_params& P, const motion_descr& 
             {
                 if (pid != 1)
                 {
-                    CBlend* B = m_model->PlayCycle(pid, M.mid, bMixIn);
+                    CBlend* B = m_model->PlayCycle(pid, M.mid, bMixIn || m_nlc_yielded);
                     R_ASSERT(B);
                     B->speed *= speed;
                     B->timeCurrent = CalculateMotionStartSeconds(P.start_k, B->timeTotal);
@@ -1752,6 +1752,8 @@ void player_hud::attach_item(CHudItem* item)
 
         m_attached_items[item_idx] = pi;
         pi->m_parent_hud_item = item;
+        // NLC ( docs/HARVEST_PARTS_DESIGN.md 5.2 ): the hand that picked this up draws it: its clip ends here, or the draw would play on the other arm only
+        m_nlc_yielded = item_idx == 0 && m_nlc_script_yields && (script_anim_part == 0 || script_free_part == 0);
         // NLC (LOOT_INTERACTION_DESIGN 20, review 3): the free-hand slot is for empty hands only
         if (script_free_part != u8(-1))
             nlc_free_hand_stop();
@@ -1759,7 +1761,11 @@ void player_hud::attach_item(CHudItem* item)
         if (item_idx == 0 && m_attached_items[1])
             m_attached_items[1]->m_parent_hud_item->CheckCompatibility(item);
 
+        if (m_nlc_yielded && script_anim_part == 0)
+            script_anim_stop();
+
         item->on_a_hud_attach();
+        m_nlc_yielded = false;
 
         updateMovementLayerState();
     }
@@ -2172,6 +2178,7 @@ u32 player_hud::script_anim_play(u8 hand, LPCSTR hud_section, LPCSTR anm_name, b
             m_nlc_script_follow_gait = !xr_strcmp(_Trim(_GetItem(list, i, item)), anm_name);
     }
     ++m_nlc_script_serial;
+    m_nlc_script_yields = pSettings->section_exist(hud_section) && READ_IF_EXISTS(pSettings, r_bool, hud_section, "yield_to_item", false);
     if (!pSettings->section_exist(hud_section))
     {
         Msg("! script motion section [%s] does not exist", hud_section);

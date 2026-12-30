@@ -192,6 +192,7 @@ local function cleanup_full_backpack( state, reason, notify_close )
 	state.sig_bp_ruck = nil
 	state.sig_inv_hide = nil
 
+	sivol_slow_hands.release( sivol_slow_hands.release_ms() )
 	if get_console then get_console():execute( "bpui 0" ) end
 	if remove_value then remove_value( "inv_full" ) end
 	blend_inventory_dof( 0 )
@@ -442,11 +443,13 @@ function rummaged:btn_quit(mode)
 		}
 		full_backpack_owner = owner
 		full_backpack_state = state
-		if not hud_animation_owner.acquire_input(owner) then
-			cleanup_full_backpack(state, "backpack input admission")
+		-- slow steps and a slow mouse while it opens (docs/HARVEST_PARTS_DESIGN.md 5.3); all other keys wait
+		if not hud_animation_owner.acquire_movement(owner) then
+			cleanup_full_backpack(state, "backpack movement admission")
 			return
 		end
-		state.input_held = true
+		state.movement_held = true
+		sivol_slow_hands.hold()
 		if not hud_animation_owner.register_lifecycle_cleanup(owner, function(reason)
 			cleanup_full_backpack(state, reason, false)
 		end) then
@@ -482,9 +485,10 @@ function rummaged:btn_quit(mode)
 			end
 			state.opened = true
 			-- DOF begins just before this point via blend_inventory_dof().
-			if state.input_held then
-				hud_animation_owner.release_resource( owner, "input" )
-				state.input_held = false
+			sivol_slow_hands.release()
+			if state.movement_held then
+				hud_animation_owner.release_resource( owner, "movement" )
+				state.movement_held = false
 			end
 		end )
 		state.inventory_requested = true
@@ -545,6 +549,8 @@ function rummaged:btn_quit(mode)
 				level.add_cam_effector( "camera_effects\\backpack_open.anm", 9773, false, "" )
 				vergas_lib.s_play("interface\\item_usage\\backpack_close",1)
 				local close_duration = game.play_hud_motion( 2, backpack_hud_section( "close", state.bp_faction ), "anm_ea_show", false, 0.75 )
+				sivol_slow_hands.hold()
+				sivol_slow_hands.ease_off( close_duration ) -- back to normal by the end
 				unsubscribe_full_backpack_signal( state.sig_inv_hide )
 				state.sig_inv_hide = nil
 				dsh.timeout( close_duration, function()

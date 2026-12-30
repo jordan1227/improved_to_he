@@ -1,0 +1,124 @@
+-- Slow walking and a slow mouse while the hands are at the rucksack: putting it on, opening it, closing it
+-- (docs/HARVEST_PARTS_DESIGN.md 5.1, 5.3). One at a time, the HUD owner sees to that.
+--   hold()       from the first frame: walk x WALK, no sprint, no jump; the mouse eases down to x LOOK
+--   ease_off(ms) walk and mouse come back over ms; sprint and jump at its end
+--   release(ms)  walk, sprint and jump come back at once, the mouse over ms (0 or nil: at once)
+-- Live: fl sivol_slow_hands.set(walk, look)
+
+local NAME = "rucksack_hands"
+local WALK = 0.3
+local LOOK = 0.4 -- a burer's blast: 0.45 and 0.35
+local LOOK_IN_MS = 300
+local LOOK_OUT_MS = 600
+
+local st = nil
+local look_sent = 1
+local look = 1
+
+function set(walk, k)
+	WALK = math.max(0.2, math.min(1, tonumber(walk) or WALK))
+	LOOK = math.max(0.1, math.min(1, tonumber(k) or LOOK))
+	log2("[slow_hands] walk x%.2f mouse x%.2f", WALK, LOOK)
+end
+
+function release_ms() return LOOK_OUT_MS end
+
+local function smooth(t)
+	t = math.max(0, math.min(1, t))
+	return t * t * (3 - 2 * t)
+end
+
+local function send_look(k)
+	look = k
+	k = math.floor(k * 100 + 0.5) / 100
+	if k == look_sent or not level.nlc_set_look_factor_by then return end
+	look_sent = k
+	level.nlc_set_look_factor_by(NAME, k)
+end
+
+local function send_walk(k)
+	k = math.floor(k * 50 + 0.5) / 50
+	if st.walk == k or not db.actor then return end
+	st.walk = k
+	if k >= 1 then sivol.remove_move_penalty(NAME) else sivol.add_move_penalty(NAME, k) end
+end
+
+local function free_legs()
+	if st.legs then return end
+	st.legs = true
+	send_walk(1)
+	sivol.remove_sprint_block(NAME)
+	level.unblock_action(key_bindings.kJUMP)
+end
+
+function hold()
+	if not db.actor then return end
+	if st and st.phase == "hold" then return end
+	if st and not st.legs then
+		st.phase, st.t0, st.from, st.ms = "hold", time_global(), look, LOOK_IN_MS
+		send_walk(WALK)
+		return
+	end
+	st = { phase = "hold", t0 = time_global(), from = look, ms = LOOK_IN_MS }
+	send_walk(WALK)
+	sivol.add_sprint_block(NAME)
+	level.block_action(key_bindings.kJUMP)
+end
+
+function ease_off(ms)
+	if not st or st.phase ~= "hold" then return end
+	st.phase, st.t0, st.from, st.ms = "ease", time_global(), look, math.max(1, ms or 1)
+end
+
+function release(ms)
+	if not st then return end
+	free_legs()
+	if not ms or ms <= 0 then
+		st = nil
+		send_look(1)
+		return
+	end
+	st.phase, st.t0, st.from, st.ms = "out", time_global(), look, ms
+end
+
+function on_update()
+	if not st then return end
+	local t = (time_global() - st.t0) / st.ms
+	local k = smooth(t)
+	if st.phase == "hold" then
+		send_look(st.from + (LOOK - st.from) * k)
+		return
+	end
+	if st.phase == "ease" then
+		-- the mouse is still quick when the window closes: down first, then back up with the legs
+		local down = math.max((1 - st.from) / math.max(0.01, 1 - LOOK), smooth((time_global() - st.t0) / LOOK_IN_MS))
+		send_look(1 - (1 - LOOK) * math.min(1, down) * (1 - k))
+		send_walk(WALK + (1 - WALK) * k)
+	else
+		send_look(st.from + (1 - st.from) * k)
+	end
+	if t >= 1 then release(0) end
+end
+
+-- the engine keeps the mouse factor over a load, the penalty and the blocked keys go with the actor and the level
+local function reset()
+	st = nil
+	look, look_sent = 1, 1
+	if level.nlc_set_look_factor_by then level.nlc_set_look_factor_by(NAME, 1) end
+end
+
+function on_first_update()
+	reset()
+	sivol.remove_move_penalty(NAME)
+	sivol.remove_sprint_block(NAME)
+end
+
+function on_stop_modules()
+	reset()
+end
+
+function attach(sm)
+	sm:subscribe({ signal = "on_update", fun = this.on_update })
+	sm:subscribe({ signal = "on_first_update", fun = this.on_first_update })
+	sm:subscribe({ signal = "on_stop_modules", fun = this.on_stop_modules })
+end

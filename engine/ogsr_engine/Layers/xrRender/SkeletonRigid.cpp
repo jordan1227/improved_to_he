@@ -189,6 +189,26 @@ void CKinematics::CLBone(const CBoneData* bd, CBoneInstance& bi, const Fmatrix* 
 
         bi.mRenderTransform.mul_43(bi.mTransform, bd->m2b_transform);
     }
+    else if (nlc_stumps_on)
+    {
+        // NLC ( docs/HARVEST_PARTS_DESIGN.md 2.2 ): what was cut off shrinks to its own joint, a little inside the limb that stays; all that hangs on it to the same point
+        const u16 up = bd->GetParentID();
+        Fvector to = parent->c;
+        if (up != BI_NONE && LL_GetBoneVisible(up))
+        {
+            Fmatrix joint;
+            joint.mul_43(*parent, bd->bind_transform);
+            Fvector in;
+            in.sub(parent->c, joint.c);
+            const float len = in.magnitude();
+            to = joint.c;
+            if (len > EPS_L)
+                to.mad(in, std::min(0.02f, len * 0.5f) / len);
+        }
+        bi.mTransform.scale(1e-4f, 1e-4f, 1e-4f); // not 0: skin.h knows it by that
+        bi.mTransform.c = to;
+        bi.mRenderTransform.mul_43(bi.mTransform, bd->m2b_transform);
+    }
 }
 
 void CKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8 mask_channel, bool ignore_callbacks)

@@ -2,6 +2,7 @@
 #include "common.h"
 #include "sload.h"
 #include "nlc_burnt.h"
+#include "nlc_cut.h"
 
 #ifdef NLC_BURNT_FLAT
 f_deffer main(p_flat I)
@@ -23,6 +24,7 @@ f_deffer main(p_bumped I)
 #ifdef NLC_BURNT_AREF
     calc_alpha_test(I.tcdh.xy, base.a);
 #endif
+    nlc_cut_flesh(nlc_burnt_body() ? saturate(I.RDrops.x) : 0.0f, I.position.xyz, 0.0f, 0.0f, base.rgb, Ne, gloss); // of a body without a part; his hands have rain drops there
 
     const float2 uv = I.tcdh.xy;
     const float e = nlc_burnt_front(uv), on = nlc_burnt_ss(0.0f, 0.05f, nlc_burnt_share());

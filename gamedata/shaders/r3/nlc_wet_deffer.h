@@ -5,6 +5,7 @@
 #include "common.h"
 #include "sload.h"
 #include "nlc_eaten.h"
+#include "nlc_cut.h"
 
 float nlc_wet_ss(float a, float b, float x) // also for a > b
 {
@@ -34,6 +35,7 @@ f_deffer main(p_bumped I)
 #ifdef NLC_WET_AREF
     calc_alpha_test(I.tcdh.xy, base.a);
 #endif
+    nlc_cut_flesh(saturate(I.RDrops.x), I.position.xyz, 0.0f, 0.0f, base.rgb, Ne, gloss); // of a body without a part
 
     const float A = saturate(frac(abs(L_hotness.z)) / 0.99f), high = max(floor(abs(L_hotness.z)) * 0.01f, 0.25f);
     const float2 uv = I.tcdh.xy;

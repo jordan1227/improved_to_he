@@ -483,6 +483,8 @@ public:
 public:
     u32 script_anim_play_free_hand(u8 hand, LPCSTR hud_section, LPCSTR anm_name, bool bMixIn, float speed);
     void script_anim_stop_hand(u8 hand);
+    bool m_nlc_script_yields{}; // the section's yield_to_item: an item drawn by the hand of the clip ends it
+    bool m_nlc_yielded{}; // it just did: that hand goes from where it is into the draw
     void nlc_free_hand_stop();
     void nlc_script_anim_stop_all();
     u8 nlc_hand_slot(u8 hand) const;

@@ -105,6 +105,8 @@ public:
     void StoreVisualMatrix(const Fmatrix& world_matrix);
 
     bool nlc_eaten_on{}; // NLC: no LOD copy, it has no holes
+    bool nlc_stumps_on{}; // NLC: CLBone keeps the hidden bones at their joints
+    void nlc_set_stumps(bool on) override;
     void nlc_set_eaten(u32 kind) override;
 
 protected:

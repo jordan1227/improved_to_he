@@ -1295,6 +1295,31 @@ void CCharacterPhysicsSupport::nlc_statue_wake()
         m_pPhysicsShell->Enable();
 }
 
+// The body of a mutant that a part was cut off still has all its physics: a load builds them all as well ( docs/HARVEST_PARTS_DESIGN.md 2.5 )
+struct SNlcAllBones
+{
+    IKinematics* const K;
+    const VisMask was;
+    bool hidden{};
+    explicit SNlcAllBones(IKinematics* k) : K(k), was(k->LL_GetBonesVisible())
+    {
+        for (u16 i = 0, n = K->LL_BoneCount(); i < n; ++i)
+            hidden |= !K->LL_GetBoneVisible(i);
+        if (!hidden)
+            return;
+        VisMask all;
+        all.set_all();
+        K->LL_SetBonesVisible(all);
+        K->CalculateBones_Invalidate();
+        K->CalculateBones(TRUE);
+    }
+    ~SNlcAllBones()
+    {
+        if (hidden)
+            K->LL_SetBonesVisible(was);
+    }
+};
+
 bool CCharacterPhysicsSupport::nlc_statue_thaw()
 {
     if (!m_nlc_statue.on)
@@ -1315,7 +1340,11 @@ bool CCharacterPhysicsSupport::nlc_statue_thaw()
     xr_delete(m_pPhysicsShell);
     m_flags.set(fl_skeleton_in_shell, FALSE);
     mXFORM.set(place);
-    ActivateShell(nullptr);
+    if (IKinematics* K = smart_cast<IKinematics*>(m_EntityAlife.Visual()))
+    {
+        const SNlcAllBones all(K);
+        ActivateShell(nullptr);
+    }
     if (!m_pPhysicsShell)
         return true;
     for (u16 i = 0, n = u16(m_pPhysicsShell->Elements().size()); i < n; ++i) // as after a load: each part where it was, whatever pose the animation has
@@ -1349,7 +1378,10 @@ bool CCharacterPhysicsSupport::nlc_saved_states(xr_vector<SPHNetState>& states)
     Fmatrix place;
     m_pPhysicsShell->GetGlobalTransformDynamic(&place);
     CPhysicsShell* usual = P_create_Shell(); // only for its parts and their centers of mass, never built
-    usual->preBuild_FromKinematics(K);
+    {
+        const SNlcAllBones all(K); // a load builds them all and hides them afterwards
+        usual->preBuild_FromKinematics(K);
+    }
     for (u16 i = 0, n = u16(usual->Elements().size()); i < n; ++i)
     {
         CPhysicsElement* E = usual->get_ElementByStoreOrder(i);

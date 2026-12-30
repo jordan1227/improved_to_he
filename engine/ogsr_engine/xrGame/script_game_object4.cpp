@@ -455,6 +455,8 @@ void CScriptGameObject::SetBoneVisible(LPCSTR _bone_name, BOOL _visible)
         return;
     }
     k->LL_SetBoneVisible(k->LL_BoneID(_bone_name), _visible, TRUE);
+    if (CCustomMonster* M = smart_cast<CCustomMonster*>(&object())) // NLC: a part was cut off
+        M->nlc_cut_update();
     k->CalculateBones_Invalidate();
     k->CalculateBones();
 }

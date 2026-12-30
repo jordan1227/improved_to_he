@@ -5,6 +5,16 @@ Newest first. The engine source lives in this repository under `engine/`, next t
 game data of the same build. The exe and its PDB are attached to the GitHub Release
 of the tag in this repository.
 
+## nlc-3.612.137 (2026-12-30)
+
+- **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.
+- **exe SHA-256:** `4855BA7D42383EFFC8FD67D2E401B758245634E7AD73351ACCB6C576B223BFFC` (archived with its PDB in `nlc_tools/builds/20261230_041235_4855ba7d`).
+- **Status:** runtime pending (`docs/HARVEST_PARTS_DESIGN.md`).
+- **Cut mutant parts:** a dead mutant with a hidden bone listed in `[nlc_cut_parts]` keeps a closed stump at the joint after a load and when dragged, with raw flesh on it (`bony` or `meaty`) that dries over 12 game hours. Also on wet, burnt and frosted bodies. A frozen body keeps its pose after a cut.
+- **View lock:** `nlc_view_lock_look_at_part` skips hidden bones.
+- **Item pickup:** `yield_to_item` in a script HUD section: an item drawn by the hand that plays the clip ends it, so the arm no longer freezes during the draw.
+- **Required game data of this build:** `creatures/monsters.ltx`, `misc/items/anim_items/anm_other.ltx`; `shaders/r3/skin.h`, `deffer_model_*.vs`, `nlc_cut*.h`, `nlc_wet_deffer.h`, `nlc_frosted_deffer.h`, `nlc_burnt_deffer.h`, `deffer_base*_nlc_cut.ps`.
+
 ## nlc-3.612.136 (2026-12-28)
 
 - **Upstream base:** OGSR `main` `68fbac8a` (tag `3.612_SoC`), unchanged.

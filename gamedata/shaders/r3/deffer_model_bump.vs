@@ -6,7 +6,7 @@ v2p_bumped _main(v_model I)
     float4 w_pos = I.P;
 
     // Eye-space pos/normal
-    v2p_bumped O = (v2p_bumped)0; // tess.hs reads every field (RDrops is only written by the HUD VS)
+    v2p_bumped O = (v2p_bumped)0; // tess.hs reads every field (the HUD VS writes rain drops into RDrops)
     O.hpos = mul(m_WVP, w_pos);
     O.hpos_curr = O.hpos;
 #ifdef SKIN_NONE
@@ -57,6 +57,8 @@ v2p_bumped _main(v_model I)
 #ifdef USE_TDETAIL
     O.tcdbump = O.tcdh * dt_params; // dt tc
 #endif
+
+    O.RDrops.x = nlc_skin_cut; // NLC: nlc_cut.h
 
     return O;
 }

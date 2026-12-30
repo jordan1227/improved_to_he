@@ -10,6 +10,8 @@
 -- the item still in reach at once and restarts the reach for the new one.
 -- Hands (Q4): weapon out -> left hand, weapon stays; empty hands -> left and right alternate;
 -- detector out with a weapon -> the weapon is hidden, right hand.
+-- A weapon that empty hands will draw at once: always the right hand, it goes on into the draw (docs/HARVEST_PARTS_DESIGN.md 5.2,
+-- engine key yield_to_item of [anim_item_pickup]); until the grab ends further items are taken without a clip.
 -- Aiming down sights: the sights are lowered first; ADS is blocked until the grab ends.
 -- Anything that cannot play (busy HUD owner, reload, talk) falls back to the instant take.
 --
@@ -98,6 +100,18 @@ end
 -- hand, empty hands only, engine nlc-3.589.230). r.slot is the engine slot its clip runs in: "main"
 -- (play_hud_motion) or "free" (play_hud_motion_free_hand); nil once it has ended.
 
+-- the engine puts it into a free weapon slot and draws it (CInventory::Take: default_to_ruck = false, nothing in the hands)
+local function will_be_drawn(obj)
+	local a = actor_obj()
+	if db.actor:active_item() or (a and a:IsDetectorActive()) then return false end
+	local ini, sect = system_ini(), obj:section()
+	if not ini:line_exist(sect, "default_to_ruck") or ini:r_bool(sect, "default_to_ruck") then return false end
+	for _, n in ipairs(obj:get_inventory_item().slots) do
+		if n <= 5 and not db.actor:item_in_slot(n) then return true end
+	end
+	return false
+end
+
 -- Takes the item still waiting for that hand, if any. Validation and refusal logging are in the engine.
 local function take_rec(r, reason)
 	if not r or r.taken or not r.item_id then return end
@@ -109,6 +123,7 @@ local function take_rec(r, reason)
 	end
 	local a = actor_obj()
 	local ok = a and a:pickup_item(obj) or false
+	if ok and r.draws and state then state.draw_taken = true end
 	diag("take reason=%s hand=%s item=%s ok=%s", tostring(reason), tostring(r.hand), obj:section(), tostring(ok))
 end
 
@@ -357,6 +372,8 @@ local function start(obj)
 		state.hand, state.key = HAND_LEFT, KEY_LEFT_WPN
 	elseif detector then
 		state.hand, state.key = HAND_RIGHT, KEY_RIGHT
+	elseif will_be_drawn(obj) then
+		state.hand, state.key, state.draws = HAND_RIGHT, KEY_RIGHT, true
 	elseif last_empty_hand == HAND_LEFT then
 		-- empty hands alternate grab to grab (2026-11-26); a true two-hand chain needs per-hand engine clips (doc 13)
 		state.hand, state.key = HAND_RIGHT, KEY_RIGHT
@@ -732,12 +749,14 @@ function on_item_before_pickup(obj)
 		return false
 	end
 	if not obj or not config().enabled then return true end
+	if nlc_container.equip_waits() then return true end -- the rucksack in his hand goes on his back next, nothing gets in between
 
 	local st = state
 	if st and not hud_animation_owner.valid(st.token) then
 		cleanup("owner lost", false)
 		st = nil
 	end
+	if st and st.draw_taken then return true end -- the weapon comes up already
 
 	if st and st.empty and st.phase == "playing" and game.play_hud_motion_free_hand then
 		sync_slots(st)
@@ -747,10 +766,26 @@ function on_item_before_pickup(obj)
 		end
 		local other = st.hand == HAND_LEFT and HAND_RIGHT or HAND_LEFT
 		local key_of = function(h) return h == HAND_LEFT and KEY_LEFT or KEY_RIGHT end
+		local draws = will_be_drawn(obj)
+		local right = nil
+		if st.hand == HAND_LEFT then right = st.free elseif not st.main_done then right = st end
+		if draws and right then
+			-- the busy right hand gives its item now and reaches again; the left one never takes a weapon that will be drawn
+			take_rec(right, "pool draw")
+			if right.draws then return true end -- that was a weapon as well: it is drawn, this one goes to its slot or the rucksack
+			right.item_id, right.draws = id, true
+			right.slot = restart_slot(st, right)
+			if play_rec(right) > 0 then
+				diag("pool hand=%d item=%s slot=%s (right hand again, draws)", right.hand, obj:section(), right.slot)
+				return false
+			end
+			right.taken = true
+			return true
+		end
 		if st.main_done then
 			-- the first hand is back: it grabs again, in the free slot when the other clip is the engine's main
 			st.main_done = false
-			st.item_id, st.key, st.slot = id, key_of(st.hand), restart_slot(st, st)
+			st.item_id, st.key, st.slot, st.draws = id, key_of(st.hand), restart_slot(st, st), draws
 			if play_rec(st) > 0 then
 				diag("pool hand=%d item=%s slot=%s (first hand again)", st.hand, obj:section(), st.slot)
 				return false
@@ -760,7 +795,7 @@ function on_item_before_pickup(obj)
 			if st.free then st.free.slot = "free" end
 		elseif not st.free then
 			-- the other hand starts while the first is still reaching
-			local r = { hand = other, key = key_of(other), item_id = id, slot = "free" }
+			local r = { hand = other, key = key_of(other), item_id = id, slot = "free", draws = draws }
 			if play_rec(r) > 0 then
 				st.free = r
 				st.lowering = nil -- the grab replaced the lowering clip in the free slot
@@ -771,7 +806,8 @@ function on_item_before_pickup(obj)
 			-- both hands busy: the older grab gives its item now and reaches again for the new one
 			local r = (st.t0 or 0) <= (st.free.t0 or 0) and st or st.free
 			take_rec(r, "pool oldest")
-			r.item_id = id
+			if state.draw_taken then return true end
+			r.item_id, r.draws = id, false
 			r.slot = restart_slot(st, r)
 			if play_rec(r) > 0 then
 				diag("pool hand=%d item=%s slot=%s (oldest restarted)", r.hand, obj:section(), r.slot)
@@ -785,7 +821,7 @@ function on_item_before_pickup(obj)
 		if st.item_id == obj:id() and not st.taken then return false end
 		-- chain: the previous item reaches the hand now, the reach restarts for the new one
 		take_pending("chain")
-		st.item_id = obj:id()
+		st.item_id, st.draws = obj:id(), false
 		st.taken = false
 		if st.phase == "playing" then play_clip() end
 		diag("chain item=%s phase=%s", obj:section(), tostring(st.phase))

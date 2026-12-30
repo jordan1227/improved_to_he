@@ -28,6 +28,7 @@ public:
         nlcFrosted, // rime that follows the cold ( nlc_frosted.h ); parts without such a shader stay as they are
         nlcWet, // Kisel's film ( nlc_wet_deffer.h ), the same way
         nlcBurnt, // soot on his hands, its edge glows ( nlc_burnt_deffer.h, nlc_burnt_glow.ps ), the same way
+        nlcCut, // a mutant without the part that was cut off: raw flesh there ( nlc_cut_deffer.h ), the same way
     };
     virtual void nlc_set_eaten(u32 kind) {}
 

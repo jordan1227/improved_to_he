@@ -25,7 +25,7 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
             lmap = false;
     }
 
-    // NLC: a part that an anomaly eats: the plain variant with holes, *_nlc_eaten[2].ps; a frozen one: *_nlc_frosted.ps, one out of Kisel: *_nlc_wet.ps
+    // NLC: a part that an anomaly eats: the plain variant with holes, *_nlc_eaten[2].ps; a frozen one: *_nlc_frosted.ps, one out of Kisel: *_nlc_wet.ps, one without a part: *_nlc_cut.ps
     const u32 eaten = g_nlc_eaten_loading;
     if (eaten)
         hq = false;
@@ -97,7 +97,7 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
         xr_strcat(ps, "-hq");
     }
     if (eaten)
-        xr_strcat(ps, eaten == IRenderVisual::nlcGone ? "_nlc_gone" : eaten == IRenderVisual::nlcWet ? "_nlc_wet" : eaten == IRenderVisual::nlcBurnt ? "_nlc_burnt" : eaten == IRenderVisual::nlcFrosted ? "_nlc_frosted" : eaten == IRenderVisual::nlcEatenBones ? "_nlc_eaten2" : "_nlc_eaten");
+        xr_strcat(ps, eaten == IRenderVisual::nlcGone ? "_nlc_gone" : eaten == IRenderVisual::nlcWet ? "_nlc_wet" : eaten == IRenderVisual::nlcBurnt ? "_nlc_burnt" : eaten == IRenderVisual::nlcCut ? "_nlc_cut" : eaten == IRenderVisual::nlcFrosted ? "_nlc_frosted" : eaten == IRenderVisual::nlcEatenBones ? "_nlc_eaten2" : "_nlc_eaten");
 
     // Uber-construct
     if (bump && hq && RImplementation.o.dx11_enable_tessellation && C.TessMethod != 0)

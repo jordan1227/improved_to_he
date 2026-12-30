@@ -59,6 +59,15 @@ struct v_model_skinned_4 // 40 bytes
 };
 #endif
 
+// NLC ( docs/HARVEST_PARTS_DESIGN.md 2.6 ): how much of this vertex hangs on bones that were cut off. CKinematics::CLBone gives them the scale 1e-4;
+// bones that are only hidden have 0. Each bone is looked at by itself: at a bent elbow the blended matrix is short as well
+static float nlc_skin_cut = 0.0f;
+float nlc_bone_cut(float4 m0)
+{
+    const float l = dot(m0.xyz, m0.xyz);
+    return l > 1e-9f && l < 1e-7f ? 1.0f : 0.0f;
+}
+
 float4 u_position(float4 v) { return float4(v.xyz, 1.f); } // -12..+12
 
 #ifndef SKIN_0
@@ -115,6 +124,7 @@ v_model skinning_1(v_model_skinned_1 v)
     float4 m0 = sbones_array[mid + 0];
     float4 m1 = sbones_array[mid + 1];
     float4 m2 = sbones_array[mid + 2];
+    nlc_skin_cut = nlc_bone_cut(m0);
 
     // skinning
     v_model o;
@@ -162,6 +172,7 @@ v_model skinning_2(v_model_skinned_2 v)
 
     // lerp
     float w = v.N.w;
+    nlc_skin_cut = lerp(nlc_bone_cut(m0_0), nlc_bone_cut(m0_1), w);
     float4 m0 = lerp(m0_0, m0_1, w);
     float4 m1 = lerp(m1_0, m1_1, w);
     float4 m2 = lerp(m2_0, m2_1, w);
@@ -222,6 +233,7 @@ v_model skinning_3(v_model_skinned_3 v)
     float w0 = v.N.w;
     float w1 = v.T.w;
     float w2 = 1.0f - w0 - w1;
+    nlc_skin_cut = nlc_bone_cut(m0_0) * w0 + nlc_bone_cut(m0_1) * w1 + nlc_bone_cut(m0_2) * w2;
 
     float4 m0 = m0_0 * w0;
     float4 m1 = m1_0 * w0;
@@ -292,6 +304,7 @@ v_model skinning_4(v_model_skinned_4 v)
     w[1] = v.T.w;
     w[2] = v.B.w;
     w[3] = 1 - w[0] - w[1] - w[2];
+    nlc_skin_cut = nlc_bone_cut(m[0][0]) * w[0] + nlc_bone_cut(m[1][0]) * w[1] + nlc_bone_cut(m[2][0]) * w[2] + nlc_bone_cut(m[3][0]) * w[3];
 
     float4 m0 = m[0][0] * w[0];
     float4 m1 = m[0][1] * w[0];

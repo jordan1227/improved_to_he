@@ -535,10 +535,19 @@ void CKinematics::nlc_set_eaten(u32 kind)
         ClearWallmarks(); // wounds would hang in the air
 }
 
+void CKinematics::nlc_set_stumps(bool on)
+{
+    if (nlc_stumps_on == on)
+        return;
+    nlc_stumps_on = on;
+    CalculateBones_Invalidate();
+}
+
 void CKinematics::Depart()
 {
     if (nlc_eaten_on)
         nlc_set_eaten(nlcWhole); // NLC: it goes back to the pool
+    nlc_stumps_on = false;
     inherited::Depart();
 
     // wallmarks

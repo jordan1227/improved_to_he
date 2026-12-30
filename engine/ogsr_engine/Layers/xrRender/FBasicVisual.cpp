@@ -211,7 +211,7 @@ void dxRender_Visual::nlc_set_eaten(u32 kind)
         nlc_shader_whole = shader;
 
     const bool frosted = kind >= nlcFrosted; // or wet: a coat, no holes
-    LPCSTR const mark = kind == nlcGone ? "_nlc_gone" : kind == nlcWet ? "_nlc_wet" : kind == nlcBurnt ? "_nlc_burnt" : frosted ? "_nlc_frosted" : "_nlc_eaten";
+    LPCSTR const mark = kind == nlcGone ? "_nlc_gone" : kind == nlcWet ? "_nlc_wet" : kind == nlcBurnt ? "_nlc_burnt" : kind == nlcCut ? "_nlc_cut" : frosted ? "_nlc_frosted" : "_nlc_eaten";
     auto holes = [mark](const ref_shader& s) {
         const ShaderElement* e = s ? s->E[0]._get() : nullptr;
         return e && !e->passes.empty() && strstr(e->passes[0]->ps->cName.c_str(), mark);
@@ -222,7 +222,7 @@ void dxRender_Visual::nlc_set_eaten(u32 kind)
     ref_shader eaten = GetCachedModelShader(dbg_shader_name.c_str(), dbg_texture_name.c_str());
     if (!holes(eaten) && !frosted) // a scripted or a forward shader
         eaten = GetCachedModelShader("models\\model", dbg_texture_name.c_str());
-    else if (!holes(eaten) && kind != nlcBurnt && !xr_strcmp(dbg_shader_name, "models\\selflight_det_3")) // the player's visible body: a script of its own ( models_selflight_det_3.s )
+    else if (!holes(eaten) && kind != nlcBurnt && kind != nlcCut && !xr_strcmp(dbg_shader_name, "models\\selflight_det_3")) // the player's visible body: a script of its own ( models_selflight_det_3.s )
         eaten = GetCachedModelShader(kind == nlcWet ? "models\\selflight_det_3_nlc_wet" : "models\\selflight_det_3_nlc_frosted", dbg_texture_name.c_str());
     g_nlc_eaten_loading = nlcWhole;
     RImplementation.shader_option_skinning(skinning);
