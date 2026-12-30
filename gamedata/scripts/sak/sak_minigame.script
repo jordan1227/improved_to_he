@@ -778,7 +778,7 @@ local sultan_weapons={
   {"wpn_g36c"},
   {"wpn_m110"},
   {"wpn_pkp"},
-  {"wpn_aks47"}
+  {"wpn_aks47_he"}
 }
 local weapons_icons = {
   {0, 0},
@@ -1205,6 +1205,7 @@ local its_cart = {
 }
 
 local stas_art  = "af_vyvert_dyn2d"
+local stas_art_id -- sivol: the staked artefact itself, not just its section
 
 function gg_minigame_zubr( flag, section )
 	local stor_table = vergas_lib.str_explode( "|", he_stor.stor_read( "zubr_payment", "false|false" ), true )
@@ -1373,11 +1374,17 @@ function stas_give_gameart( table )
 			if strpos( i, table[ a ], 1, true ) then
 				for m = 1, #k do
 					local obj = client_obj( k[ m ] )				
-					if obj:condition() >= 0.6 then 	
-						sak_inventory.relocate_actor_items( stas, obj:section(), 1 )		
-						stas_art = obj:section()	
+					local owner = obj and obj:condition() >= 0.6 and obj:parent()
+					if owner then
+						-- sivol: hand over exactly this one. A transfer by section could take another
+						-- _dyn copy, and then the win looked for the wrong one and returned nothing
+						stas_art = obj:section()
+						stas_art_id = obj:id()
+						sak.relocate_item( "out", stas_art, 1 )
+						owner:transfer_item( obj, stas )
+						sak_inventory.need_update_inventory()
 						return
-					end	
+					end
 				end
 			end
 		end
@@ -1408,14 +1415,15 @@ function stas_out_gameart( first_speaker, second_speaker )
     end
 end
 function stas_return_gameart( first_speaker, second_speaker )
-    for n = 1, 6 do
-        local obj = first_speaker:object( stas_art )
-        if obj then
-            first_speaker:transfer_item( obj, second_speaker )
-            sak.relocate_item( "in", stas_art, 1 )
-            break
-        end
+    local obj = stas_art_id and level.object_by_id( stas_art_id )
+    if not (obj and obj:parent() and obj:parent():id() == first_speaker:id()) then
+        obj = first_speaker:object( stas_art )
     end
+    if obj then
+        first_speaker:transfer_item( obj, second_speaker )
+        sak.relocate_item( "in", stas_art, 1 )
+    end
+    stas_art_id = nil
 end
 function stas_store()
 	nlc_vars.stas_money_give = true
