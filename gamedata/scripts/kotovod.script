@@ -6418,6 +6418,18 @@ local vergas_go_away_phrases = {
 	"he_s_rep_wait_11"
 }
 
+-- The same refusals get_repair_text voices: no repair option may be offered for these.
+local function repair_refused(item, no_rifles)
+	local obj, sect = item.rec.obj, item.sect
+	if no_rifles and str_in_tab(sect, {"wpn_pkm", "wpn_ak74_m1"}) then return true end
+	if not obj:is_outfit() then return false end
+	if str_in_tab(sect, {"bandit_veteran_", "bandit_master_"}) and item.needs.armor then
+		-- leather coat: the mask can still be done, the suit cannot
+		return not item.needs.mask
+	end
+	return bind_upg_outfit.is_upgraded(obj) and true or false
+end
+
 function soldier_repair_items(dlg)
     dlg:SetForceReload(true)
 
@@ -6622,6 +6634,8 @@ function soldier_repair_items(dlg)
             return options  -- ¬озвращаем пустой список, если кондици€ плоха€
         end
 
+        if repair_refused(item, true) then return options end
+
         if rec.obj:is_outfit() then
             if item.needs.armor and item.needs.mask then
                 if not is_bandit_cloak then
@@ -6757,7 +6771,7 @@ function soldier_repair_items(dlg)
         end
         
         phr = task_manager.Dlg_AddPhrase(dlg, "he_s_rep_no_money", index + 4000, index + 2000, -10000)
-        if item.condition <= 0.5 then 
+        if item.condition <= 0.5 or repair_refused(item, true) then
             phr:SetText("he_s_rep_pity")
         end
         
@@ -7107,6 +7121,8 @@ function vergas_repair_items(dlg)
             return options  -- ¬озвращаем пустой список, если кондици€ плоха€
         end
 
+        if repair_refused(item, true) then return options end
+
         if rec.obj:is_outfit() then
             if item.needs.armor and item.needs.mask then
                 if not is_bandit_cloak then
@@ -7242,7 +7258,7 @@ function vergas_repair_items(dlg)
         end
         
         phr = task_manager.Dlg_AddPhrase(dlg, "he_s_rep_no_money", index + 4000, index + 2000, -10000)
-        if item.condition <= knife_repair.limit(r_vergas, sect, 0.5) then 
+        if item.condition <= knife_repair.limit(r_vergas, sect, 0.5) or repair_refused(item, true) then
             phr:SetText("he_s_rep_pity")
         end
         
@@ -7528,7 +7544,9 @@ function dolgovyaziy_repair_items( dlg )
             return options  -- ¬озвращаем пустой список, если кондици€ плоха€
         end
 
-        if rec.obj:is_outfit() then
+        local refused = repair_refused(item)
+
+        if rec.obj:is_outfit() and not refused then
             if item.needs.armor and item.needs.mask then
                 if not is_bandit_cloak then
                     table.insert( options, {
@@ -7625,7 +7643,7 @@ function dolgovyaziy_repair_items( dlg )
                 answer = translate( "dolgovazyi_servo_opt_answer" ),
                 offset = 40000
             })
-            if item.needs.armor or item.needs.mask then
+            if (item.needs.armor or item.needs.mask) and not refused then
                 local cost = math.ceil( item.repair.servo_cost + ( item.needs.armor and item.repair.cost or 0 ) + ( item.needs.mask and item.repair.mask_cost or 0 ) )
                 local time = item.repair.servo_time + ( item.needs.armor and item.repair.time or 0 ) + ( item.needs.mask and item.repair.mask_time or 0 )
                 table.insert( options, {
@@ -7672,7 +7690,7 @@ function dolgovyaziy_repair_items( dlg )
         end
         
         phr = task_manager.Dlg_AddPhrase( dlg, "he_s_rep_dolg_too_dear", index + 4000, index + 2000, -10000 )
-        if item.condition <= 0.42 then 
+        if item.condition <= 0.42 or (repair_refused(item) and not item.needs.servo) then
             phr:SetText( "he_s_rep_dolg_oh_well" )
         end
         

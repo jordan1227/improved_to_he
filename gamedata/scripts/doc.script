@@ -15,6 +15,46 @@ end
 function private_blockpost_info()
 	db.actor:give_info_portion("info_private_blockpost_outfit")
 end
+-- The soldier's vodka-for-ammo trade: this many bottles a night, a night runs noon to noon.
+local BLOCKPOST_NIGHT_LIMIT = 10
+local function blockpost_night()
+	return level.get_time_days() - (level.get_time_hours() < 12 and 1 or 0)
+end
+local function blockpost_traded()
+	if get_value("blockpost_trade_night", -1) ~= blockpost_night() then return 0 end
+	return get_value("blockpost_trade_count", 0)
+end
+function blockpost_trade_open()
+	return blockpost_traded() < BLOCKPOST_NIGHT_LIMIT
+end
+function blockpost_trade_closed()
+	return not blockpost_trade_open()
+end
+function blockpost_trade_count()
+	local n = blockpost_traded()
+	set_value("blockpost_trade_night", blockpost_night())
+	set_value("blockpost_trade_count", n + 1)
+end
+
+-- The recipe he sells: the one rolled for this game, or the next one the actor does not know.
+local BLOCKPOST_RECIPES = {
+	"info_amk_recipt_steel_kolobok",
+	"info_amk_recipt_grandmother_glassbeards",
+	"info_amk_recipt_tears_electra",
+}
+local function blockpost_recipe()
+	local first = get_value("r_treas_items", 1)
+	for i = 0, #BLOCKPOST_RECIPES - 1 do
+		local n = (first - 1 + i) % #BLOCKPOST_RECIPES + 1
+		if not has_alife_info(BLOCKPOST_RECIPES[n]) then return n end
+	end
+	return nil
+end
+function blockpost_recipe_any() return blockpost_recipe() ~= nil end
+function blockpost_recipe_1() return blockpost_recipe() == 1 end
+function blockpost_recipe_2() return blockpost_recipe() == 2 end
+function blockpost_recipe_3() return blockpost_recipe() == 3 end
+
 function timer_private_blockpost()
 	timers.start_timer("timer_private_blockpost",0,0,25,"doc.private_blockpost_end()")
 end
@@ -785,7 +825,7 @@ end
 
 -- blockpost_case
 function timer_blockpost_case()
-	timers.start_timer("timer_blockpost_case",4,0,30,"doc.timer_blockpost_case_end()")
+	timers.start_timer("timer_blockpost_case",7,0,0,"doc.timer_blockpost_case_end()")
 end
 function timer_blockpost_case_end()
 	if not has_alife_info("private_blockpost_case_ok") then
